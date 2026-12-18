@@ -73,8 +73,16 @@ them as the `latest` GitHub release, which the page links to.
 
 ## Status
 
-Pilot version. Python and R are tested end to end. Stata support (batch do-files, frames for multiple datasets)
+Version 0.1.0. Python and R are tested end to end. Stata support (batch do-files, frames for multiple datasets)
 is new and needs testing on a machine with Stata 16 or newer.
+
+## Cite
+
+Mariappan, S. S. (2026). LASDA: Local LLM assisted systematic data analysis (Version 0.1.0) [Computer software].
+https://github.com/siva-insights/lasda
+
+BibTeX and other formats: use **Cite this repository** on the GitHub page (from [CITATION.cff](CITATION.cff)) or
+**Cite this tool** on the LASDA page.
 
 ## License
 
