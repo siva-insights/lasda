@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, codegen, components, dashboards, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, charts, codegen, components, dashboards, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -691,6 +691,62 @@ def dashboard_stop():
 @app.get("/dashboard/status", dependencies=guard)
 def dashboard_status():
     return dashboards.status()
+
+
+class EarlierRequest(BaseModel):
+    folder: str
+
+
+@app.post("/prep/earlier", dependencies=guard)
+def prep_earlier(req: EarlierRequest):
+    """Cleaned data from earlier LASDA analyses of this data folder (Step 4 can use them)."""
+    return {"earlier": engine.earlier_prepared(req.folder)}
+
+
+class ChartsRequest(BaseModel):
+    llm: LLMBody
+    folder: str
+    request: str
+    max_attempts: int = 4
+
+
+@app.post("/charts/make", dependencies=guard)
+def charts_make(req: ChartsRequest):
+    """Step 5.1: the code model writes chart code for the researcher's request; LASDA runs and repairs it."""
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    run_dir = _lasda_dir(req.folder)
+
+    def run(job):
+        r = charts.make_charts(job, cfg, run_dir, req.request, max(1, min(req.max_attempts, 8)))
+        OPENABLE.update({c["path"] for c in r["charts"]} | {r["code_file"]})
+        return r
+
+    return {"job_id": start_job("run", run).id}
+
+
+class ChartSelect(BaseModel):
+    folder: str
+    file: str = ""
+    in_report: bool = True
+    remove: bool = False
+
+
+@app.post("/charts/list", dependencies=guard)
+def charts_list(req: ChartSelect):
+    items = charts.listing(_lasda_dir(req.folder))
+    OPENABLE.update(c["path"] for c in items)
+    return {"charts": items}
+
+
+@app.post("/charts/select", dependencies=guard)
+def charts_select(req: ChartSelect):
+    """Tick a chart in or out of the report, or remove it."""
+    if "/" in req.file or "\\" in req.file or not req.file:
+        _fail("Unknown chart.")
+    return {"charts": charts.select(_lasda_dir(req.folder), req.file, req.in_report, req.remove)}
 
 
 class ReportRequest(BaseModel):

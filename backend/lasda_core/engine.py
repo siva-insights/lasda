@@ -649,6 +649,20 @@ def repair_code(job, cfg: LLMConfig, run_dir, stage, code, problem, max_attempts
     raise RuntimeError(f"The model could not fix the code in {max_attempts} attempts. Last problem: {problem}")
 
 
+def earlier_prepared(folder):
+    """Cleaned datasets from earlier LASDA analyses of this data folder, newest first (Step 4 can reuse them)."""
+    out = []
+    for root in (Path(folder) / "LASDA_outputs", Path.home() / "Documents" / "LASDA" / Path(folder).name):
+        for d in root.glob("*/data_preparation/lasda_log/prepare.json") if root.exists() else []:
+            run = d.parents[2]
+            ps = _load_state(d)
+            if ps.get("applied_at") and (run / PREP_DIR / "output" / "analysis_data.csv").exists():
+                out.append({"run_dir": str(run), "name": (ps.get("info_config") or {}).get("analysis_name") or run.name,
+                            "date": ps["applied_at"], "rows": ps.get("prepared_rows"), "skipped": ps.get("skipped", False),
+                            "source": ps.get("source_file"), "language": ps.get("language")})
+    return sorted(out, key=lambda x: x["date"], reverse=True)[:20]
+
+
 def resume(run_dir):
     """Everything the page needs to continue an analysis after a reload, read from its folder (nothing is run)."""
     run_dir = Path(run_dir)
@@ -974,7 +988,7 @@ def _package_files(run_dir):
         for f in sorted((run_dir / sub).rglob("*")):
             rel = f.relative_to(run_dir).as_posix()
             if (f.is_file() and "/lasda_log/work/" not in rel and f.name != "analysis_data.csv" and f.suffix != ".zip"
-                    and f.name != "dashboard_log.txt"):
+                    and f.name != "dashboard_log.txt" and "/chart_work/" not in rel):
                 out.append(f)
     return out
 
@@ -1255,7 +1269,8 @@ def _added_charts(run_dir):
     """Charts and images the researcher added in the Step 5 dashboard, for the Word report."""
     d = Path(run_dir) / "dashboard" / "added"
     items = json.loads((d / "charts.json").read_text(encoding="utf-8")) if (d / "charts.json").exists() else []
-    return [{**a, "path": str(d / a["file"])} for a in items if a.get("file") and (d / a["file"]).exists()]
+    return [{**a, "path": str(d / a["file"])} for a in items
+            if a.get("file") and a.get("in_report", True) and (d / a["file"]).exists()]   # charts the researcher ticked
 
 
 def _check_flags(tables, decisions, items=()):

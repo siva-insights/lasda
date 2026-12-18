@@ -50,6 +50,16 @@
     strong, b { font-weight: 600; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .data-choice { margin-top: 14px; max-width: 520px; }
+    .chart-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+    .chart-card { border: 1px solid var(--border); border-radius: var(--r-lg); padding: 10px; background: var(--surface); }
+    .chart-card.is-in { border-color: var(--accent-border); box-shadow: 0 0 0 1px var(--accent-border); }
+    .chart-card img { width: 100%; height: auto; border-radius: var(--r-sm); background: #fff; }
+    .chart-card .chart-title { font-weight: 600; margin: 8px 0 2px; }
+    .chart-card .chart-desc { font-size: var(--text-sm); color: var(--text-2); }
+    .chart-card .row { margin-top: 8px; flex-wrap: wrap; }
+    .clean-question { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--accent-border); border-radius: var(--r-lg); background: var(--accent-soft); }
+    .clean-question .row { flex-wrap: wrap; }
+    .clean-question select { width: auto; min-width: 180px; }
     .resume-box { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 12px 16px; border: 1px solid var(--accent-border); border-radius: var(--r-lg); background: var(--accent-soft); }
     .resume-box > span { flex: 1 1 320px; }
     .skip-link { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 14px; border-radius: var(--r-md); background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
@@ -624,16 +634,21 @@
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
           <h2 id="step3Title">Prepare the data</h2>
-          <p class="panel-desc">Describe in plain words how to combine, clean or reshape the files. The code model writes the preparation code, and LASDA runs it to give you the cleaned data and the code that made it. Is your data already clean? Go straight to Step 4 (or Step 6 for charts).</p>
+          <p class="panel-desc">Describe in plain words how to combine, clean or reshape the files. The code model writes the preparation code, and LASDA runs it to give you the cleaned data and the code that made it. Is your data already clean? Then go straight on to the analysis.</p>
         </div>
       </div>
       <div class="panel-body">
-        <div class="skip-row">
-          <span><b>Data already clean?</b> <span class="hint" style="margin:0">Analyse one file as it is (LASDA only cleans the column names).</span></span>
-          <select id="asIsFile" aria-label="File to analyse as it is"></select>
-          <button type="button" id="asIsBtn">Skip: use this file as it is</button>
+        <div class="clean-question" role="group" aria-labelledby="cleanQ">
+          <span id="cleanQ"><b>Is your data already clean and in the shape you need?</b> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one file, one row per case, the variables you need, and nothing to fix or reshape. Then LASDA analyses it as it is (it only tidies the column names). Not sure? Choose No: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></span>
+          <div class="row">
+            <select id="asIsFile" aria-label="File to analyse as it is"></select>
+            <button type="button" id="asIsBtn">Yes: analyse it as it is</button>
+            <button type="button" class="btn-primary" id="cleanNoBtn" aria-expanded="false" aria-controls="prepFlow">No: clean or reshape it</button>
+          </div>
+          <div id="asIsState" class="hint" role="status" style="margin:0"></div>
         </div>
 
+        <div id="prepFlow" hidden>
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">3.1</span>Generate the preparation code</h3>
           <label>Preparation language <span class="tooltip" tabindex="0" role="button" aria-label="What is the preparation language?">?<span class="tooltip-text" role="tooltip">The language the preparation code is written in. It can differ from the analysis language: the cleaned data is saved as a CSV file that any language reads.</span></span></label>
@@ -679,9 +694,12 @@
           <h3 class="sub-title"><span class="sub-tag">3.2</span>Apply the preparation code</h3>
           <p class="hint">Runs the code above from a clean start and saves the cleaned dataset. Nothing is analysed yet.</p>
           <div class="actions">
-            <button type="button" class="btn-primary btn-lg" id="prepApplyBtn" disabled>Apply the code &amp; prepare the data</button>
-            <button type="button" class="btn-stop btn-lg" id="prepStopBtn" hidden>Stop</button>
+            <button type="button" class="btn-primary" id="prepApplyBtn" disabled>Apply the prep code</button>
+            <button type="button" class="btn-preview" id="previewDataBtn" disabled>View Cleaned Data</button>
+            <button type="button" class="btn-download" id="downloadDataBtn" disabled>Download Cleaned Data</button>
+            <button type="button" class="btn-stop" id="prepStopBtn" hidden>Stop</button>
           </div>
+          <div id="dataPreview" class="table-wrap data-preview" hidden></div>
           <div id="prepCard" class="status-card" hidden>
             <div class="status-title" id="prepTitle">Preparing the data</div>
             <div id="prepStage" class="hint" style="margin-top:6px"></div>
@@ -690,6 +708,7 @@
             <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="prepLog" class="log"></pre></details>
             <div id="prepResult"></div>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -725,7 +744,7 @@
         <div style="margin-top:18px">
           <label>Extra checks of each result <span class="tooltip" tabindex="0" role="button" aria-label="What is extra checks?">?<span class="tooltip-text" role="tooltip">Also called robustness checks. Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree.</span></span></label>
           <p class="hint">Each hypothesis is tested again these ways; the report shows whether the result holds.</p>
-          <div id="robustBox" class="robust-grid"></div>
+          <div id="robustBox" class="insight-list"></div>
         </div>
 
         <details class="setup-tip" id="promptBox" style="margin-top:16px">
@@ -837,20 +856,42 @@
         <span class="step-num" aria-hidden="true">5</span>
         <div class="panel-head-text">
           <h2 id="step5Title">Visualise</h2>
-          <p class="panel-desc">An interactive dashboard of the results on this computer: every analysis with its tables and figures, a chart builder for the cleaned data and the result tables, and the data itself. Charts you make there can be downloaded or added to the Word report (Step 6). Works with results, or straight from your data.</p>
+          <p class="panel-desc">Charts beyond the ones the analysis made. Describe the charts you want and the code model draws them, or explore the data yourself in an interactive dashboard. Tick the charts that should go into the Word report (Step 6). Works with results, or straight from your data.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="dashFolderBtn">Use a results folder</button>
         </div>
       </div>
       <div class="panel-body">
-        <p class="hint">The dashboard runs in LASDA's Python with Streamlit (installed the first time, about 230 MB) and is reachable only from this computer. Nothing on it is written by a language model.</p>
         <div class="data-choice">
-          <label for="dashData">Show in the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is what the dashboard shows?">?<span class="tooltip-text" role="tooltip">Results from Step 4 (with every table and figure), or just data: the cleaned data from Step 3 or a file you loaded in Step 2. With only data you get the chart builder and the data tables.</span></span></label>
+          <label for="dashData">Data for the charts <span class="tooltip" tabindex="0" role="button" aria-label="What is what the dashboard shows?">?<span class="tooltip-text" role="tooltip">Results from Step 4 (with every table and figure), or just data: the cleaned data from Step 3 or a file you loaded in Step 2. With only data you get the chart builder and the data tables.</span></span></label>
           <select id="dashData"><option value="">Load your data in Step 2, or use a results folder</option></select>
         </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">5.1</span>Ask for charts</h3>
+          <label for="chartRequest">Describe the charts you want <span class="tooltip" tabindex="0" role="button" aria-label="What is asking for charts?">?<span class="tooltip-text" role="tooltip">Say in plain words what to show, one chart per line. The code model writes the chart code, LASDA runs it on your data (and the result tables, if there are results) and fixes it if it fails. You then tick which charts go into the report. The chart code is saved next to the charts.</span></span></label>
+          <textarea id="chartRequest" style="min-height:90px" placeholder="Average monthly fee by plan, as bars with the number of customers on each bar.&#10;Churn rate by number of support tickets, as a line.&#10;Satisfaction against tenure, coloured by region."></textarea>
+          <div class="actions">
+            <button type="button" class="btn-primary" id="chartBtn">Make the charts</button>
+            <button type="button" class="btn-stop" id="chartStopBtn" hidden>Stop</button>
+          </div>
+          <div id="chartCard" class="status-card" hidden>
+            <div class="status-title" id="chartTitle">Drawing the charts</div>
+            <div id="chartStage" class="hint" style="margin-top:6px"></div>
+            <div id="chartProgress" class="progress"><div></div></div>
+            <ol id="chartSteps" class="steps"></ol>
+            <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="chartLog" class="log"></pre></details>
+            <div id="chartResult"></div>
+          </div>
+          <div id="chartGallery"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">5.2</span>Explore interactively</h3>
+          <p class="hint">A dashboard on this computer (Streamlit, installed the first time, about 230 MB): every analysis with its tables and figures, a chart builder for the data and the result tables, and the data itself. Nothing on it is written by a language model.</p>
         <div class="actions">
-          <button type="button" class="btn-primary btn-lg" id="dashBtn">Open the dashboard</button>
+          <button type="button" class="btn-primary" id="dashBtn">Open the dashboard</button>
           <button type="button" class="btn-stop btn-lg" id="dashStopBtn" hidden>Stop</button>
         </div>
         <div id="dashCard" class="status-card" hidden>
@@ -860,6 +901,7 @@
           <ol id="dashSteps" class="steps"></ol>
           <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="dashLog" class="log"></pre></details>
           <div id="dashResult"></div>
+        </div>
         </div>
       </div>
     </section>
@@ -1250,6 +1292,7 @@
       const good = d.datasets.some((x) => !x.error);
       done(2, good);
       fillAsIsFiles(); refreshDataChoices();
+      api("/prep/earlier", { folder: $("#folder").value.trim() }).then((x) => { S.earlier = x.earlier; refreshDataChoices(); }).catch(() => {});
       if (good) { unlock(3); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
     $("#profileBtn").disabled = false;
@@ -1533,6 +1576,9 @@
     if (withResults && S.applied) opts.push(["results", "The results from Step 4 (with every table and figure)"]);
     if (S.cleaned) opts.push(["prep", "The cleaned data from Step 3"]);
     (S.profile ? S.profile.datasets.filter((x) => !x.error) : []).forEach((x) => opts.push(["file:" + x.file, `${x.file} as it is`]));
+    // cleaned data from earlier analyses of this folder (files only used "as it is" are the files above)
+    (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
+      opts.push(["run:" + e.run_dir, `Cleaned earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
     const keep = sel.value;
     sel.innerHTML = opts.length ? opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")
       : `<option value="">${withResults ? "Load your data in Step 2, or use a results folder" : "Load your data in Step 2 first"}</option>`;
@@ -1545,6 +1591,16 @@
   async function dataFor(choice) {   // the analysis folder for the chosen data; a file is prepared "as it is" on the spot
     if (choice === "results") return S.applied && S.applied.run_dir;
     if (choice === "prep") { if (S.cleaned) S.prep = S.cleaned; return S.cleaned && S.cleaned.run_dir; }
+    if (choice.startsWith("run:")) {   // reuse cleaned data from an earlier analysis (nothing runs again)
+      const run = choice.slice(4);
+      if (S.prep && S.prep.run_dir === run) return run;
+      try {
+        const r = await api("/analysis/resume", { run_dir: run });
+        if (!r.prep) throw new Error("That analysis has no cleaned data.");
+        S.prep = r.prep; S.prep.source = r.prep.source;
+        return run;
+      } catch (e) { alert(e.message); return null; }
+    }
     if (choice.startsWith("file:")) {
       const file = choice.slice(5);
       if (S.prep && S.prep.skipped && S.prep.source === file) return S.prep.run_dir;
@@ -1570,6 +1626,7 @@
   function resetPrepared() {   // a new preparation: Steps 4 and 5 start again from it
     done(3, false); done(4, false); done(5, false); done(6, false);
     $("#prepApplyBtn").disabled = !S.prepGen; $("#prepCard").hidden = true;
+    $("#previewDataBtn").disabled = true; $("#downloadDataBtn").disabled = true; $("#dataPreview").hidden = true;
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true;
   }
   function renderPrepCode(r) {
@@ -1601,7 +1658,22 @@
   function fillAsIsFiles() {
     const files = S.profile ? S.profile.datasets.filter((x) => !x.error) : [];
     $("#asIsFile").innerHTML = files.map((x) => `<option value="${esc(x.file)}">${esc(x.file)}</option>`).join("");
-    $("#asIsBtn").disabled = !files.length;
+    $("#asIsFile").hidden = files.length < 2;   // one file: nothing to choose
+  }
+  function openPrepFlow(open) {
+    $("#prepFlow").hidden = !open; $("#cleanNoBtn").setAttribute("aria-expanded", String(open));
+    localStorage.setItem("lasda_prep_open", open ? "1" : "");
+  }
+  async function dataIsClean() {   // "Yes": the file is analysed as it is; straight on to Step 4
+    if (!(await ready({ data: true }))) return;
+    const file = $("#asIsFile").value;
+    $("#asIsState").textContent = `Reading ${file}…`;
+    await useAsIs(file);
+    if (S.prep && S.prep.skipped && S.prep.source === file) {
+      const nvars = (S.prep.prepared_profile.datasets[0] || { columns: [] }).columns.length;
+      $("#asIsState").textContent = `${file} is ready: ${S.prep.prepared_rows.toLocaleString()} rows, ${nvars} variables. Go on with the analysis in Step 4.`;
+      go(4);
+    } else $("#asIsState").textContent = `${file} could not be read: see the message in 3.2.`;
   }
   function previewTable(p) {
     return `<table class="data"><caption class="hint" style="caption-side:top;text-align:left;margin-bottom:6px">First ${p.rows.length} of ${p.n_rows.toLocaleString()} rows · ${p.columns.length} variables</caption>
@@ -1624,19 +1696,18 @@
     $("#prepResult").innerHTML = `${log}
       ${r.data_flags.length ? `<div class="note is-warn"><b>LASDA's checks of the cleaned data:</b>${bullets(r.data_flags)}<span class="hint">Fix them in the instructions or the code and apply again, or go on if they are expected.</span></div>` : `<div class="note is-success">LASDA's checks of the cleaned data found nothing to fix.</div>`}
       <div class="result-actions">
-        <button type="button" class="btn-preview" id="previewDataBtn">Preview data for analysis</button>
-        <button type="button" class="btn-download" id="downloadDataBtn">Download data (CSV)</button>
         <button type="button" data-open="${esc(r.script)}">Open the preparation code</button>
       </div>
-      <div id="dataPreview" class="table-wrap data-preview" hidden></div>
-      <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: the CSV and ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) are in ${esc(r.run_dir)}. Otherwise go on to Step 4.</p>`;
+      <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: View or Download Cleaned Data above; ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) is in ${esc(r.run_dir)}. Otherwise go on to Step 4.</p>`;
+    $("#dataPreview").hidden = true; $("#previewDataBtn").textContent = "View Cleaned Data";
+    $("#previewDataBtn").disabled = false; $("#downloadDataBtn").disabled = false;
     $("#previewDataBtn").onclick = () => {
       const box = $("#dataPreview");
-      if (!box.hidden) { box.hidden = true; $("#previewDataBtn").textContent = "Preview data for analysis"; return; }
+      if (!box.hidden) { box.hidden = true; $("#previewDataBtn").textContent = "View Cleaned Data"; return; }
       box.innerHTML = previewTable(r.preview || { columns: [], rows: [], n_rows: 0 });
-      box.hidden = false; $("#previewDataBtn").textContent = "Hide the preview";
+      box.hidden = false; $("#previewDataBtn").textContent = "Hide the cleaned data";
     };
-    $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_analysis_data.csv");
+    $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_cleaned_data.csv");
     if (r.skipped) $("#prepApplyBtn").disabled = !S.prepGen;
     done(3, true); unlock(4); checkLanguage("language", "analysis");
     warm(plannerConfig());   // the local model drafts the analysis plan next
@@ -1677,6 +1748,7 @@
     apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
     afix: { card: "apply", step: 4, title: "Fixing the analysis code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
     run: { card: "run", step: 6, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
+    chart: { card: "chart", step: 5, title: "Drawing the charts", stopped: "Stopped", failedTitle: "The charts could not be drawn", btn: "#chartBtn", stop: "#chartStopBtn" },
     dash: { card: "dash", step: 5, title: "Starting the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not start", btn: "#dashBtn", stop: "#dashStopBtn" },
   };
   async function followJob(kind, job_id, t0) {
@@ -1710,7 +1782,7 @@
     $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
-      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dash: renderDashboard,
+      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dash: renderDashboard, chart: renderCharts,
          pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r) })[kind](d.result);
     } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind, d);
     if (kind === "gen" && !S.gen) $("#applyBtn").disabled = true;
@@ -1808,7 +1880,7 @@
     $("#resumeBtn").onclick = () => { box.hidden = true; resumeFrom(r); };
   }
   function resumeFrom(r) {
-    if (r.prep_gen) { unlock(3); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
+    if (r.prep_gen) { unlock(3); openPrepFlow(true); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
     if (r.prep) { unlock(3); $("#prepCard").hidden = false; renderPrepared(r.prep); }
     if (r.plan && r.plan.hypotheses) {
       unlock(4); S.plan = r.plan; S.brief = { hypotheses: (r.brief || {}).hypotheses || "", instructions: (r.brief || {}).instructions || "" };
@@ -1821,7 +1893,52 @@
     if (!S.validated) setNote($("#langNote"), "Validate the LLM setup in Step 1 before writing new code; everything already made is shown below.", "progress");
   }
 
-  // Step 5
+  // Step 5.1: charts asked for in plain words
+  async function makeCharts() {
+    if (!$("#chartRequest").value.trim()) { alert("Describe the charts you want first."); $("#chartRequest").focus(); return; }
+    if (!(await ready({ llm: true }))) return;
+    const choice = $("#dashData").value;
+    if (!choice) { alert("Load your data in Step 2, or use a results folder."); go(2); return; }
+    const folder = await dataFor(choice);
+    if (!folder) return;
+    S.chartFolder = folder;
+    startJob("chart", "/charts/make", { llm: llmConfig(), folder, request: $("#chartRequest").value,
+      max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+  }
+  function renderCharts(r) {
+    $("#chartCard").className = "status-card is-success";
+    $("#chartTitle").textContent = `${r.charts.length} chart(s) drawn`;
+    $("#chartStage").textContent = "Tick the ones that should go into the Word report.";
+    $("#chartProgress").firstElementChild.style.width = "100%";
+    $("#chartResult").innerHTML = `<div class="result-actions"><button type="button" data-open="${esc(r.code_file)}">Open the chart code</button></div>`;
+    showGallery(S.chartFolder);
+  }
+  async function showGallery(folder) {
+    if (!folder) return;
+    let items = [];
+    try { items = (await api("/charts/list", { folder })).charts; } catch (e) { return; }
+    const box = $("#chartGallery");
+    box.className = items.length ? "chart-gallery" : "";
+    box.innerHTML = items.map((c) => `<figure class="chart-card ${c.in_report ? "is-in" : ""}" style="margin:0">
+        <img src="${esc(HELPER + "/download?path=" + encodeURIComponent(c.path))}" alt="${esc(c.description || c.title)}">
+        <figcaption><div class="chart-title">${esc(c.title)}</div><div class="chart-desc">${esc(c.description || "")}</div></figcaption>
+        <div class="row">
+          <label style="margin:0;font-weight:500"><input type="checkbox" data-chart="${esc(c.file)}" ${c.in_report ? "checked" : ""}> In the Word report</label>
+          <button type="button" class="btn-sm btn-ghost" data-chart-remove="${esc(c.file)}">Remove</button>
+          <button type="button" class="btn-sm btn-ghost" data-chart-dl="${esc(c.path)}" data-name="${esc(c.file)}">Download</button>
+        </div></figure>`).join("");
+    box.querySelectorAll("[data-chart]").forEach((el) => el.onchange = async () => {
+      await api("/charts/select", { folder, file: el.dataset.chart, in_report: el.checked }).catch((e) => alert(e.message));
+      el.closest(".chart-card").classList.toggle("is-in", el.checked);
+    });
+    box.querySelectorAll("[data-chart-remove]").forEach((el) => el.onclick = async () => {
+      if (!confirm("Remove this chart?")) return;
+      await api("/charts/select", { folder, file: el.dataset.chartRemove, remove: true }).catch((e) => alert(e.message));
+      showGallery(folder);
+    });
+    box.querySelectorAll("[data-chart-dl]").forEach((el) => el.onclick = () => downloadFile(el.dataset.chartDl, el.dataset.name));
+  }
+  // Step 5.2
   async function openDashboard(folder) {
     if (!folder) {
       const choice = $("#dashData").value;
@@ -1829,6 +1946,7 @@
       folder = await dataFor(choice);
       if (!folder) return;
     }
+    S.chartFolder = folder;
     startJob("dash", "/dashboard/start", { folder });
   }
   function renderDashboard(r) {
@@ -2004,7 +2122,8 @@
   $("#genBtn").onclick = generateCode;
   $("#prepGenBtn").onclick = generatePrep;
   $("#prepApplyBtn").onclick = applyPrep;
-  $("#asIsBtn").onclick = useAsIs;
+  $("#asIsBtn").onclick = dataIsClean;
+  $("#cleanNoBtn").onclick = () => { openPrepFlow(true); $("#prepFlow").scrollIntoView({ behavior: smooth(), block: "start" }); };
   $("#applyBtn").onclick = applyAnalysis;
   $("#runBtn").onclick = () => {
     const folder = (S.applied && S.applied.run_dir) || (S.gen && S.gen.run_dir);
@@ -2013,11 +2132,14 @@
   };
   $("#ownResultsBtn").onclick = interpretOwn;
   $("#dashBtn").onclick = () => openDashboard();
+  $("#chartBtn").onclick = makeCharts;
+  // Back from the dashboard tab: charts added there show up in 5.1's gallery
+  window.addEventListener("focus", () => { if (S.chartFolder) showGallery(S.chartFolder); });
   $("#dashFolderBtn").onclick = async () => {
     try { const d = await api("/browse-folder", {}); if (d.path) { unlock(6); openDashboard(d.path); } } catch (e) { alert(e.message); }
   };
   // One Stop button per card: it stops whichever job is showing there
-  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"]]) {
+  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"], ["chart", "#chartStopBtn"]]) {
     $(stop).onclick = () => {
       const kind = Object.keys(S.jobs).find((k) => S.jobs[k] && JOB_UI[k].card === card);
       if (!kind || !confirm("Stop this step?")) return;
@@ -2066,8 +2188,7 @@
       DEFAULT_TEMPLATE = d.template;
       S.models = d.models;
       const chosen = saved.robustness || d.default_robustness;
-      $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}>
-        <span>${esc(r.label)}<small>${esc(r.detail)}</small></span></label>`).join("");
+      $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b><span>(${esc(r.detail.replace(/[.?]$/, ""))})</span></label>`).join("");
       if (!$("#template").value) $("#template").value = saved.template || d.template;
       const clean = saved.cleaning || d.default_cleaning;
       $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b><span>(${esc(r.detail.replace(/\.$/, ""))})</span></label>`).join("");
@@ -2200,6 +2321,7 @@
 
   restore();
   applyLocks();
+  if (localStorage.getItem("lasda_prep_open")) openPrepFlow(true);
   function a11yFix(root) {
     root.querySelectorAll(".grid-2 > div, .model-box").forEach((box) => {
       const lab = box.querySelector(":scope > label");

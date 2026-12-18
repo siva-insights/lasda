@@ -23,10 +23,11 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    Prescriptive). Name the analysis, point LASDA at a folder and write the hypotheses or questions. LASDA
    lists the files it can read and previews every variable. The model sees only this description and, if you allow
    it, five example rows; never the data files.
-3. **Prepare the data** (optional). Choose the preparation language (Python, R, Stata or SPSS) and say in plain words
+3. **Prepare the data.** First question: *is your data already clean?* **Yes** analyses the file as it is (Step 4).
+   **No** opens 3.1 and 3.2. Choose the preparation language (Python, R, Stata or SPSS) and say in plain words
    how to combine, clean or reshape the files. **Generate** plans the preparation from your words and writes the code;
    LASDA test-runs and repairs it. The code appears in an editor: change it if you like, then **Apply** runs it from a
-   clean start and saves the cleaned dataset (preview, download as CSV). LASDA's fixed checks flag values that
+   clean start and saves the cleaned dataset (View Cleaned Data, Download Cleaned Data). LASDA's fixed checks flag values that
    collapsed to one, heavy missingness, look-alike labels and extreme values. If an edit breaks the code, **Fix it with
    the model** repairs it. Data already clean? **Skip: use this file as it is**. Only needed clean data? Stop here.
 4. **Analysis.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preparation language:
@@ -40,11 +41,12 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it
    buys the most, and checks the causal assumption you accepted, missing controls, weak lever effects, extrapolation
    beyond the observed values, curved effects and whether resampled data pick the same lever.
-5. **Visualise.** Open an interactive dashboard on this computer (Streamlit, installed the first time). With Step 4
-   results: every analysis with its tables and figures. With just data (a file loaded in Step 2, or the cleaned data
-   from Step 3): the chart builder and the data. Chart builder: bar, histogram, box plot, scatter, line, heatmap;
-   colour-blind-safe colours; the numbers behind each chart. Download a chart as PNG, or add it (or any image) to the
-   Word report.
+5. **Visualise.** Charts beyond the ones the analysis made, from the Step 4 results or straight from your data.
+   **5.1 Ask for charts:** describe them in plain words; the code model writes the chart code (matplotlib), LASDA runs
+   it on your data and the result tables and repairs it if it fails, and you tick which charts go into the Word report
+   (the code is saved next to them). **5.2 Explore interactively:** a Streamlit dashboard (installed the first time)
+   with every analysis, a chart builder (bar, histogram, box plot, scatter, line, heatmap; colour-blind-safe colours;
+   the numbers behind each chart) and the data; its charts can go into the report too.
 6. **Report.** Add report instructions (audience, tone, length). The interpretation model reads the results, flags
    doubtful ones, and interprets them in one Word report (data preparation, results, charts you added, discussion),
    with a replication package. **Use a results folder** writes the report from results made earlier or by code you

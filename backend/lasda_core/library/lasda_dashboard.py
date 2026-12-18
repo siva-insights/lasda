@@ -329,10 +329,10 @@ with tab_figs:
             info = extra.get(f.name)
             cap = info["title"] if info else nice(f.stem)
             st.image(str(f), alt=info["description"] if info else f"Figure {nice(f.stem)} from the analysis output")
-            st.markdown(f"*{cap}*" + (" (added for the report)" if info else ""))
+            st.markdown(f"*{cap}*" + ((" (in the Word report)" if info.get("in_report", True) else " (not in the report; tick it in LASDA Step 5)") if info else ""))
             d1, d2 = st.columns(2)
             d1.download_button("Download", f.read_bytes(), f.name, key=f"dl_{f.name}")
-            if info and d2.button("Remove from the report", key=f"rm_{f.name}"):
+            if info and d2.button("Remove this chart", key=f"rm_{f.name}"):
                 f.unlink(missing_ok=True)
                 save_added([x for x in added() if x["file"] != f.name])
                 st.rerun()

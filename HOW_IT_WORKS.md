@@ -32,7 +32,7 @@ needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, thro
 | 2 Data & hypotheses | Folder, files, insights, hypotheses | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
 | 3 Prepare (optional) | Language + plain-word instructions → **Generate** → edit → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
 | 4 Analysis | Language, **Draft plan**, tick or untick, **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
-| 5 Visualise | Choose results or data, **Open the dashboard** | `dashboards.py` starts `library/lasda_dashboard.py` with Streamlit: results (if any), chart builder, data, figures; charts can be added to the report |
+| 5 Visualise | 5.1 describe charts → **Make the charts**, tick which go in the report; 5.2 **Open the dashboard** | `charts.make_charts` (the code model writes matplotlib code, LASDA runs and repairs it; charts wait in `dashboard/added/` unticked); `dashboards.py` starts the Streamlit dashboard |
 | 6 Report | Report instructions, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text; `report.py` builds the Word file (with the charts added in Step 5); the replication zip |
 
 Fix it with the model (`repair_code`) appears when an edited script fails. After a page reload, the page offers
@@ -50,7 +50,8 @@ Fix it with the model (`repair_code`) appears when an edited script fails. After
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |
 | `lasda_core/library/lasda_tests.py` and `.R` | LASDA's tested statistics library (tests, describe, explore, predict, forecast, prescribe), the same in Python and R |
-| `lasda_core/library/lasda_dashboard.py` | The Step 5 Streamlit dashboard (fixed code) |
+| `lasda_core/charts.py` | Step 5.1: charts asked for in plain words (code model + test run + repair) |
+| `lasda_core/library/lasda_dashboard.py` | The Step 5.2 Streamlit dashboard (fixed code) |
 | `lasda_core/report.py` | The Word report (python-docx); pictures get alt text, tables get header rows |
 | `lasda_core/spss.py` | SPSS syntax written by rules from the approved plan |
 | `lasda_core/llm.py` | Talking to Ollama and the cloud APIs |
@@ -66,7 +67,8 @@ Fix it with the model (`repair_code`) appears when an edited script fails. After
   data_preparation/   prepare_data.<py|R|do|sps>, output/analysis_data.csv (cleaned data), lasda_log/
   analysis/           analysis.<py|R|do>, analysis_plan.json, output/ (tables/, figures/, results.json,
                       results_summary.csv, results.xlsx), lasda_log/ (every prompt, reply, attempt and log)
-  dashboard/          dashboard.py, added/ (charts you added for the report)
+  dashboard/          dashboard.py, added/ (charts made in Step 5 + charts.json: which go into the report),
+                      chart_code_<time>.py (the code of the charts you asked for)
   README.md           how to rerun everything without LASDA
   LASDA_<Name>_Analysis_<date>.docx, ..._Analysis_Info_....docx, ..._Code_....zip, ..._Replication_....zip
 ```

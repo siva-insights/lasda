@@ -197,3 +197,28 @@ print("ok", [t.label for t in at.tabs])
 """)
     r = subprocess.run([py, str(script)], capture_output=True, text=True, timeout=600)
     assert r.returncode == 0 and "ok" in r.stdout, r.stdout[-1500:] + r.stderr[-3000:]
+
+
+def test_charts_from_a_request(data_dir, fake_llm, monkeypatch):
+    """Step 5.1: charts written by the (stand-in) code model, repaired after a failure, ticked into the report."""
+    from lasda_core import charts
+    monkeypatch.setattr(charts, "analysis_python", lambda: sys.executable)
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv", info_config={"analysis_name": "Charts"})["run_dir"])
+    assert engine.earlier_prepared(data_dir)[0]["run_dir"] == str(run_dir)
+    replies = iter([
+        'fig, ax = plt.subplots()\nax.bar(analysis_data["regionn"], 1)\nsave_chart(fig, "x", "y")',   # a typo: fails first
+        'm = analysis_data.groupby("region")["spend"].mean()\nfig, ax = plt.subplots()\nax.bar(m.index, m.values)\n'
+        'ax.set_xlabel("region"); ax.set_ylabel("mean spend")\nsave_chart(fig, "Mean spend by region", "Bars: mean spend in each region.")\n'
+        'fig, ax = plt.subplots()\nax.scatter(analysis_data["satisfaction"], analysis_data["spend"])\n'
+        'save_chart(fig, "Spend against satisfaction", "Each dot is a customer.")'])
+    monkeypatch.setattr(charts, "chat", lambda *a, **k: "```python\n" + next(replies) + "\n```")
+    r = charts.make_charts(Job("t"), LLMConfig("ollama", "fake"), run_dir, "Mean spend by region; spend against satisfaction")
+    assert [c["title"] for c in r["charts"]] == ["Mean spend by region", "Spend against satisfaction"]
+    assert all(Path(c["path"]).exists() and c["in_report"] is False for c in r["charts"])
+    assert Path(r["code_file"]).exists() and "save_chart" in Path(r["code_file"]).read_text()
+    assert engine._added_charts(run_dir) == []                       # nothing goes into the report until ticked
+    charts.select(run_dir, r["charts"][0]["file"], in_report=True)
+    assert [a["title"] for a in engine._added_charts(run_dir)] == ["Mean spend by region"]
+    left = charts.select(run_dir, r["charts"][1]["file"], remove=True)
+    assert len(left) == 1 and not Path(r["charts"][1]["path"]).exists()

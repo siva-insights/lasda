@@ -28,7 +28,19 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (independent steps, plain words)
+## Done in the last block (clean-data question, charts on request)
+
+- Step 3 starts with "Is your data already clean?": Yes = the file as it is, straight to Step 4; No opens 3.1/3.2.
+  3.2 buttons: Apply the prep code / View Cleaned Data / Download Cleaned Data (`<name>_cleaned_data.csv`).
+- Step 4: "Data to analyse" also lists cleaned data from earlier analyses of the folder (`/prep/earlier`,
+  `engine.earlier_prepared`; reused through `/analysis/resume`). Extra checks shown one per line.
+- Step 5.1 Ask for charts (`lasda_core/charts.py`, `/charts/make|list|select`): the code model writes matplotlib code
+  from the request, LASDA runs and repairs it, charts land in `dashboard/added/` unticked; the gallery ticks them into
+  the report (`in_report`); chart code saved as `dashboard/chart_code_<time>.py`. 5.2 = the dashboard.
+- Browser run (gemma4:e2b): 2 charts in 32 s; one was wrong (a "rate" above 1): charts start unticked, show their
+  description and code, so the researcher checks them. A chart-review step by the interpretation model could come next.
+
+## Block before (independent steps, plain words)
 
 - No locks between steps. Each action checks what it needs (`ready()`: data loaded? models validated? it validates
   them itself). Step 4 "Data to analyse" and Step 5 "Show in the dashboard" offer the cleaned data from Step 3, any
