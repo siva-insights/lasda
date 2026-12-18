@@ -425,9 +425,9 @@ class AnalysisSettings(BaseModel):
 def analysis_template():
     """The default analysis prompt, robustness checks and cleaning options the page offers."""
     return {"template": prompts.DEFAULT_TEMPLATE, "default_robustness": prompts.DEFAULT_ROBUSTNESS, "models": selection.MODELS,
-            "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS.items()],
+            "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS_PLAIN.items()],
             "default_cleaning": prompts.DEFAULT_CLEANING,
-            "cleaning": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.CLEANING.items()]}
+            "cleaning": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.CLEANING_PLAIN.items()]}
 
 
 class PromptPreview(BaseModel):
@@ -669,12 +669,16 @@ class DashboardRequest(BaseModel):
 
 @app.post("/dashboard/start", dependencies=guard)
 def dashboard_start(req: DashboardRequest):
-    """Step 6: open the analysis's Streamlit dashboard on this computer."""
-    try:
-        rep = engine._find_rep(req.folder)
-    except Exception as e:
-        _fail(e)
-    run_dir = rep.parent if rep.name in (engine.ANALYSIS_DIR, "replication") else rep
+    """Step 5: open the Streamlit dashboard of an analysis folder (results and data, or data only) on this computer."""
+    p = Path(req.folder).expanduser()
+    if (p / engine.PREP_DIR / "output" / "analysis_data.csv").exists():
+        run_dir = p                                    # a LASDA analysis folder: with results, or data only
+    else:
+        try:
+            rep = engine._find_rep(req.folder)
+        except Exception as e:
+            _fail(e)
+        run_dir = rep.parent if rep.name in (engine.ANALYSIS_DIR, "replication") else rep
     return {"job_id": start_job("run", dashboards.start, str(run_dir)).id}
 
 
@@ -693,12 +697,12 @@ class ReportRequest(BaseModel):
     writer: LLMBody
     folder: str                      # the analysis folder from Step 4, or one where the user ran the code themselves
     run_code: bool = False           # True: run the analysis script from a clean start first
-    instructions: str | None = None  # report instructions for the interpretation model (Step 5)
+    instructions: str | None = None  # report instructions for the interpretation model (Step 6)
 
 
 @app.post("/analysis/report", dependencies=guard)
 def analysis_report(req: ReportRequest):
-    """Step 5: read the results, let the interpretation model review and interpret them, and write the report."""
+    """Step 6: read the results, let the interpretation model review and interpret them, and write the report."""
     try:
         writer = llm.LLMConfig.from_dict(req.writer.model_dump())
     except Exception as e:

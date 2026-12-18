@@ -1,4 +1,4 @@
-"""Step 6: the Streamlit dashboard of one analysis, served on this computer only (127.0.0.1)."""
+"""Step 5: the Streamlit dashboard of one analysis, served on this computer only (127.0.0.1)."""
 import shutil
 import socket
 import subprocess
@@ -32,8 +32,8 @@ def _free_port():
 
 def start(job, run_dir):
     run_dir = Path(run_dir)
-    if not (run_dir / "analysis" / "output").exists():
-        raise RuntimeError("No results in this folder yet. Apply the analysis code in Step 4 first.")
+    if not (run_dir / "analysis" / "output").exists() and not (run_dir / "data_preparation" / "output" / "analysis_data.csv").exists():
+        raise RuntimeError("This folder has neither results nor data. Choose a LASDA analysis folder.")
     job.define_steps([("install", "Checking the dashboard software (Streamlit; installed once, about 230 MB)"),
                       ("start", "Starting the dashboard on this computer")])
     job.step("install", "running")

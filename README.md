@@ -40,14 +40,19 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it
    buys the most, and checks the causal assumption you accepted, missing controls, weak lever effects, extrapolation
    beyond the observed values, curved effects and whether resampled data pick the same lever.
-5. **Report.** Add report instructions (audience, tone, length). The interpretation model reads the results, flags
-   doubtful ones, and interprets them in one Word report (data preparation, results, discussion), with a replication
-   package. **Use a results folder** writes the report from results made earlier or by code you ran yourself.
+5. **Visualise.** Open an interactive dashboard on this computer (Streamlit, installed the first time). With Step 4
+   results: every analysis with its tables and figures. With just data (a file loaded in Step 2, or the cleaned data
+   from Step 3): the chart builder and the data. Chart builder: bar, histogram, box plot, scatter, line, heatmap;
+   colour-blind-safe colours; the numbers behind each chart. Download a chart as PNG, or add it (or any image) to the
+   Word report.
+6. **Report.** Add report instructions (audience, tone, length). The interpretation model reads the results, flags
+   doubtful ones, and interprets them in one Word report (data preparation, results, charts you added, discussion),
+   with a replication package. **Use a results folder** writes the report from results made earlier or by code you
+   ran yourself.
 
-6. **Visualise.** Open an interactive dashboard of the results on this computer (Streamlit, installed the first time):
-   every analysis with its tables and figures, a chart builder for the cleaned data and the result tables (bar,
-   histogram, box plot, scatter, line, heatmap; colour-blind-safe colours; the numbers behind each chart), and the
-   data. Download a chart as PNG or add it, or any image, to the Word report.
+**No step depends on another.** Start where you need to: clean data only (Steps 2-3), analyse a file as it is (Steps
+2 and 4), or chart a file straight away (Steps 2 and 5). Each button checks what it needs: the models are validated
+when first needed, and a file you have not cleaned is used as it is.
 
 How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 

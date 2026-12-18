@@ -62,12 +62,12 @@ def nice(name):
     return name.replace("_", " ")
 
 
-if not OUT.exists():
-    st.error(f"No results in {OUT} yet. Apply the analysis code in LASDA (Step 4) first.")
+if not OUT.exists() and not DATA.exists():
+    st.error("This folder has neither results nor data.")
     st.stop()
 
 index = json.loads((OUT / "results.json").read_text(encoding="utf-8")) if (OUT / "results.json").exists() else {"items": [], "concerns": []}
-tables = {p.stem: p for p in sorted((OUT / "tables").glob("*.csv"))}
+tables = {p.stem: p for p in sorted((OUT / "tables").glob("*.csv"))} if OUT.exists() else {}
 data = csv(DATA)
 
 st.title(TITLE)
@@ -79,7 +79,8 @@ tab_results, tab_build, tab_data, tab_figs = st.tabs(["Results", "Chart builder"
 with tab_results:
     summary = csv(OUT / "results_summary.csv")
     if summary.empty:
-        st.info("No results summary: apply the analysis code in LASDA (Step 4).")
+        st.info("Only data here, no analysis results yet: use the Chart builder and Data tabs. The results of an "
+                "analysis (LASDA Step 4) appear here when there are some.")
     else:
         st.header("Every analysis")
         cols = [c for c in ["id", "kind", "question", "estimate", "ci_lower", "ci_upper", "p_value", "n", "decision", "robustness"]
@@ -289,7 +290,7 @@ with tab_build:
             (ADDED / f"{name}.png").write_bytes(png)
             save_added(added() + [{"file": f"{name}.png", "title": title, "description": description}])
             st.success("Added. LASDA puts it in the Word report under 'Additional charts' when you write the report "
-                       "(Step 5; write it again if you already did).")
+                       "(Step 6; write it again if you already did).")
 
     with st.expander("Add another image to the report (a photo, a diagram, a chart made elsewhere)"):
         up = st.file_uploader("Image (PNG or JPG)", type=["png", "jpg", "jpeg"])

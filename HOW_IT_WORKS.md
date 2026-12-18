@@ -10,7 +10,7 @@ text. Every number comes from code that runs on your computer.
                                         ├─► Models: Ollama on this computer, or a cloud API (your key, never saved)
                                         ├─► LASDA's own Python (~/.lasda/python-env): reads data, runs Python code
                                         ├─► R / Stata / SPSS, if installed: runs code in those languages
-                                        └─► Streamlit (Step 6): the dashboard, on 127.0.0.1 only
+                                        └─► Streamlit (Step 5): the dashboard, on 127.0.0.1 only
 ```
 
 - **The page** has no server of its own. Everything goes through the helper at `http://localhost:8765`. The helper
@@ -23,14 +23,17 @@ text. Every number comes from code that runs on your computer.
 
 ## The six steps, and what runs in each
 
+No step depends on another: each button checks what it needs (`ready()` in the page validates the models when first
+needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, through `use_data_as_is`).
+
 | Step | You do | The helper does (main function in `lasda_core/engine.py`) |
 |---|---|---|
 | 1 LLM Setup | Choose models, Validate | Checks the helper, Ollama, the models and LASDA's Python; sends each model one test prompt |
 | 2 Data & hypotheses | Folder, files, insights, hypotheses | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
 | 3 Prepare (optional) | Language + plain-word instructions → **Generate** → edit → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
 | 4 Analysis | Language, **Draft plan**, tick or untick, **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
-| 5 Report | Report instructions, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text; `report.py` builds the Word file; the replication zip |
-| 6 Visualise | **Open the dashboard** | `dashboards.py` starts `library/lasda_dashboard.py` with Streamlit: results, chart builder, data, figures; charts can be added to the report |
+| 5 Visualise | Choose results or data, **Open the dashboard** | `dashboards.py` starts `library/lasda_dashboard.py` with Streamlit: results (if any), chart builder, data, figures; charts can be added to the report |
+| 6 Report | Report instructions, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text; `report.py` builds the Word file (with the charts added in Step 5); the replication zip |
 
 Fix it with the model (`repair_code`) appears when an edited script fails. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
@@ -47,7 +50,7 @@ Fix it with the model (`repair_code`) appears when an edited script fails. After
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |
 | `lasda_core/library/lasda_tests.py` and `.R` | LASDA's tested statistics library (tests, describe, explore, predict, forecast, prescribe), the same in Python and R |
-| `lasda_core/library/lasda_dashboard.py` | The Step 6 Streamlit dashboard (fixed code) |
+| `lasda_core/library/lasda_dashboard.py` | The Step 5 Streamlit dashboard (fixed code) |
 | `lasda_core/report.py` | The Word report (python-docx); pictures get alt text, tables get header rows |
 | `lasda_core/spss.py` | SPSS syntax written by rules from the approved plan |
 | `lasda_core/llm.py` | Talking to Ollama and the cloud APIs |

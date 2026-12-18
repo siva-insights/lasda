@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (Step 6 Visualise, accessibility fixes, resume after reload, HOW_IT_WORKS.md)
+Last updated: 2026-12-18 (steps independent, Visualise = 5 and Report = 6, plain words + ? help)
 
 ## Where things stand
 
@@ -21,15 +21,34 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
    plan drafted by the local model, checklist, Approve plan & generate code. 4.2 code (editable). 4.3 Apply -> results:
    `analysis/output/` tables, figures, `results.json` (index: every analysis with key numbers, tables, figures,
    checks), `results_summary.csv`, `results.xlsx`; Fix it with the model on failure.
-5. **Report**: report instructions; the interpretation model reviews (flags) and interprets the results -> one Word
+5. **Visualise**: Streamlit dashboard (results, chart builder, data); works with data only.
+6. **Report**: report instructions; the interpretation model reviews (flags) and interprets the results -> one Word
    report (Part 1 data preparation from the saved state, Part 2 analysis) + replication zip. "Use a results folder".
 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (Step 6 Visualise, accessibility, resume)
+## Done in the last block (independent steps, plain words)
 
-- Step 6 Visualise: `lasda_core/dashboards.py` starts `library/lasda_dashboard.py` with Streamlit on 127.0.0.1 (free
+- No locks between steps. Each action checks what it needs (`ready()`: data loaded? models validated? it validates
+  them itself). Step 4 "Data to analyse" and Step 5 "Show in the dashboard" offer the cleaned data from Step 3, any
+  loaded file as it is (made on the spot with `use_data_as_is`), and (Step 5) the Step 4 results. The dashboard works
+  with data only (chart builder + data).
+- Steps reordered: 5 Visualise, 6 Report (charts added in the dashboard go into the report).
+- Plain words: robustness checks and standard cleaning have plain labels on the page (`ROBUSTNESS_PLAIN`,
+  `CLEANING_PLAIN`; the model still gets the technical text); method names in the plan list simplified; "?" bubbles on
+  the models, example rows, languages, extra checks, significance level, seed, repair attempts, planned analyses,
+  key quantity, assumption checks, time order, levers, controls, causal assumption, estimate, CI and p. Bubbles use
+  one delegated handler, so bubbles in cards drawn later work too.
+- Accessibility after unlocking everything: card fields get their label's name, scrollable tables are focusable
+  regions with their own names, unticked plan rows are readable (no fading). axe: 0 violations with the plan open.
+- The nav marks the step on screen (scroll position), since steps no longer unlock in order.
+- Browser test: data -> dashboard with no models; data -> plan with auto-validation and the file used as it is;
+  bubbles open on hover, click and keyboard focus, and a bubble inside a label does not tick its checkbox.
+
+## Block before (Step 6 Visualise, accessibility, resume)
+
+- Visualise (now Step 5): `lasda_core/dashboards.py` starts `library/lasda_dashboard.py` with Streamlit on 127.0.0.1 (free
   port, no Deploy button, stopped with the helper). Tabs: Results, Chart builder (6 chart types, Okabe-Ito colours,
   numbers behind each chart, PNG download, "Add to the Word report"), Data, Figures; own images with required alt
   text. Added charts live in `dashboard/added/` (kept when Step 4 runs again); the report shows them under

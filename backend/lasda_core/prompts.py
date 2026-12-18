@@ -47,6 +47,19 @@ ROBUSTNESS = {
                          "LASDA applies the Holm correction across the hypotheses itself; no code needed."),
 }
 DEFAULT_ROBUSTNESS = ["controls", "robust_se", "nonparametric", "outliers", "multiple_testing"]
+# The same checks in plain words, for the page (the model gets the technical text above)
+ROBUSTNESS_PLAIN = {
+    "controls": ("With and without the other variables",
+                 "Does the result hold when the variables you adjust for (controls) are left out or one more is added?"),
+    "robust_se": ("Allowing for uneven spread (robust standard errors)",
+                  "Recomputes the uncertainty in a way that does not assume the data spread out evenly."),
+    "nonparametric": ("A test that does not assume a normal distribution",
+                      "Repeats the test with a rank-based method (e.g. Mann-Whitney), which is safer for skewed data."),
+    "outliers": ("Without extreme values",
+                 "Repeats the test without cases more than 3 standard deviations from the average."),
+    "multiple_testing": ("Correcting for testing several hypotheses (Holm)",
+                         "The more hypotheses you test, the more likely one looks significant by chance; this adjusts for that."),
+}
 
 
 def robustness_text(keys):
@@ -476,6 +489,13 @@ CLEANING = {
     "labels": ("Tidy category labels", "Trim spaces and unify the spelling and case of category labels."),
 }
 DEFAULT_CLEANING = ["types", "duplicates", "missing", "outliers", "labels"]
+CLEANING_PLAIN = {
+    "types": ("Fix number and date formats", "numbers stored as text become numbers, dates become dates, categories are coded the same way"),
+    "duplicates": ("Remove duplicate rows", "rows that are exactly the same; LASDA reports how many"),
+    "missing": ("Report missing values", "how many are missing in each variable; nothing is filled in unless you ask"),
+    "outliers": ("Mark unusual values", "values far from the average get a marker column; nothing is deleted"),
+    "labels": ("Tidy category names", "\"Male\", \"male \" and \"MALE\" become one category"),
+}
 
 PREP_PLAN_SYSTEM = """You are a careful data manager preparing research data for analysis. You combine data files
 correctly (merge on a shared key, or stack files with the same columns), and you clean data without changing what it
@@ -575,7 +595,7 @@ Reply with JSON:
   "concerns": ["issues the researcher should consider before modelling (skew, outliers, imbalance, possible bias, too few cases), and anything in the prepared data that does not follow the researcher's preparation instructions (for example category labels or exclusions), or empty"]}}"""
 
 
-# ---------- Step 5: results review (interpretation model; flags only, never changes code) ----------
+# ---------- Step 6: results review (interpretation model; flags only, never changes code) ----------
 
 REVIEW_SYSTEM = """You are a statistics reviewer. You check analysis results for errors and implausible values. You
 never change the code; you only flag concerns for the researcher. Reply with one JSON object and nothing else."""

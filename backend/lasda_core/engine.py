@@ -671,7 +671,7 @@ def resume(run_dir):
                        "prep_log": ps.get("prep_log", []), "prepared": _prepared_profile(prep_dir),
                        "prepared_rows": ps.get("prepared_rows", 0), "raw_rows": ps.get("raw_rows", 0),
                        "language": ps.get("language", "python"), "skipped": ps.get("skipped", False),
-                       "code_edited": ps.get("code_edited", False)}
+                       "source": ps.get("source_file"), "code_edited": ps.get("code_edited", False)}
     gs = _load_state(rep / "lasda_log" / "generation.json")
     if (rep / "analysis_plan.json").exists():
         out["plan"] = json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8"))
@@ -949,7 +949,7 @@ Two steps, each in its own folder; the cleaned dataset links them, so each can b
    It writes the cleaned dataset `data_preparation/output/analysis_data.csv`.
 2. `analysis/`: set `DATA_DIR` at the top of `{script_name}` to `data_preparation/output`, then from that folder run:
    `{run}`. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/).
-3. For the LASDA Word report, open LASDA, go to Step 5 and choose **Use a results folder**, then pick this folder.
+3. For the LASDA Word report, open LASDA, go to Step 6 (Report) and choose **Use a results folder**, then pick this folder.
 4. Interactive dashboard (results, chart builder, data): `pip install streamlit`, then from this folder run
    `streamlit run dashboard/dashboard.py`.
 
@@ -1003,7 +1003,7 @@ def _find_rep(folder):
 
 def apply_analysis(job, run_dir, code=None, timeout=1800):
     """Step 4b: run the analysis code (as generated, or as the researcher edited it) from a clean start, compare the
-    robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Step 5 reads),
+    robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Steps 5 and 6 read),
     results_summary.csv and results.xlsx."""
     run_dir = Path(run_dir)
     rep = run_dir / ANALYSIS_DIR
@@ -1035,7 +1035,7 @@ def apply_analysis(job, run_dir, code=None, timeout=1800):
     _save_state(log_dir / "generation.json", state)
     out = _collect_results(run_dir, rep, state)
     from . import dashboards
-    dashboards.install(run_dir)   # Step 6 (and the replication package) use it
+    dashboards.install(run_dir)   # Step 5 (and the replication package) use it
     job.step("results", "done", f"{len(out['items'])} analyses, {len(out['tables'])} tables, {len(out['figures'])} figures")
     return {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **out}
 
@@ -1128,7 +1128,7 @@ def _results_xlsx(out_dir):
 
 
 def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None):
-    """Step 5: the interpretation model reads the results Step 4 produced (or results the researcher produced by
+    """Step 6: the interpretation model reads the results Step 4 produced (or results the researcher produced by
     running the code themselves), flags concerns, interprets them, and LASDA builds the Word report and the
     replication package. run_code=True first runs the analysis script from a clean start."""
     rep = _find_rep(folder)
@@ -1153,7 +1153,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
                                    "instructions": brief_saved.get("general_instructions_as_entered", ""),
                                    "approved_at": brief_saved.get("plan_approved_at"),
                                    "include_samples": brief_saved.get("example_rows_shared_with_model")}
-    if instructions is not None:   # report instructions given in Step 5, for the interpretation model
+    if instructions is not None:   # report instructions given in Step 6, for the interpretation model
         brief = {**brief, "instructions": instructions}
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     script = next((rep / f"analysis.{e}" for e in ("py", "R", "do") if (rep / f"analysis.{e}").exists()), None)
@@ -1252,7 +1252,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
 
 
 def _added_charts(run_dir):
-    """Charts and images the researcher added in the Step 6 dashboard, for the Word report."""
+    """Charts and images the researcher added in the Step 5 dashboard, for the Word report."""
     d = Path(run_dir) / "dashboard" / "added"
     items = json.loads((d / "charts.json").read_text(encoding="utf-8")) if (d / "charts.json").exists() else []
     return [{**a, "path": str(d / a["file"])} for a in items if a.get("file") and (d / a["file"]).exists()]
