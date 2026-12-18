@@ -649,6 +649,46 @@ def repair_code(job, cfg: LLMConfig, run_dir, stage, code, problem, max_attempts
     raise RuntimeError(f"The model could not fix the code in {max_attempts} attempts. Last problem: {problem}")
 
 
+def resume(run_dir):
+    """Everything the page needs to continue an analysis after a reload, read from its folder (nothing is run)."""
+    run_dir = Path(run_dir)
+    prep_dir, rep = run_dir / PREP_DIR, run_dir / ANALYSIS_DIR
+    ps = _load_state(prep_dir / "lasda_log" / "prepare.json")
+    if not ps:
+        raise RuntimeError("This folder has no LASDA data preparation.")
+    out = {"run_dir": str(run_dir), "name": (ps.get("info_config") or {}).get("analysis_name") or run_dir.name,
+           "prep_gen": None, "prep": None, "plan": None, "gen": None, "applied": None}
+    script = next(iter(sorted(prep_dir.glob("prepare_data.*"))), None)
+    code = script.read_text(encoding="utf-8") if script else ""
+    if not ps.get("skipped"):
+        out["prep_gen"] = {"run_dir": str(run_dir), "script": str(script), "code": code, "prep": ps.get("prep") or {},
+                           "language": ps.get("language", "python"), "tested": ps.get("tested", True),
+                           "attempts": ps.get("attempts", 0)}
+    data_file = prep_dir / "output" / "analysis_data.csv"
+    if ps.get("applied_at") and data_file.exists():
+        out["prep"] = {"run_dir": str(run_dir), "script": str(script), "code": code, "data": str(data_file),
+                       "preview": _csv_preview(data_file), "data_flags": ps.get("data_flags", []),
+                       "prep_log": ps.get("prep_log", []), "prepared": _prepared_profile(prep_dir),
+                       "prepared_rows": ps.get("prepared_rows", 0), "raw_rows": ps.get("raw_rows", 0),
+                       "language": ps.get("language", "python"), "skipped": ps.get("skipped", False),
+                       "code_edited": ps.get("code_edited", False)}
+    gs = _load_state(rep / "lasda_log" / "generation.json")
+    if (rep / "analysis_plan.json").exists():
+        out["plan"] = json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8"))
+        out["brief"] = gs.get("brief") or {}
+    if gs:
+        ascript = rep / f"analysis.{codegen.EXT[gs['language']]}"
+        names = gs.get("names") or {}
+        zip_ = run_dir / names.get("zip", "").replace("_Replication_", "_Code_")
+        out["gen"] = {"run_dir": str(run_dir), "replication_dir": str(rep), "script": str(ascript),
+                      "code_zip": str(zip_) + ".zip" if names else "", "code": ascript.read_text(encoding="utf-8") if ascript.exists() else "",
+                      "sections": gs.get("sections", []), "failed": gs.get("failed", {}), "attempts": gs.get("attempts", 0),
+                      "language": gs.get("spss") and "spss" or gs["language"]}
+        if gs.get("applied_at") and (rep / "output").exists():
+            out["applied"] = {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **_collect_results(run_dir, rep, gs)}
+    return out
+
+
 def _csv_preview(path, n=20):
     """The first rows of the prepared dataset, for the page's preview table."""
     import csv
@@ -910,6 +950,8 @@ Two steps, each in its own folder; the cleaned dataset links them, so each can b
 2. `analysis/`: set `DATA_DIR` at the top of `{script_name}` to `data_preparation/output`, then from that folder run:
    `{run}`. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/).
 3. For the LASDA Word report, open LASDA, go to Step 5 and choose **Use a results folder**, then pick this folder.
+4. Interactive dashboard (results, chart builder, data): `pip install streamlit`, then from this folder run
+   `streamlit run dashboard/dashboard.py`.
 
 {SPSS_NOTE if spss else ""}`analysis/analysis_plan.json` is the approved plan, `analysis/analysis_prompt.txt` the analysis prompt the code was
 written from, and `analysis/data_profile.json` the data description the model saw. The code was written by a language
@@ -928,10 +970,11 @@ def _package_files(run_dir):
     """The code package: both folders and the README, without the data, run outputs or LASDA's scratch folders."""
     run_dir = Path(run_dir)
     out = [run_dir / "README.md"] if (run_dir / "README.md").exists() else []
-    for sub in (PREP_DIR, ANALYSIS_DIR):
+    for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):
         for f in sorted((run_dir / sub).rglob("*")):
             rel = f.relative_to(run_dir).as_posix()
-            if f.is_file() and "/lasda_log/work/" not in rel and f.name != "analysis_data.csv" and f.suffix != ".zip":
+            if (f.is_file() and "/lasda_log/work/" not in rel and f.name != "analysis_data.csv" and f.suffix != ".zip"
+                    and f.name != "dashboard_log.txt"):
                 out.append(f)
     return out
 
@@ -991,6 +1034,8 @@ def apply_analysis(job, run_dir, code=None, timeout=1800):
     state.update(applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"))
     _save_state(log_dir / "generation.json", state)
     out = _collect_results(run_dir, rep, state)
+    from . import dashboards
+    dashboards.install(run_dir)   # Step 6 (and the replication package) use it
     job.step("results", "done", f"{len(out['items'])} analyses, {len(out['tables'])} tables, {len(out['figures'])} figures")
     return {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **out}
 
@@ -1188,7 +1233,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
             "sections": sections, "robustness": robustness, "ran_by_user": not state.get("applied_at"), "prep": prep_state,
             "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
             "predictive": plan.get("predictive", []), "prescriptive": plan.get("prescriptive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
-            "raw_profile": _load_state(rep / "data_profile_raw.json") or None}
+            "raw_profile": _load_state(rep / "data_profile_raw.json") or None,
+            "added_charts": _added_charts(out_dir)}
     report_path = out_dir / names["report"]
     unverified = build_report(report_path, plan, prof, decisions, tables, sorted((rep / "output" / "figures").glob("*.png")),
                               narrative, meta, allowed)
@@ -1203,6 +1249,13 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     return {"run_dir": str(out_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
             "replication_zip": str(zip_path), "script": str(script), "attempts": meta["attempts"],
             "decisions": decisions, "unverified_numbers": unverified, "failed": failed, "concerns": concerns}
+
+
+def _added_charts(run_dir):
+    """Charts and images the researcher added in the Step 6 dashboard, for the Word report."""
+    d = Path(run_dir) / "dashboard" / "added"
+    items = json.loads((d / "charts.json").read_text(encoding="utf-8")) if (d / "charts.json").exists() else []
+    return [{**a, "path": str(d / a["file"])} for a in items if a.get("file") and (d / a["file"]).exists()]
 
 
 def _check_flags(tables, decisions, items=()):
@@ -1786,6 +1839,8 @@ def _write_readme(run_dir, language, meta, decisions):
         "- `LASDA_<name>_Analysis_Info_<date>.docx`: every input of this analysis; load it in LASDA to run it again",
         "- `analysis/researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered",
         "- `analysis/output/`: results produced by the script; `results.json` lists every analysis with its tables and figures",
+        "- `dashboard/dashboard.py`: an interactive dashboard of the results (`pip install streamlit`, then "
+        "`streamlit run dashboard/dashboard.py` from this folder); charts added there go into the Word report",
         "- `lasda_log/` (in each folder): every code attempt, its run log, and every prompt and model reply", "",
         "## Results", "",
         "| Hypothesis | Test | Estimate | p | Decision |", "|---|---|---|---|---|",

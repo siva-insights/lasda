@@ -11,7 +11,7 @@ from pathlib import Path
 
 import requests
 
-from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, IS_MAC, IS_WINDOWS, PARQUET_PACKAGE, PREDICT_PACKAGE,
+from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, DASHBOARD_PACKAGE, IS_MAC, IS_WINDOWS, PARQUET_PACKAGE, PREDICT_PACKAGE,
                      PYTHON_ENV_DIR, R_PACKAGES, TOOLS_DIR)
 from .jobs import _no_window, run_streamed
 
@@ -153,6 +153,11 @@ def ensure_parquet_support():
 def ensure_predict_support():
     """Install scikit-learn (about 45 MB) the first time a predictive analysis is included."""
     _ensure_package("sklearn", PREDICT_PACKAGE, "Predictive analysis")
+
+
+def ensure_dashboard_support():
+    """Install Streamlit (about 230 MB) the first time a dashboard is opened."""
+    _ensure_package("streamlit", DASHBOARD_PACKAGE, "Dashboard")
 
 
 # ---------- R ----------

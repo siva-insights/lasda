@@ -3,6 +3,8 @@ prose, and any number in that prose that does not match a computed value is high
 import math
 import re
 
+from pathlib import Path
+
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_COLOR_INDEX
@@ -91,6 +93,11 @@ def _table(doc, rows, max_cols=10, font=8.5):
     except Exception:
         pass
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    # The first row is the header: screen readers announce it with each cell, and Word repeats it on every page
+    tr_pr = t.rows[0]._tr.get_or_add_trPr()
+    head = OxmlElement("w:tblHeader")
+    head.set(qn("w:val"), "true")
+    tr_pr.append(head)
     for i, r in enumerate(rows):
         for j in range(ncols):
             cell = t.cell(i, j)
@@ -243,6 +250,14 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
             p.add_run(f).font.highlight_color = WD_COLOR_INDEX.YELLOW
 
 
+def _picture(doc, path, width, alt):
+    """A picture with alt text (Word's 'description'), so screen readers can say what it shows."""
+    shape = doc.add_paragraph().add_run().add_picture(str(path), width=width)
+    shape._inline.docPr.set("descr", str(alt)[:1000])
+    shape._inline.docPr.set("title", str(alt)[:200])
+    return shape
+
+
 def _new_doc():
     doc = Document()
     st = doc.styles["Normal"]
@@ -392,7 +407,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                 shown_tables.add(t["name"])
         for name, f in fig_by_name.items():
             if name not in shown_figs and name.lower().startswith(key):
-                doc.add_picture(str(f), width=Inches(5.6))
+                _picture(doc, f, Inches(5.6), f"Figure {name[len(key):].replace('_', ' ')} for {x['id']}: {x.get('question') or ''}")
                 doc.add_paragraph(f"Figure: {name[len(key):].replace('_', ' ')}").runs[0].italic = True
                 shown_figs.add(name)
 
@@ -415,7 +430,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                 shown_tables.add(t["name"])
         for name, f in fig_by_name.items():
             if name not in shown_figs and name.lower().startswith(key + "_"):
-                doc.add_picture(str(f), width=Inches(5.8))
+                _picture(doc, f, Inches(5.8), f"Figure {name.replace('_', ' ')} for hypothesis {d['id']}: {d['statement']}")
                 doc.add_paragraph(f"Figure: {name.replace('_', ' ')}").runs[0].italic = True
                 shown_figs.add(name)
         if d["robustness"]:
@@ -460,14 +475,21 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         for x in meta["explore"]:
             show_item(x, True)
     rest_t = [t for t in tables if t["name"] not in shown_tables]
-    rest_f = [f for n, f in fig_by_name.items() if n not in shown_figs]
+    added = meta.get("added_charts") or []
+    shown_figs.update(Path(a["file"]).stem for a in added)
+    rest_f = [f for n, f in fig_by_name.items() if n not in shown_figs and not n.startswith("chart_")]
+    if added:
+        _heading(doc, "Additional charts (added by the researcher in the dashboard)", level=2)
+        for a in added:
+            _picture(doc, a["path"], Inches(5.8), a.get("description") or a.get("title", ""))
+            doc.add_paragraph(f"Figure: {a.get('title', '')}").runs[0].italic = True
     if rest_t or rest_f:
         _heading(doc, "Other tables and figures", level=2)
         for t in rest_t:
             doc.add_paragraph().add_run(f"Table: {t['name'].replace('_', ' ')}").bold = True
             _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:31]])
         for f in rest_f:
-            doc.add_picture(str(f), width=Inches(5.8))
+            _picture(doc, f, Inches(5.8), f"Figure {f.stem.replace('_', ' ')} from the analysis output")
             doc.add_paragraph(f"Figure: {f.stem.replace('_', ' ')}").runs[0].italic = True
 
     _heading(doc, "Results review", level=2)

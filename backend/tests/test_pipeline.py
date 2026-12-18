@@ -56,7 +56,7 @@ def fake_llm(monkeypatch):
     calls = {"code": None}
 
     def chat(cfg, system, user, **k):
-        if user == "Reply with OK.":
+        if "Reply with OK." in (system, user):
             return "OK"
         return "```\n" + calls["code"] + "\n```"
 
@@ -121,8 +121,27 @@ def test_prepare_then_analyse(data_dir, fake_llm, prep_lang, analysis_lang):
     assert d1["tables"] and d1["decision"] == "Done"
     assert out["results_xlsx"] and Path(out["results_xlsx"]).exists()
 
+    # the page reloads: everything is read back from the folder, nothing runs again
+    back = engine.resume(run_dir)
+    assert back["prep"]["prepared_rows"] == 295 and back["gen"]["code"] == Path(res["script"]).read_text()
+    assert {x["id"] for x in back["applied"]["items"]} == {"H1", "D1"} and back["plan"]["hypotheses"][0]["id"] == "H1"
+
+    # a chart added in the Step 6 dashboard goes into the report, with its alt text
+    added = run_dir / "dashboard" / "added"
+    added.mkdir(parents=True)
+    import shutil as _sh
+    _sh.copy2(next((run_dir / "analysis" / "output" / "figures").glob("*.png")), added / "chart_1_spend.png")
+    (added / "charts.json").write_text(json.dumps([{"file": "chart_1_spend.png", "title": "Spend by region",
+                                                     "description": "Bar chart of mean spend in each region"}]))
     rep = engine.report_from_folder(Job("t"), cfg, run_dir, instructions="Keep it short.")
     assert Path(rep["report"]).exists()
+    import docx
+    from docx.oxml.ns import qn
+    doc = docx.Document(rep["report"])
+    assert any("Additional charts" in x.text for x in doc.paragraphs)
+    alts = [e.get("descr") for e in doc.element.body.iter(qn("wp:docPr"))]
+    assert alts and all(alts) and "Bar chart of mean spend in each region" in alts
+    assert all(t.rows[0]._tr.trPr is not None and t.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None for t in doc.tables)
     names = zipfile.ZipFile(rep["replication_zip"]).namelist()
     assert any(n.startswith("data_preparation/prepare_data.") for n in names)
     assert f"analysis/analysis.{'py' if analysis_lang == 'python' else 'R'}" in names
@@ -148,3 +167,33 @@ def test_repair(data_dir, fake_llm):
     fake_llm["code"] = gen["code"]   # the model returns the working script
     fixed = engine.repair_code(Job("t"), cfg, gen["run_dir"], "prep", broken, "KeyError: regionn")
     assert 'customers["region"]' in fixed["code"]
+
+
+def test_dashboard_app(data_dir, fake_llm, tmp_path):
+    """The Step 6 dashboard runs on a real analysis folder (with LASDA's Python, if Streamlit is installed there)."""
+    import subprocess
+    from lasda_core import dashboards
+    from lasda_core.env_manager import analysis_python as real_python
+    py = real_python()
+    if not py or subprocess.run([py, "-c", "import streamlit"], capture_output=True).returncode:
+        pytest.skip("Streamlit is not installed in LASDA's Python")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    applied = engine.use_data_as_is(Job("t"), prof, "customers.csv")
+    run_dir = Path(applied["run_dir"])
+    cfg = LLMConfig("ollama", "fake")
+    engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run_dir)
+    engine.apply_analysis(Job("t"), run_dir)
+    app = dashboards.install(run_dir)
+    script = tmp_path / "t.py"
+    script.write_text(f"""
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file({str(app)!r}, default_timeout=120).run()
+assert not at.exception, [e.message for e in at.exception]
+chart = lambda: [r for r in at.radio if r.label == "Chart"][0]   # widgets are found again after every rerun
+for kind in list(chart().options):
+    chart().set_value(kind).run()
+    assert not at.exception, (kind, [e.message for e in at.exception])
+print("ok", [t.label for t in at.tabs])
+""")
+    r = subprocess.run([py, str(script)], capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout[-1500:] + r.stderr[-3000:]

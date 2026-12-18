@@ -2,12 +2,12 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (five steps: prepare and analyse in different languages; generate -> apply; prescriptive started)
+Last updated: 2026-12-18 (Step 6 Visualise, accessibility fixes, resume after reload, HOW_IT_WORKS.md)
 
 ## Where things stand
 
 LASDA is live at https://siva-insights.github.io/lasda/ with the LASDA Helper app (Mac + Windows) built by CI as
-GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
+GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 = Visualise, a Streamlit dashboard; see HOW_IT_WORKS.md):
 
 1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key; in cloud mode also a local planning
    model), Validate setup (checks as chips). No language here.
@@ -27,7 +27,21 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (five steps)
+## Done in the last block (Step 6 Visualise, accessibility, resume)
+
+- Step 6 Visualise: `lasda_core/dashboards.py` starts `library/lasda_dashboard.py` with Streamlit on 127.0.0.1 (free
+  port, no Deploy button, stopped with the helper). Tabs: Results, Chart builder (6 chart types, Okabe-Ito colours,
+  numbers behind each chart, PNG download, "Add to the Word report"), Data, Figures; own images with required alt
+  text. Added charts live in `dashboard/added/` (kept when Step 4 runs again); the report shows them under
+  "Additional charts". Streamlit is installed on first use (~230 MB). The dashboard is in the replication zip.
+- Accessibility: locked steps are `inert` (no keyboard focus or clicks; 80 axe contrast errors gone); skip link;
+  notes and job titles announced (role status/alert); reduced motion respected; Word pictures have alt text and
+  tables have header rows. axe: page 0 violations; dashboard 0 after replacing pale Streamlit captions.
+- Resume: the page offers "Continue your last analysis" after a reload (`engine.resume`, `/analysis/resume`).
+- HOW_IT_WORKS.md: the parts, the file map, the folders an analysis writes.
+- Not tested: Safari (the https page calling http://localhost may be blocked as mixed content); Windows.
+
+## Block before (five steps)
 
 - Engine: `generate_prep_code`, `apply_prep_code`, `use_data_as_is`, `repair_code`, `generate_code` (header loads the
   cleaned CSV; dates parsed back), `apply_analysis` + `_collect_results` (results index), `report_from_folder`

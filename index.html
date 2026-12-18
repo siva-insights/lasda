@@ -49,6 +49,11 @@
     code { font-family: var(--font-mono); font-size: 0.92em; }
     strong, b { font-weight: 600; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    .resume-box { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 12px 16px; border: 1px solid var(--accent-border); border-radius: var(--r-lg); background: var(--accent-soft); }
+    .resume-box > span { flex: 1 1 320px; }
+    .skip-link { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 14px; border-radius: var(--r-md); background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+    .skip-link:focus { top: 10px; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto !important; } }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
     /* Forms */
@@ -407,6 +412,7 @@
   <script data-goatcounter="https://lasda.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to the steps</a>
   <nav class="nav" aria-label="Steps">
     <div class="nav-inner">
       <a href="#" class="nav-brand" onclick="event.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' })">
@@ -418,6 +424,7 @@
         <a href="#step3" data-step="3"><span class="nav-step">3</span>Prepare data</a>
         <a href="#step4" data-step="4"><span class="nav-step">4</span>Analysis</a>
         <a href="#step5" data-step="5"><span class="nav-step">5</span>Report</a>
+        <a href="#step6" data-step="6"><span class="nav-step">6</span>Visualise</a>
       </div>
       <a href="#community" class="nav-community">Community</a>
       <div id="helperPill" hidden><span></span></div>
@@ -439,6 +446,8 @@
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></svg>
       <div><b>How LASDA keeps the numbers honest.</b> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</div>
     </div>
+
+    <div id="resumeBox" class="resume-box" role="region" aria-label="Continue your last analysis" hidden></div>
 
     <!-- ============ Step 1: Setup ============ -->
     <section class="panel" id="step1" aria-labelledby="step1Title">
@@ -856,6 +865,36 @@
       </div>
     </section>
 
+    <!-- ============ Step 6: Visualise ============ -->
+    <section class="panel is-locked" id="step6" aria-labelledby="step6Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">6</span>
+        <div class="panel-head-text">
+          <h2 id="step6Title">Visualise</h2>
+          <p class="panel-desc">An interactive dashboard of the results on this computer: every analysis with its tables and figures, a chart builder for the cleaned data and the result tables, and the data itself. Charts you make there can be downloaded or added to the Word report.</p>
+        </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn-sm btn-upload" id="dashFolderBtn">Use a results folder</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="lock-note">Produce the results in Step 4 first, or use a results folder.</p>
+        <p class="hint">The dashboard runs in LASDA's Python with Streamlit (installed the first time, about 230 MB) and is reachable only from this computer. Nothing on it is written by a language model.</p>
+        <div class="actions">
+          <button type="button" class="btn-primary btn-lg" id="dashBtn">Open the dashboard</button>
+          <button type="button" class="btn-stop btn-lg" id="dashStopBtn" hidden>Stop</button>
+        </div>
+        <div id="dashCard" class="status-card" hidden>
+          <div class="status-title" id="dashTitle">Starting the dashboard</div>
+          <div id="dashStage" class="hint" style="margin-top:6px"></div>
+          <div id="dashProgress" class="progress"><div></div></div>
+          <ol id="dashSteps" class="steps"></ol>
+          <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="dashLog" class="log"></pre></details>
+          <div id="dashResult"></div>
+        </div>
+      </div>
+    </section>
+
     <div id="citationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="citationTitle">
       <div class="modal-content">
         <div class="modal-header">
@@ -992,6 +1031,7 @@
   }
   function setNote(el, text, kind) {
     el.className = "note" + (kind ? " is-" + kind : "");
+    el.setAttribute("role", kind === "error" ? "alert" : "status");
     el.textContent = text || "";
   }
   $("#openHelperBtn").onclick = () => api("/helper/focus", {}).catch(() => {});
@@ -1010,7 +1050,7 @@
       const r = await fetch(HELPER + "/health");
       const h = r.ok ? await r.json() : {};
       const ok = h.app === "LASDA Helper";
-      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); loadTemplate(); reattachRun(); }
+      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); loadTemplate().then(offerResume); reattachRun(); }
       else if (!ok) setHelper(false);
       const pill = $("#helperPill"), u = (h.update || {}).status;
       pill.classList.toggle("is-update", ok && ["update_available", "downloading", "installing"].includes(u));
@@ -1023,16 +1063,28 @@
   }
 
   // ---------- Steps: lock, unlock, mark done ----------
+  // A locked step is inert: no keyboard focus, no clicks, skipped by screen readers (its lock note stays readable)
+  function applyLocks() {
+    document.querySelectorAll(".panel").forEach((panel) => {
+      const locked = panel.classList.contains("is-locked");
+      panel.querySelectorAll(".panel-body > *").forEach((el, i) => {
+        const open = el.classList.contains("lock-note") || (panel.id === "step2" && i === 1);   // the analysis name stays usable
+        el.inert = locked && !open;
+      });
+    });
+  }
   function unlock(n) {
     const p = $("#step" + n);
     p.classList.remove("is-locked");
+    applyLocks();
     document.querySelectorAll(".nav-links a").forEach((a) => a.classList.toggle("is-current", a.dataset.step === String(n)));
   }
   function done(n, yes = true) {
     $("#step" + n).classList.toggle("is-done", yes);
     document.querySelector(`.nav-links a[data-step="${n}"]`).classList.toggle("is-done", yes);
   }
-  function go(n) { unlock(n); $("#step" + n).scrollIntoView({ behavior: "smooth", block: "start" }); }
+  const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+  function go(n) { unlock(n); $("#step" + n).scrollIntoView({ behavior: smooth(), block: "start" }); }
 
   // ---------- Step 1 ----------
   function llmConfig() {   // the code model
@@ -1390,7 +1442,7 @@
         <button type="button" class="btn-ghost btn-sm">Edit</button>`;
       li.classList.toggle("is-off", !inc.checked);
       li.querySelector("input").addEventListener("change", (e) => { inc.checked = e.target.checked; ["change", "input"].forEach((t) => inc.dispatchEvent(new Event(t, { bubbles: true }))); });
-      li.querySelector("button").onclick = () => { $("#planDetails").open = true; r.c.scrollIntoView({ behavior: "smooth", block: "center" }); };
+      li.querySelector("button").onclick = () => { $("#planDetails").open = true; r.c.scrollIntoView({ behavior: smooth(), block: "center" }); };
       ul.appendChild(li);
     });
   }
@@ -1453,7 +1505,7 @@
       $("#genBtn").disabled = false;
       setNote($("#planNote"), "The plan is approved. The code model is writing the code (4.2).", "success");
       generateCode();
-      $("#genCard").scrollIntoView({ behavior: "smooth", block: "center" });
+      $("#genCard").scrollIntoView({ behavior: smooth(), block: "center" });
     } catch (e) { setNote($("#planNote"), e.message, "error"); }
   }
 
@@ -1477,7 +1529,7 @@
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true;
   }
   function renderPrepCode(r) {
-    S.prepGen = r;
+    S.prepGen = r; localStorage.setItem("lasda_last_run", r.run_dir);
     $("#pgenCard").className = "status-card is-success";
     $("#pgenTitle").textContent = r.tested ? "Preparation code ready" : "SPSS syntax written (not tested)";
     $("#pgenStage").textContent = `${LANG_NAME[r.language]} · ${r.attempts} attempt(s) · saved in ${r.run_dir}`;
@@ -1513,7 +1565,7 @@
   }
   const bullets = (items) => items.length ? `<ul style="margin:6px 0 0;padding-left:20px">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   function renderPrepared(r) {
-    S.prep = r;
+    S.prep = r; localStorage.setItem("lasda_last_run", r.run_dir);
     if (r.skipped) S.prepGen = { run_dir: r.run_dir, language: "python", skipped: true };
     $("#prepCard").className = "status-card is-success";
     $("#prepTitle").textContent = r.skipped ? "Using the file as it is" : "Cleaned data ready";
@@ -1579,6 +1631,7 @@
     apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
     afix: { card: "apply", step: 4, title: "Fixing the analysis code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
     run: { card: "run", step: 5, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
+    dash: { card: "dash", step: 6, title: "Starting the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not start", btn: "#dashBtn", stop: "#dashStopBtn" },
   };
   async function followJob(kind, job_id, t0) {
     const ui = JOB_UI[kind], c = ui.card, card = $(`#${c}Card`);
@@ -1611,7 +1664,7 @@
     $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
-      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult,
+      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dash: renderDashboard,
          pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r) })[kind](d.result);
     } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind, d);
     if (kind === "gen" && !S.gen) $("#applyBtn").disabled = true;
@@ -1692,7 +1745,66 @@
       </div>`;
     if (r.results_xlsx) $("#downloadResultsBtn").onclick = () => downloadFile(r.results_xlsx, ($("#analysisName").value.trim().replace(/\W+/g, "_") || "LASDA") + "_results.xlsx");
     $("#toReportBtn").onclick = () => go(5);
-    done(4, true); unlock(5);
+    done(4, true); unlock(5); unlock(6); S.dashFolder = r.run_dir;
+  }
+  // ---------- Continue the last analysis after a reload (its state is read from its folder; nothing runs again) ----------
+  async function offerResume() {
+    const last = localStorage.getItem("lasda_last_run");
+    if (!last || S.prepGen || S.prep || localStorage.getItem("lasda_job")) return;
+    let r;
+    try { r = await api("/analysis/resume", { run_dir: last }); } catch (e) { localStorage.removeItem("lasda_last_run"); return; }
+    const stage = r.applied ? "results ready" : r.gen ? "analysis code written" : r.plan ? "analysis plan drafted" : r.prep ? "data prepared" : "preparation code written";
+    const box = $("#resumeBox");
+    box.innerHTML = `<span><b>Continue your last analysis?</b> ${esc(r.name)}: ${esc(stage)}. <span class="hint" style="margin:0">${esc(r.run_dir)}</span></span>
+      <button type="button" class="btn-primary" id="resumeBtn">Continue</button><button type="button" id="resumeNoBtn">Start a new one</button>`;
+    box.hidden = false;
+    $("#resumeNoBtn").onclick = () => { box.hidden = true; localStorage.removeItem("lasda_last_run"); };
+    $("#resumeBtn").onclick = () => { box.hidden = true; resumeFrom(r); };
+  }
+  function resumeFrom(r) {
+    if (r.prep_gen) { unlock(3); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
+    if (r.prep) { unlock(3); $("#prepCard").hidden = false; renderPrepared(r.prep); }
+    if (r.plan && r.plan.hypotheses) {
+      unlock(4); S.plan = r.plan; S.brief = { hypotheses: (r.brief || {}).hypotheses || "", instructions: (r.brief || {}).instructions || "" };
+      S.approvedAt = (r.brief || {}).approved_at || null; renderPlan(r.plan, []); if (S.approvedAt) { renderRunSummary(); $("#genBtn").disabled = false; }
+    }
+    if (r.gen) { $("#genCard").hidden = false; renderGenerated(r.gen); }
+    if (r.applied) { $("#applyCard").hidden = false; renderApplied(r.applied); }
+    const last = r.applied ? 5 : r.prep ? 4 : 3;
+    go(last);
+    if (!S.validated) setNote($("#langNote"), "Validate the LLM setup in Step 1 before writing new code; everything already made is shown below.", "progress");
+  }
+
+  // Step 6
+  function openDashboard(folder) {
+    if (!folder) { alert("Produce the results in Step 4 first, or use a results folder."); return; }
+    S.dashFolder = folder;
+    startJob("dash", "/dashboard/start", { folder });
+  }
+  function renderDashboard(r) {
+    $("#dashCard").className = "status-card is-success";
+    $("#dashTitle").textContent = "The dashboard is running";
+    $("#dashStage").textContent = `${r.url} · results from ${r.folder}`;
+    $("#dashProgress").firstElementChild.style.width = "100%";
+    $("#dashResult").innerHTML = `
+      <div class="result-actions">
+        <a class="btn btn-primary" href="${esc(r.url)}" target="_blank" rel="noopener">Open the dashboard in a new tab</a>
+        <button type="button" id="dashEmbedBtn">Show it on this page</button>
+        <button type="button" id="dashEndBtn">Stop the dashboard</button>
+      </div>
+      <p class="hint" style="margin-top:8px">Charts you add to the report there appear under "Additional charts" when you write the report in Step 5 (write it again if you already did).</p>
+      <div id="dashFrameBox" hidden><iframe id="dashFrame" title="LASDA dashboard" style="width:100%;height:85vh;border:1px solid var(--border);border-radius:var(--r-md);margin-top:10px"></iframe></div>`;
+    $("#dashEmbedBtn").onclick = () => {
+      const box = $("#dashFrameBox"), show = box.hidden;
+      if (show && !$("#dashFrame").src) $("#dashFrame").src = r.url;
+      box.hidden = !show; $("#dashEmbedBtn").textContent = show ? "Hide it" : "Show it on this page";
+    };
+    $("#dashEndBtn").onclick = async () => {
+      await api("/dashboard/stop", {}).catch(() => {});
+      $("#dashCard").className = "status-card"; $("#dashTitle").textContent = "Dashboard stopped"; $("#dashResult").innerHTML = "";
+      $("#dashStage").textContent = "Open it again any time.";
+    };
+    done(6, true);
   }
   // Step 5
   function runReport(folder) {
@@ -1703,7 +1815,7 @@
     try {
       const d = await api("/browse-folder", {});
       if (!d.path) return;
-      unlock(5);
+      unlock(5); unlock(6); S.dashFolder = d.path;
       runReport(d.path);
     } catch (e) { alert(e.message); }
   }
@@ -1850,8 +1962,12 @@
     runReport(folder);
   };
   $("#ownResultsBtn").onclick = interpretOwn;
+  $("#dashBtn").onclick = () => openDashboard(S.dashFolder || (S.applied && S.applied.run_dir));
+  $("#dashFolderBtn").onclick = async () => {
+    try { const d = await api("/browse-folder", {}); if (d.path) { unlock(6); openDashboard(d.path); } } catch (e) { alert(e.message); }
+  };
   // One Stop button per card: it stops whichever job is showing there
-  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"]]) {
+  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"]]) {
     $(stop).onclick = () => {
       const kind = Object.keys(S.jobs).find((k) => S.jobs[k] && JOB_UI[k].card === card);
       if (!kind || !confirm("Stop this step?")) return;
@@ -2027,6 +2143,9 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCite(); });
 
   restore();
+  applyLocks();
+  // Screen readers hear when a long job finishes or fails (the step list and timer are not read out every second)
+  document.querySelectorAll(".status-title").forEach((el) => el.setAttribute("role", "status"));
   updateNamePreview();
   showUpdateStamps();
   checkHelper();
@@ -2166,7 +2285,7 @@
     el.value = ""; toggleNewTopicForm(false);
     notice.hidden = false;
     notice.textContent = existing ? "That topic already exists, so we opened it for you." : "Post the first comment to create your topic on GitHub. It appears in the list for everyone within about an hour.";
-    toggleTopic(card); card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    toggleTopic(card); card.scrollIntoView({ behavior: smooth(), block: "nearest" });
   }
   function openTopicFromHash() {
     const hash = decodeURIComponent(location.hash || "");

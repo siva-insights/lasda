@@ -44,6 +44,13 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    doubtful ones, and interprets them in one Word report (data preparation, results, discussion), with a replication
    package. **Use a results folder** writes the report from results made earlier or by code you ran yourself.
 
+6. **Visualise.** Open an interactive dashboard of the results on this computer (Streamlit, installed the first time):
+   every analysis with its tables and figures, a chart builder for the cleaned data and the result tables (bar,
+   histogram, box plot, scatter, line, heatmap; colour-blind-safe colours; the numbers behind each chart), and the
+   data. Download a chart as PNG or add it, or any image, to the Word report.
+
+How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
+
 Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the preparation code and the cleaned data),
 `analysis/` (the analysis code, `output/` with the results), the Word report, the Analysis Info and the zips.
 

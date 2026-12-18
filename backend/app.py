@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, codegen, components, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, codegen, components, dashboards, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -541,6 +541,24 @@ def prep_apply(req: ApplyRequest):
     return {"job_id": start_job("run", lambda job: _prepared(engine.apply_prep_code(job, run_dir, req.code))).id}
 
 
+@app.post("/analysis/resume", dependencies=guard)
+def analysis_resume(req: ApplyRequest):
+    """Continue an analysis after the page was reloaded: its state, read from its folder."""
+    run_dir = _lasda_dir(req.run_dir)
+    try:
+        r = engine.resume(run_dir)
+    except Exception as e:
+        _fail(e)
+    if r["prep"]:
+        r["prep"] = _prepared(r["prep"])
+    if r["gen"]:
+        OPENABLE.update({r["gen"]["script"], r["gen"]["replication_dir"]} | ({r["gen"]["code_zip"]} if r["gen"]["code_zip"] else set()))
+    if r["applied"]:
+        OPENABLE.update({r["applied"]["results_dir"], r["applied"]["results_json"]}
+                        | ({r["applied"]["results_xlsx"]} if r["applied"]["results_xlsx"] else set()))
+    return r
+
+
 class RepairRequest(BaseModel):
     llm: LLMBody
     run_dir: str
@@ -643,6 +661,32 @@ def analysis_apply(req: ApplyRequest):
         return result
 
     return {"job_id": start_job("run", run).id}
+
+
+class DashboardRequest(BaseModel):
+    folder: str                      # the analysis folder (LASDA_outputs/<name>_<date>, or a results folder)
+
+
+@app.post("/dashboard/start", dependencies=guard)
+def dashboard_start(req: DashboardRequest):
+    """Step 6: open the analysis's Streamlit dashboard on this computer."""
+    try:
+        rep = engine._find_rep(req.folder)
+    except Exception as e:
+        _fail(e)
+    run_dir = rep.parent if rep.name in (engine.ANALYSIS_DIR, "replication") else rep
+    return {"job_id": start_job("run", dashboards.start, str(run_dir)).id}
+
+
+@app.post("/dashboard/stop", dependencies=guard)
+def dashboard_stop():
+    dashboards.stop()
+    return {"stopped": True}
+
+
+@app.get("/dashboard/status", dependencies=guard)
+def dashboard_status():
+    return dashboards.status()
 
 
 class ReportRequest(BaseModel):
@@ -848,6 +892,8 @@ if __name__ == "__main__":
     if _port_in_use():   # already running: just bring LASDA up
         webbrowser.open(LASDA_WEB)
         sys.exit(0)
+    import atexit
+    atexit.register(dashboards.stop)   # the dashboard never outlives the helper
     threading.Thread(target=_on_start, daemon=True).start()
     if "--no-gui" in sys.argv:
         _serve()
