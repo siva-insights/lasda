@@ -735,6 +735,8 @@
         <div class="data-choice">
           <label for="planData">Data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The cleaned data from Step 3, or one of the files you loaded in Step 2 used as it is. No Step 3 needed if your data is already clean.</span></span></label>
           <select id="planData"><option value="">Load your data in Step 2 first</option></select>
+          <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
+          <p class="hint" style="margin:6px 0 0">Your hypotheses or questions and the insights you want are in <a href="#step2">Step 2</a>; leave them empty and the model suggests analyses from the data.</p>
         </div>
         <div id="stataBox" style="margin-top:10px" hidden>
           <label for="stataPath">Stata program path (only if LASDA does not find Stata itself)</label>
@@ -866,6 +868,7 @@
         <div class="data-choice">
           <label for="dashData">Data for the charts <span class="tooltip" tabindex="0" role="button" aria-label="What is what the dashboard shows?">?<span class="tooltip-text" role="tooltip">Results from Step 4 (with every table and figure), or just data: the cleaned data from Step 3 or a file you loaded in Step 2. With only data you get the chart builder and the data tables.</span></span></label>
           <select id="dashData"><option value="">Load your data in Step 2, or use a results folder</option></select>
+          <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
         </div>
 
         <div class="sub">
@@ -1326,8 +1329,8 @@
     };
   }
   async function draftPlan() {
-    if (!(await ready({ llm: true, data: true }))) return;
-    if (!$("#planData").value) { alert("Load your data in Step 2 first."); go(2); return; }
+    if (!(await ready({ llm: true }))) return;   // the data: whatever "Data to analyse" says (no Step 2 or 3 needed)
+    if (!$("#planData").value) { alert("Choose the data to analyse first (Data to analyse, at the top of Step 4)."); $("#planData").focus(); return; }
     $("#planBtn").disabled = true;
     const run = await dataFor($("#planData").value);
     if (!run) { $("#planBtn").disabled = false; setNote($("#planNote"), "The data could not be made ready: see Step 3.", "error"); return; }
@@ -1574,22 +1577,47 @@
   function dataChoices(sel, withResults) {
     const opts = [];
     if (withResults && S.applied) opts.push(["results", "The results from Step 4 (with every table and figure)"]);
+    if (S.own) opts.push(["own", `Your cleaned file: ${S.own.source} (${S.own.prepared_rows.toLocaleString()} rows)`]);
     if (S.cleaned) opts.push(["prep", "The cleaned data from Step 3"]);
     (S.profile ? S.profile.datasets.filter((x) => !x.error) : []).forEach((x) => opts.push(["file:" + x.file, `${x.file} as it is`]));
     // cleaned data from earlier analyses of this folder (files only used "as it is" are the files above)
     (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
       opts.push(["run:" + e.run_dir, `Cleaned earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
+    if (!opts.length) opts.push(["", withResults ? "Choose the data for the charts…" : "Choose the data to analyse…"]);   // so choosing a file fires a change
+    opts.push(["pick", "A cleaned file I already have… (choose it)"]);
     const keep = sel.value;
-    sel.innerHTML = opts.length ? opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")
-      : `<option value="">${withResults ? "Load your data in Step 2, or use a results folder" : "Load your data in Step 2 first"}</option>`;
-    if (opts.some(([v]) => v === keep)) sel.value = keep;
+    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+    if (opts.some(([v]) => v === keep) && keep !== "pick") sel.value = keep;
+    sel.dataset.last = sel.value;
   }
   function refreshDataChoices(prefer) {
     dataChoices($("#planData"), false); dataChoices($("#dashData"), true);
     if (prefer) for (const sel of [$("#planData"), $("#dashData")]) if ([...sel.options].some((o) => o.value === prefer)) sel.value = prefer;
   }
+  // "A cleaned file I already have": pick it, LASDA reads and checks it, and it is analysed as it is (no Step 2 or 3)
+  async function pickOwnFile(stateEl) {
+    let f;
+    try { f = await api("/browse-file", {}); } catch (e) { alert(e.message); return null; }
+    if (!f.path) return null;
+    stateEl.textContent = `Reading ${f.file}…`;
+    try {
+      const prof = await api("/data/profile", { folder: f.folder, files: [f.file] });
+      const bad = prof.datasets.find((x) => x.error);
+      if (bad) throw new Error(`${f.file}: ${bad.error}`);
+      S.pendingOwn = true; S.pendingSource = f.file;
+      await startJob("prep", "/prep/as-is", { profile_id: prof.profile_id, file: f.file, seed: parseInt($("#seed").value || "42", 10),
+        analysis_name: $("#analysisName").value.trim() || f.file.replace(/\.[^.]+$/, ""), info: collectInfo() });
+    } catch (e) { stateEl.textContent = e.message; S.pendingOwn = false; return null; }
+    S.pendingOwn = false;
+    if (!S.own || S.own.source !== f.file) { stateEl.textContent = `${f.file} could not be read: see the message in Step 3.2.`; return null; }
+    const nvars = (S.own.prepared_profile.datasets[0] || { columns: [] }).columns.length;
+    stateEl.textContent = `${f.file}: ${S.own.prepared_rows.toLocaleString()} rows, ${nvars} variables${S.own.data_flags.length ? ` · LASDA's checks: ${S.own.data_flags.slice(0, 3).join(" ")}` : ""}`;
+    return S.own.run_dir;
+  }
   async function dataFor(choice) {   // the analysis folder for the chosen data; a file is prepared "as it is" on the spot
     if (choice === "results") return S.applied && S.applied.run_dir;
+    if (choice === "own") { S.prep = S.own; return S.own && S.own.run_dir; }
+    if (choice === "pick") return pickOwnFile($("#planDataState"));
     if (choice === "prep") { if (S.cleaned) S.prep = S.cleaned; return S.cleaned && S.cleaned.run_dir; }
     if (choice.startsWith("run:")) {   // reuse cleaned data from an earlier analysis (nothing runs again)
       const run = choice.slice(4);
@@ -1684,7 +1712,8 @@
   function renderPrepared(r) {
     S.prep = r; localStorage.setItem("lasda_last_run", r.run_dir);
     if (r.skipped) r.source = r.source || S.pendingSource; else S.cleaned = r;
-    refreshDataChoices(r.skipped ? "file:" + r.source : "prep");
+    if (r.skipped && S.pendingOwn) S.own = r;
+    refreshDataChoices(S.pendingOwn ? "own" : r.skipped ? "file:" + r.source : "prep");
     $("#prepCard").className = "status-card is-success";
     $("#prepTitle").textContent = r.skipped ? "Using the file as it is" : "Cleaned data ready";
     const nvars = (r.prepared_profile.datasets[0] || { columns: [] }).columns.length;
@@ -1898,7 +1927,7 @@
     if (!$("#chartRequest").value.trim()) { alert("Describe the charts you want first."); $("#chartRequest").focus(); return; }
     if (!(await ready({ llm: true }))) return;
     const choice = $("#dashData").value;
-    if (!choice) { alert("Load your data in Step 2, or use a results folder."); go(2); return; }
+    if (!choice) { alert("Choose the data first (Data for the charts, at the top of Step 5)."); $("#dashData").focus(); return; }
     const folder = await dataFor(choice);
     if (!folder) return;
     S.chartFolder = folder;
@@ -1942,7 +1971,7 @@
   async function openDashboard(folder) {
     if (!folder) {
       const choice = $("#dashData").value;
-      if (!choice) { alert("Load your data in Step 2, or use a results folder."); go(2); return; }
+      if (!choice) { alert("Choose the data first (Data for the charts, at the top of Step 5)."); $("#dashData").focus(); return; }
       folder = await dataFor(choice);
       if (!folder) return;
     }
@@ -2133,6 +2162,13 @@
   $("#ownResultsBtn").onclick = interpretOwn;
   $("#dashBtn").onclick = () => openDashboard();
   $("#chartBtn").onclick = makeCharts;
+  for (const [sel, state] of [["#planData", "#planDataState"], ["#dashData", "#dashDataState"]]) {
+    $(sel).addEventListener("change", async (e) => {
+      if (e.target.value !== "pick") { e.target.dataset.last = e.target.value; return; }
+      const run = await pickOwnFile($(state));
+      if (!run) { e.target.value = e.target.dataset.last || ""; refreshDataChoices(); }
+    });
+  }
   // Back from the dashboard tab: charts added there show up in 5.1's gallery
   window.addEventListener("focus", () => { if (S.chartFolder) showGallery(S.chartFolder); });
   $("#dashFolderBtn").onclick = async () => {
@@ -2322,6 +2358,7 @@
   restore();
   applyLocks();
   if (localStorage.getItem("lasda_prep_open")) openPrepFlow(true);
+  refreshDataChoices();
   function a11yFix(root) {
     root.querySelectorAll(".grid-2 > div, .model-box").forEach((box) => {
       const lab = box.querySelector(":scope > label");

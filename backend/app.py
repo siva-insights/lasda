@@ -362,6 +362,35 @@ def browse_folder():
     return {"path": path.rstrip("/\\") if path else None}
 
 
+@app.post("/browse-file", dependencies=guard)
+def browse_file():
+    """Pick one data file (Step 4: a cleaned file the researcher already has)."""
+    exts = ["csv", "tsv", "txt", "xlsx", "dta", "sav", "parquet"]
+    try:
+        if IS_MAC:
+            types = ", ".join(f'"{e}"' for e in exts)
+            r = subprocess.run(["osascript", "-e", f'POSIX path of (choose file with prompt "Choose the cleaned data file" of type {{{types}}})'],
+                               capture_output=True, text=True, timeout=600)
+        elif IS_WINDOWS:
+            filt = "Data files|" + ";".join(f"*.{e}" for e in exts)
+            ps = ("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; "
+                  f"$f.Title = 'Choose the cleaned data file'; $f.Filter = '{filt}'; "
+                  "if ($f.ShowDialog((New-Object System.Windows.Forms.Form -Property @{TopMost=$true})) -eq 'OK') { $f.FileName }")
+            r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
+                               timeout=600, **_no_window())
+        else:
+            r = subprocess.run(["zenity", "--file-selection"], capture_output=True, text=True, timeout=600)
+    except Exception as e:
+        _fail(f"Could not open a file picker ({e}).")
+    path = r.stdout.strip()
+    if not path:
+        return {"path": None}
+    f = Path(path)
+    if f.suffix.lower().lstrip(".") not in exts:
+        _fail("LASDA reads CSV, TSV, TXT, Excel (.xlsx), Stata (.dta), SPSS (.sav) and Parquet files.")
+    return {"path": str(f), "folder": str(f.parent), "file": f.name}
+
+
 class ScanRequest(BaseModel):
     folder: str
 

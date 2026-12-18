@@ -53,7 +53,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    ran yourself.
 
 **No step depends on another.** Start where you need to: clean data only (Steps 2-3), analyse a file as it is (Steps
-2 and 4), or chart a file straight away (Steps 2 and 5). Each button checks what it needs: the models are validated
+2 and 4), chart a file straight away (Steps 2 and 5), or analyse a cleaned file you already have: Step 4, **Data to
+analyse → A cleaned file I already have** (no Step 2 or 3; your hypotheses, if any, go in Step 2). Each button checks what it needs: the models are validated
 when first needed, and a file you have not cleaned is used as it is.
 
 How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).

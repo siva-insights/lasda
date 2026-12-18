@@ -40,6 +40,9 @@ lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generat
 - Browser run (gemma4:e2b): 2 charts in 32 s; one was wrong (a "rate" above 1): charts start unticked, show their
   description and code, so the researcher checks them. A chart-review step by the interpretation model could come next.
 
+- Analysis alone: Step 4 (and 5) "Data to analyse" has "A cleaned file I already have…": `/browse-file` picks it,
+  `/data/profile` reads it, `/prep/as-is` makes it the analysis data; no Step 2 or 3. Browser test: plan in 20 s.
+
 ## Block before (independent steps, plain words)
 
 - No locks between steps. Each action checks what it needs (`ready()`: data loaded? models validated? it validates
