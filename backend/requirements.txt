@@ -1,0 +1,8 @@
+# LASDA Helper (the app). Analysis packages live in LASDA's own managed Python, not here.
+fastapi
+uvicorn
+requests
+python-docx
+anthropic
+pydantic
+pyinstaller

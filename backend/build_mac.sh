@@ -1,0 +1,26 @@
+#!/bin/bash
+# Builds "LASDA Helper.app" in backend/dist. The analysis packages are not bundled: the helper installs
+# its own Python environment on first use (Step 1.4), which keeps this app small.
+set -e
+cd "$(dirname "$0")"
+
+rm -rf build-venv build dist ./*.spec
+python3 -m venv build-venv
+source build-venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+python write_build_info.py
+
+pyinstaller \
+  --windowed \
+  --name "LASDA Helper" \
+  --add-data "../index.html:." \
+  --hidden-import=build_info \
+  --hidden-import=tkinter \
+  --collect-submodules uvicorn \
+  --collect-submodules lasda_core \
+  --exclude-module pandas --exclude-module numpy --exclude-module matplotlib --exclude-module scipy \
+  app.py
+
+deactivate
+echo "Done: dist/LASDA Helper.app"

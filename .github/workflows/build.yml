@@ -1,0 +1,81 @@
+name: Build LASDA Helper
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/app.py
+      - backend/lasda_core/**
+      - backend/requirements.txt
+      - index.html
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements-dev.txt
+      - run: cd backend && python -m pyflakes app.py lasda_core tests && python -m pytest -q tests
+
+  build-mac:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: bash backend/build_mac.sh
+      - run: cd backend/dist && zip -r -y "LASDA-Helper-mac.zip" "LASDA Helper.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-build
+          path: backend/dist/LASDA-Helper-mac.zip
+          retention-days: 1
+
+  build-windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build Windows exe
+        shell: cmd
+        run: backend\build_windows.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: backend\dist\LASDA-Helper.exe
+          retention-days: 1
+
+  release:
+    needs: [build-mac, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-build
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-build
+          path: release-assets
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create latest \
+            --title "LASDA Helper (latest build)" \
+            --notes "Built automatically on $(date -u '+%Y-%m-%d %H:%M UTC') from commit ${GITHUB_SHA}." \
+            release-assets/LASDA-Helper-mac.zip \
+            release-assets/LASDA-Helper.exe

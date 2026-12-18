@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest
+httpx
+pyflakes
+# the tests run generated analysis code with the test interpreter
+pandas
+statsmodels

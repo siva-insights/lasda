@@ -1,0 +1,177 @@
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("LASDA_HOME", tempfile.mkdtemp(prefix="lasda_test_home_"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest  # noqa: E402
+
+from lasda_core import codegen, engine, env_manager, profiler  # noqa: E402
+from lasda_core.names import clean_names, dataset_name  # noqa: E402
+from lasda_core.report import unverified_numbers  # noqa: E402
+
+
+def test_clean_names():
+    got = clean_names(["Respondent ID", "Age (years)", "Annual Income ($k)", "if", "2nd wave", "", "Age (Years)",
+                       "Unnamed: 7", "x" * 40])
+    assert got[:3] == ["respondent_id", "age_years", "annual_income_k"]
+    assert got[3] == "if_var"          # reserved in R, Python and Stata
+    assert got[4] == "v_2nd_wave"      # cannot start with a digit
+    assert got[5] == "var6"
+    assert got[6] == "age_years_2"     # duplicates get a suffix
+    assert got[7] == "var8"
+    assert len(got[8]) <= 32
+    assert len(set(got)) == len(got)
+
+
+def test_dataset_name():
+    taken = set()
+    assert dataset_name("Customer Survey 2024.csv", taken) == "customer_survey_2024"
+    assert dataset_name("customer-survey-2024.xlsx", taken) == "customer_survey_2024_2"
+    assert dataset_name("2024.csv", taken) == "d_2024"
+
+
+def _plan(direction="positive"):
+    return engine.normalize_plan({"hypotheses": [{"id": "H1", "statement": "x raises y", "dependent_variable": "y",
+                                                  "independent_variables": "x, z", "controls": "none", "test": "OLS",
+                                                  "expected_direction": direction,
+                                                  "assumption_checks": "['Normality', 'Linearity']"}]})
+
+
+def test_normalize_plan():
+    p = _plan()
+    h = p["hypotheses"][0]
+    assert h["independent_variables"] == ["x", "z"]
+    assert h["controls"] == []
+    assert h["assumption_checks"] == "Normality; Linearity"
+
+
+@pytest.mark.parametrize("direction,est,p,want", [
+    ("positive", 0.3, 0.01, "Supported"),
+    ("positive", -0.3, 0.01, "Not supported (significant, opposite direction)"),
+    ("negative", -0.3, 0.01, "Supported"),
+    ("difference", -0.3, 0.01, "Supported"),
+    ("positive", 0.3, 0.2, "Not supported"),
+    ("none", 0.3, 0.01, "Significant"),
+    ("none", 0.3, 0.3, "Not significant"),
+    ("positive", 0.3, None, "Inconclusive (no p-value)"),
+])
+def test_decide(direction, est, p, want):
+    rows = [{"hypothesis_id": "H1", "test": "OLS", "estimate": est, "p_value": p}]
+    assert engine.decide(_plan(direction), rows, 0.05)[0]["decision"] == want
+
+
+def test_decide_failed_hypothesis():
+    assert engine.decide(_plan(), [], 0.05, {"H1": "error"})[0]["decision"].startswith("Not analysed")
+
+
+def test_unverified_numbers():
+    allowed = {0.027101701, 385.0, 0.000123, 1523.0}
+    text = "The estimate was 0.027 (n = 385, 1,523 rows), p < 0.001, in 2024, across 3 groups; the mean was 4.45."
+    assert unverified_numbers(text, allowed | {0.001}) == ["4.45"]
+    assert unverified_numbers("Counts were 119, 189 and 211.", {119.0, 189.0, 211.0}) == []
+
+
+def test_plan_warnings_fix_case_and_flag_unknown():
+    prof = {"datasets": [{"columns": [{"name": "y"}, {"name": "x"}]}]}
+    plan = engine.normalize_plan({"hypotheses": [{"id": "H1", "dependent_variable": "Y",
+                                                  "independent_variables": ["x", "ghost"]}]})
+    warnings = engine.plan_warnings(plan, prof)
+    assert plan["hypotheses"][0]["dependent_variable"] == "y"
+    assert len(warnings) == 1 and "ghost" in warnings[0]
+
+
+def test_forbidden_and_swallowed():
+    assert codegen.forbidden_calls("python", "import subprocess\nsubprocess.run(['ls'])")
+    assert codegen.forbidden_calls("r", 'system("rm -rf x")')
+    assert codegen.forbidden_calls("stata", "shell rm x")
+    assert not codegen.forbidden_calls("python", "m = smf.ols('y ~ x', data=d).fit()")
+    assert codegen.swallowed_errors("python", "try:\n    x = 1\nexcept Exception:\n    pass")
+    assert codegen.swallowed_errors("r", "tryCatch(f(), error = function(e) NULL)")
+    assert not codegen.swallowed_errors("python", "x = 1")
+
+
+def test_excel_letters():
+    assert codegen._excel_letters(28)[-3:] == ["Z", "AA", "AB"]
+
+
+@pytest.fixture()
+def data_folder(tmp_path, monkeypatch):
+    pd = pytest.importorskip("pandas")
+    pd.DataFrame({"Respondent ID": range(1, 41), "Annual Income ($k)": [float(i % 9 + 30) for i in range(40)],
+                  "Satisfaction Score": [i % 7 + 1 for i in range(40)],
+                  "Gender": ["F", "M"] * 20}).to_csv(tmp_path / "My Survey.csv", index=False)
+    # The tests use the current interpreter (which has pandas) as LASDA's analysis Python
+    monkeypatch.setattr(env_manager, "analysis_python", lambda: sys.executable)
+    monkeypatch.setattr(profiler, "analysis_python", lambda: sys.executable)
+    return tmp_path
+
+
+def test_scan_and_profile(data_folder):
+    scan = profiler.scan_folder(str(data_folder))
+    assert [f["file"] for f in scan["files"]] == ["My Survey.csv"]
+    prof = profiler.profile(str(data_folder), ["My Survey.csv"])
+    d = prof["datasets"][0]
+    assert d["dataset"] == "my_survey" and d["rows"] == 40
+    assert [c["name"] for c in d["columns"]] == ["respondent_id", "annual_income_k", "satisfaction_score", "gender"]
+    text = profiler.profile_for_prompt(prof, include_samples=True)
+    assert "`annual_income_k`" in text and 'original name "Annual Income ($k)"' in text
+
+
+def _run(job_lang, prof, body, tool, tmp_path):
+    rep = tmp_path / "rep"
+    rep.mkdir()
+    script = rep / f"analysis.{codegen.EXT[job_lang]}"
+    script.write_text(codegen.header(job_lang, prof, "test model", 42, 0.05) + body, encoding="utf-8")
+
+    class Job:
+        proc = None
+        def check_stop(self): pass
+        def say(self, line): pass
+    ok, log = codegen.run_script(Job(), job_lang, script, tool, 120)
+    return ok, log, rep
+
+
+def test_python_header_runs(data_folder, tmp_path):
+    prof = profiler.profile(str(data_folder), ["My Survey.csv"])
+    body = ('save_table(describe_vars(my_survey, ["annual_income_k", "gender"]), "descriptives")\n'
+            'import statsmodels.formula.api as smf\n'
+            'm = smf.ols("satisfaction_score ~ annual_income_k", data=my_survey).fit()\n'
+            'record_result("H1", "OLS", estimate=m.params["annual_income_k"], p_value=m.pvalues["annual_income_k"], n=m.nobs)\n')
+    pytest.importorskip("statsmodels")
+    ok, log, rep = _run("python", prof, body, sys.executable, tmp_path)
+    assert ok, log
+    res = codegen.read_results(rep)
+    assert res[0]["hypothesis_id"] == "H1" and res[0]["n"] == 40.0
+    assert (rep / "output" / "tables" / "descriptives.csv").exists()
+
+
+@pytest.mark.skipif(not env_manager.rscript_path(), reason="R not installed")
+def test_r_header_runs(data_folder, tmp_path):
+    prof = profiler.profile(str(data_folder), ["My Survey.csv"])
+    body = ('save_table(describe_vars(my_survey, c("annual_income_k", "gender")), "descriptives")\n'
+            'm <- lm(satisfaction_score ~ annual_income_k, data = my_survey); s <- summary(m)$coefficients\n'
+            'record_result("H1", "OLS", estimate = s["annual_income_k", 1], p_value = s["annual_income_k", 4], n = nobs(m))\n')
+    ok, log, rep = _run("r", prof, body, env_manager.rscript_path(), tmp_path)
+    assert ok, log
+    res = codegen.read_results(rep)
+    assert res[0]["hypothesis_id"] == "H1" and res[0]["n"] == 40.0
+
+
+def test_stata_header_text(data_folder):
+    prof = profiler.profile(str(data_folder), ["My Survey.csv"])
+    h = codegen.header("stata", prof, "m", 42, 0.05)
+    assert 'import delimited using "$DATA_DIR/My Survey.csv"' in h
+    assert "rename (v1 v2 v3 v4) (respondent_id annual_income_k satisfaction_score gender)" in h
+    assert "program define lasda_result" in h
+
+
+def test_api_health_and_origin():
+    from fastapi.testclient import TestClient
+    import app as helper_app
+    c = TestClient(helper_app.app)
+    assert c.get("/health").json()["helper_running"] is True
+    assert c.get("/ollama/models", headers={"origin": "https://evil.example"}).status_code == 403
+    assert c.post("/open", json={"path": "/etc/passwd"}).status_code == 400   # only this session's outputs

@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LASDA: Local LLM Assisted Systematic Data Analysis</title>
+  <meta name="description" content="LASDA turns a folder of data and your hypotheses into a Word report and replication code, using local LLMs so the data stays on your computer.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232346c4'/%3E%3Crect x='7' y='17' width='4' height='8' rx='1' fill='%23fff'/%3E%3Crect x='14' y='12' width='4' height='13' rx='1' fill='%23fff'/%3E%3Crect x='21' y='8' width='4' height='17' rx='1' fill='%23b9cbf5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <style>
+    /* LASDA uses the SEDG / OLSEDG "guided workbench" design: same tokens, panels, cards and status colours. */
+    @font-face {
+      font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900;
+      src: url(https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.2.5/files/inter-latin-wght-normal.woff2) format("woff2-variations");
+    }
+    :root {
+      --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.875rem; --text-base: 0.9375rem; --text-lg: 1.0625rem; --text-2xl: 1.875rem;
+      --canvas: #f4f5f7; --surface: #ffffff; --surface-2: #f9fafb; --surface-3: #f2f4f7;
+      --border: #e4e7ec; --border-strong: #d0d5dd; --border-hover: #b6bdc8;
+      --control-border: #848d9e; --control-border-hover: #667085;
+      --text: #101828; --text-2: #344054; --text-3: #475467; --text-4: #667085; --placeholder: #667085;
+      --accent: #2346c4; --accent-hover: #1d3aa6; --accent-press: #182f88;
+      --accent-soft: #eef3fd; --accent-soft-2: #dde6fb; --accent-border: #b9cbf5; --accent-text: #2346c4;
+      --ring: 0 0 0 1px var(--accent), 0 0 0 4px rgba(35, 70, 196, 0.24);
+      --success: #067647; --success-bg: #ecfdf3; --success-border: #abefc6; --success-solid: #12b76a;
+      --warn: #b54708; --warn-bg: #fffaeb; --warn-border: #fedf89;
+      --danger: #b42318; --danger-bg: #fef3f2; --danger-border: #fecdca; --danger-solid: #d92d20;
+      --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
+      --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+      --shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --content-w: 920px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; scroll-padding-top: 76px; -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; min-width: 320px; font-family: var(--font-sans); font-size: var(--text-base); line-height: 1.55;
+      color: var(--text); background: var(--canvas); -webkit-font-smoothing: antialiased; overflow-wrap: break-word;
+    }
+    h1, h2, h3 { margin: 0; color: var(--text); text-wrap: balance; }
+    p { margin: 0 0 10px; }
+    p:last-child { margin-bottom: 0; }
+    a { color: var(--accent-text); text-underline-offset: 2px; }
+    code { font-family: var(--font-mono); font-size: 0.92em; }
+    strong, b { font-weight: 600; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    /* Forms */
+    label { display: block; margin: 0 0 6px; font-size: var(--text-md); font-weight: 550; color: var(--text-2); line-height: 1.4; }
+    input[type="text"], input[type="number"], input[type="password"], textarea, select {
+      display: block; width: 100%; min-height: 40px; margin: 0; padding: 9px 12px;
+      font: inherit; font-size: var(--text-base); line-height: 1.4; color: var(--text);
+      background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm); box-shadow: var(--shadow-xs);
+    }
+    input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
+    input:focus, textarea:focus, select:focus { outline: 2px solid transparent; border-color: var(--accent); box-shadow: var(--ring); }
+    @media (hover: hover) and (pointer: fine) {
+      input[type="text"]:hover:not(:focus), input[type="number"]:hover:not(:focus), input[type="password"]:hover:not(:focus),
+      textarea:hover:not(:focus), select:hover:not(:focus) { border-color: var(--control-border-hover); }
+    }
+    textarea { min-height: 110px; resize: vertical; line-height: 1.55; }
+    textarea.mono { font-family: var(--font-mono); font-size: 0.84375rem; background: var(--surface-2); }
+    select {
+      appearance: none; -webkit-appearance: none; padding-right: 36px; cursor: pointer;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 12px center; background-size: 16px;
+    }
+    input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+    input.switch {
+      appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0;
+      border-radius: var(--r-full); background: var(--control-border); cursor: pointer;
+    }
+    input.switch::before {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+      background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.22); transition: transform 200ms var(--ease-out);
+    }
+    input.switch:checked { background: var(--accent); }
+    input.switch:checked::before { transform: translateX(16px); }
+
+    /* Buttons */
+    button, .btn { font: inherit; cursor: pointer; }
+    button, .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 38px; margin: 0; padding: 8px 14px; font-size: var(--text-md); font-weight: 550; line-height: 1.2;
+      color: var(--text-2); text-decoration: none; background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: var(--r-sm); box-shadow: var(--shadow-xs); transition: transform 140ms var(--ease-out);
+    }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+    @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled), .btn:hover { background: var(--surface-2); border-color: var(--border-hover); color: var(--text); } }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
+    @media (hover: hover) and (pointer: fine) { .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
+    .btn-lg { min-height: 46px; padding: 10px 22px; font-size: var(--text-base); font-weight: 600; border-radius: var(--r-md); }
+    .btn-sm { min-height: 32px; padding: 5px 11px; font-size: var(--text-sm); }
+    .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-3); }
+    .btn-danger-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--danger); }
+    .icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; }
+
+    /* Header */
+    .nav { position: sticky; top: 0; z-index: 900; background: rgba(255, 255, 255, 0.9); backdrop-filter: saturate(180%) blur(14px); -webkit-backdrop-filter: saturate(180%) blur(14px); border-bottom: 1px solid var(--border); }
+    .nav-inner { max-width: 80rem; margin: 0 auto; min-height: 60px; padding: 0 24px; display: flex; align-items: center; gap: 16px; }
+    .nav-brand { flex: none; display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 1rem; letter-spacing: -0.01em; }
+    .brand-mark { width: 30px; height: 30px; display: block; }
+    .nav-links { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+    .nav-links a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--text-3); text-decoration: none; font-size: var(--text-md); font-weight: 550; white-space: nowrap; }
+    .nav-step { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 6px; background: var(--surface-3); color: var(--text-3); font-size: 0.71875rem; font-weight: 650; }
+    .nav-links a.is-done .nav-step { background: var(--success-bg); color: var(--success); }
+    .nav-links a.is-current { color: var(--accent-text); background: var(--accent-soft); }
+    .nav-links a.is-current .nav-step { background: var(--accent); color: #fff; }
+    @media (hover: hover) and (pointer: fine) { .nav-links a:hover { color: var(--text); background: var(--surface-3); } }
+    .helper-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface); font-size: var(--text-xs); font-weight: 550; color: var(--text-3); white-space: nowrap; }
+    .helper-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--danger-solid); }
+    .helper-pill.is-on { color: var(--success); border-color: var(--success-border); background: var(--success-bg); }
+    .helper-pill.is-on::before { background: var(--success-solid); }
+    @media (max-width: 760px) { .nav-step { display: none; } .nav-inner { padding: 0 12px; gap: 10px; } .nav-links { justify-content: flex-start; } .nav-links a { padding: 6px 7px; } .helper-pill span { display: none; } }
+
+    /* Layout */
+    .container { max-width: calc(var(--content-w) + 48px); margin: 0 auto; padding: 36px 24px 80px; }
+    .page-eyebrow { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; color: var(--accent-text); }
+    .page-head h1 { font-size: var(--text-2xl); line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; }
+    .pilot { font-size: 0.5em; color: #ef4444; font-weight: 600; vertical-align: middle; }
+    .page-lead { margin: 12px 0 0; max-width: 680px; color: var(--text-3); font-size: 0.96875rem; line-height: 1.6; }
+    .panel { margin-top: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-panel); scroll-margin-top: 76px; }
+    .panel-head { display: flex; align-items: flex-start; gap: 14px; padding: 20px 24px 18px; border-bottom: 1px solid var(--border); }
+    .panel-head-text { flex: 1; min-width: 0; }
+    .panel-head h2 { font-size: var(--text-lg); line-height: 1.35; font-weight: 650; letter-spacing: -0.012em; }
+    .panel-desc { margin: 3px 0 0; font-size: var(--text-md); color: var(--text-3); max-width: 72ch; }
+    .panel-body { padding: 20px 24px 24px; }
+    .step-num { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent-border); font-size: var(--text-md); font-weight: 650; }
+    .panel.is-done .step-num { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+    .panel.is-locked .panel-body > :not(.lock-note) { opacity: 0.45; pointer-events: none; user-select: none; }
+    .lock-note { display: none; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-3); font-size: var(--text-sm); }
+    .panel.is-locked .lock-note { display: block; }
+    .sub { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }
+    .sub:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    .sub-title { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: var(--text-base); font-weight: 650; color: var(--text); }
+    .sub-tag { display: inline-grid; place-items: center; min-width: 30px; height: 22px; padding: 0 6px; border-radius: 6px; background: #fff; border: 1px solid var(--accent-border); color: var(--accent-text); font-size: 0.75rem; font-weight: 650; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
+    .span-2 { grid-column: 1 / -1; }
+    @media (max-width: 680px) { .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); } .panel-head, .panel-body { padding-left: 16px; padding-right: 16px; } }
+    .hint { margin: 2px 0 8px; font-size: var(--text-sm); color: var(--text-3); line-height: 1.5; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .row > .grow { flex: 1 1 260px; min-width: 0; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+    .actions .push { margin-left: auto; }
+    .step-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+    /* Notes and callouts */
+    .note { margin-top: 10px; padding: 10px 12px; font-size: var(--text-sm); line-height: 1.55; color: var(--text-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); }
+    .note:empty { display: none; }
+    .note.is-error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); white-space: pre-wrap; }
+    .note.is-success { background: var(--success-bg); border-color: var(--success-border); color: #05603a; }
+    .note.is-warn { background: var(--warn-bg); border-color: var(--warn-border); color: #93370d; }
+    .note.is-progress { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); }
+    .callout { display: flex; align-items: flex-start; gap: 12px; margin: 20px 0 0; padding: 12px 14px; font-size: var(--text-md); border-radius: var(--r-lg); border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--text-2); }
+    .callout .icon { margin-top: 3px; color: var(--accent); }
+
+    /* Option and download cards */
+    .option-cards { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 680px) { .option-cards { grid-template-columns: minmax(0, 1fr); } }
+    .option-card { position: relative; display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); cursor: pointer; font-weight: 400; color: var(--text-3); }
+    @media (hover: hover) and (pointer: fine) { .option-card:hover { border-color: var(--border-hover); background: var(--surface-2); } }
+    .option-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+    .option-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .option-card input[type="radio"] { appearance: none; -webkit-appearance: none; flex: none; margin: 2px 0 0; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--control-border); background: #fff; cursor: pointer; }
+    .option-card input[type="radio"]:checked { border: 5px solid var(--accent); }
+    .option-title { display: block; color: var(--text); font-weight: 600; line-height: 1.4; }
+    .option-desc { display: block; margin-top: 3px; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
+    .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .download-card { display: flex; align-items: center; gap: 12px; padding: 13px 16px; text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); }
+    @media (hover: hover) and (pointer: fine) { .download-card:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); } }
+    .download-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); }
+    .download-title { font-weight: 600; font-size: var(--text-md); }
+    .download-subtitle { font-size: var(--text-sm); color: var(--text-3); }
+    .setup-tip { margin-top: 12px; font-size: var(--text-md); color: var(--text-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+    .setup-tip summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 14px; cursor: pointer; font-weight: 550; color: var(--text-2); list-style: none; }
+    .setup-tip summary::-webkit-details-marker { display: none; }
+    .setup-tip > :not(summary) { margin: 0 14px 12px; }
+    .setup-tip code.block { display: block; padding: 10px 12px; overflow-x: auto; white-space: pre; background: #101828; color: #e4e7ec; border-radius: var(--r-sm); font-size: 0.78125rem; }
+
+    /* Checklist */
+    .checklist { list-style: none; margin: 14px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+    .checklist li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; font-size: var(--text-md); }
+    .checklist li + li { border-top: 1px solid var(--border); }
+    .check-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; font-weight: 700; }
+    .check-mark.ok { background: var(--success-bg); color: var(--success); }
+    .check-mark.bad { background: var(--danger-bg); color: var(--danger); }
+    .check-mark.wait { background: var(--accent-soft); color: var(--accent); }
+    .check-text { flex: 1; min-width: 0; }
+    .check-label { font-weight: 600; color: var(--text); }
+    .check-detail { font-size: var(--text-sm); color: var(--text-3); }
+
+    /* Progress and logs */
+    .progress { height: 8px; margin-top: 10px; border-radius: var(--r-full); background: var(--surface-3); overflow: hidden; }
+    .progress > div { height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width 400ms var(--ease-out); }
+    .progress.is-indeterminate > div { width: 35%; animation: slide 1.4s ease-in-out infinite; }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+    @media (prefers-reduced-motion: reduce) { .progress.is-indeterminate > div { animation: none; width: 100%; opacity: 0.4; } }
+    .log { max-height: 280px; overflow: auto; margin: 10px 0 0; padding: 10px 12px; background: #101828; color: #d0d5dd; border-radius: var(--r-sm); font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.55; white-space: pre-wrap; }
+    .log:empty { display: none; }
+
+    /* Status cards */
+    .status-card { margin-top: 16px; padding: 18px 20px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); font-size: var(--text-md); color: var(--text-2); }
+    .status-card.is-progress { border-color: var(--accent-border); }
+    .status-card.is-success { border-color: var(--success-border); }
+    .status-card.is-error { border-color: var(--danger-border); }
+    .status-title { display: flex; align-items: center; gap: 10px; font-size: var(--text-base); font-weight: 650; color: var(--text); }
+    .status-title::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .is-success .status-title::before { background: var(--success-solid); }
+    .is-error .status-title::before { background: var(--danger-solid); }
+
+    /* Tables */
+    .table-wrap { margin-top: 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+    table.data { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+    table.data th, table.data td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    table.data th { background: var(--surface-2); color: var(--text-2); font-weight: 600; white-space: nowrap; }
+    table.data tr:last-child td { border-bottom: 0; }
+    .muted { color: var(--text-4); }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: var(--r-full); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+    .badge.ok { background: var(--success-bg); color: var(--success); }
+    .badge.no { background: var(--surface-3); color: var(--text-3); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .dataset-card { margin-top: 14px; border: 1px solid var(--border); border-radius: var(--r-lg); }
+    .dataset-card > summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; list-style: none; font-weight: 600; }
+    .dataset-card > summary::-webkit-details-marker { display: none; }
+    .dataset-card .table-wrap { margin: 0 14px 14px; max-height: 360px; overflow: auto; }
+    .token { display: inline-block; padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-border); font-family: var(--font-mono); font-size: 0.78125rem; font-weight: 600; }
+
+    /* Plan editor */
+    .hyp-card { margin-top: 12px; padding: 16px 18px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); }
+    .hyp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .hyp-head input { max-width: 90px; font-weight: 650; }
+    .hyp-head .push { margin-left: auto; }
+    .add-row button { width: 100%; min-height: 46px; margin-top: 12px; border: 1.5px dashed var(--border-strong); background: var(--surface-2); box-shadow: none; color: var(--accent-text); font-weight: 600; }
+    .result-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
+    .result-actions button { justify-content: flex-start; min-height: 48px; text-align: left; }
+    .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
+  </style>
+</head>
+<body>
+  <nav class="nav" aria-label="Steps">
+    <div class="nav-inner">
+      <a href="#" class="nav-brand" onclick="event.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' })">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2346c4"/><rect x="7" y="17" width="4" height="8" rx="1" fill="#fff"/><rect x="14" y="12" width="4" height="13" rx="1" fill="#fff"/><rect x="21" y="8" width="4" height="17" rx="1" fill="#b9cbf5"/></svg>LASDA
+      </a>
+      <div class="nav-links">
+        <a href="#step1" data-step="1"><span class="nav-step">1</span>Setup</a>
+        <a href="#step2" data-step="2"><span class="nav-step">2</span>Data</a>
+        <a href="#step3" data-step="3"><span class="nav-step">3</span>Instructions &amp; plan</a>
+        <a href="#step4" data-step="4"><span class="nav-step">4</span>Run &amp; report</a>
+      </div>
+      <div id="helperPill" class="helper-pill" role="status" title="Whether this page can reach the LASDA Helper app on this computer"><span>Helper not running</span></div>
+    </div>
+  </nav>
+
+  <main class="container" id="main">
+    <header class="page-head">
+      <p class="page-eyebrow">For researchers and analysts</p>
+      <h1>Local LLM Assisted Systematic Data Analysis (LASDA) <span class="pilot">PILOT VERSION</span></h1>
+      <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R or Stata. With a local model, your data never leaves your computer.</p>
+    </header>
+
+    <div class="callout" role="note">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></svg>
+      <div><b>How LASDA keeps the numbers honest.</b> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</div>
+    </div>
+
+    <!-- ============ Step 1: Setup ============ -->
+    <section class="panel" id="step1" aria-labelledby="step1Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">1</span>
+        <div class="panel-head-text">
+          <h2 id="step1Title">Setup</h2>
+          <p class="panel-desc">Install the helper app, choose where the model runs and which language the analysis is written in, then validate. One-time setup; LASDA remembers your choices.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">1.1</span>Install the LASDA Helper</h3>
+          <p class="hint">The helper is a small app that runs on your computer. It reads your data folder, talks to the model, runs the analysis code and writes the report. Keep it open while you use LASDA.</p>
+          <div class="download-grid">
+            <a class="download-card" href="https://github.com/siva-insights/lasda/releases/download/latest/LASDA-Helper-mac.zip" download>
+              <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
+              <span><div class="download-title">LASDA Helper for Mac</div><div class="download-subtitle">Latest version (.zip)</div></span>
+            </a>
+            <a class="download-card" href="https://github.com/siva-insights/lasda/releases/download/latest/LASDA-Helper.exe" download>
+              <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
+              <span><div class="download-title">LASDA Helper for Windows</div><div class="download-subtitle">Latest version (.exe)</div></span>
+            </a>
+          </div>
+          <details class="setup-tip">
+            <summary>Opening tips for Mac and Windows</summary>
+            <p><strong>Windows:</strong> if Windows shows a security warning, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+            <p><strong>Mac:</strong> unzip the download and keep <strong>LASDA Helper.app</strong> in Downloads. If macOS says it cannot verify the app, click <strong>Done</strong>, open Terminal and run:</p>
+            <code class="block">xattr -dr com.apple.quarantine ~/Downloads/LASDA\ Helper.app</code>
+            <p>Then open the app. A small window says <strong>LASDA Helper is running</strong>, and the pill at the top right of this page turns green.</p>
+          </details>
+          <div id="helperNote" class="note"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">1.2</span>Choose where the model runs</h3>
+          <div class="option-cards" role="radiogroup" aria-label="Model source">
+            <label class="option-card"><input type="radio" name="mode" value="local" checked>
+              <span><span class="option-title">Local model (Ollama)</span><span class="option-desc">Runs on this computer. Data and prompts never leave it. Needs Ollama and enough memory.</span></span></label>
+            <label class="option-card"><input type="radio" name="mode" value="cloud">
+              <span><span class="option-title">Cloud model (your API key)</span><span class="option-desc">Claude, OpenAI, Gemini or OpenRouter. Stronger models; only the data description and prompts are sent, never the data files.</span></span></label>
+          </div>
+
+          <div id="localBox" style="margin-top:16px">
+            <div class="download-grid">
+              <a class="download-card" href="https://ollama.com/download" target="_blank" rel="noopener">
+                <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></span>
+                <span><div class="download-title">Download Ollama</div><div class="download-subtitle">ollama.com/download (free). Open it once installed.</div></span>
+              </a>
+            </div>
+            <div class="grid-2" style="margin-top:14px">
+              <div>
+                <label for="localModel">Model</label>
+                <select id="localModel"></select>
+                <input type="text" id="localModelOther" placeholder="Any Ollama model name, e.g. qwen2.5-coder:7b" style="margin-top:8px" hidden>
+                <p id="localModelInfo" class="hint" style="margin-top:6px"></p>
+              </div>
+              <div>
+                <label>&nbsp;</label>
+                <div class="row">
+                  <button type="button" id="pullBtn">Download model</button>
+                  <button type="button" class="btn-ghost" id="refreshModelsBtn">Refresh list</button>
+                </div>
+                <div id="pullProgress" class="progress" hidden><div></div></div>
+                <p id="pullNote" class="hint" style="margin-top:6px"></p>
+              </div>
+            </div>
+            <p class="hint">Code models do best. On a 16 GB machine try <span class="token">qwen2.5-coder:7b</span>; with 32 GB or more, <span class="token">qwen2.5-coder:14b</span> or larger. Very small models work for simple designs but need more repair attempts.</p>
+          </div>
+
+          <div id="cloudBox" style="margin-top:16px" hidden>
+            <div class="grid-2">
+              <div>
+                <label for="cloudProvider">Provider</label>
+                <select id="cloudProvider">
+                  <option value="anthropic">Anthropic (Claude)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openrouter">OpenRouter</option>
+                </select>
+              </div>
+              <div>
+                <label for="apiKey">API key</label>
+                <input type="password" id="apiKey" autocomplete="off" placeholder="Paste your key">
+              </div>
+              <div class="span-2">
+                <label for="cloudModel">Model</label>
+                <div class="row">
+                  <select id="cloudModel" class="grow"><option value="">Load the model list first</option></select>
+                  <button type="button" id="loadCloudModelsBtn">Load models</button>
+                </div>
+                <p id="cloudNote" class="hint" style="margin-top:6px"></p>
+              </div>
+            </div>
+            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 2, five example rows.</div>
+          </div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">1.3</span>Choose the analysis language</h3>
+          <p class="hint">The replication code is written in this language and LASDA runs it to produce every number in the report.</p>
+          <div class="option-cards" style="--cols:3" role="radiogroup" aria-label="Analysis language">
+            <label class="option-card"><input type="radio" name="language" value="python" checked>
+              <span><span class="option-title">Python</span><span class="option-desc">pandas, statsmodels, scipy. Installed by LASDA, nothing to do.</span></span></label>
+            <label class="option-card"><input type="radio" name="language" value="r">
+              <span><span class="option-title">R</span><span class="option-desc">Base R statistics. Needs R installed; LASDA adds readxl and haven.</span></span></label>
+            <label class="option-card"><input type="radio" name="language" value="stata">
+              <span><span class="option-title">Stata</span><span class="option-desc">Needs a licensed Stata 16 or newer on this computer.</span></span></label>
+          </div>
+          <div id="rBox" class="note" hidden>R is free: install it from <a href="https://cloud.r-project.org" target="_blank" rel="noopener">cloud.r-project.org</a>, then click Validate setup. If readxl or haven is missing, the checklist offers to install them.</div>
+          <div id="stataBox" style="margin-top:12px" hidden>
+            <label for="stataPath">Stata program path (only if LASDA does not find Stata itself)</label>
+            <input type="text" id="stataPath" placeholder="/Applications/Stata/StataMP.app/Contents/MacOS/stata-mp   or   C:\Program Files\Stata18\StataMP-64.exe">
+            <p class="hint" style="margin-top:6px">Stata support is new: LASDA runs your do-file in batch mode and reads its log. Please report any problems.</p>
+          </div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">1.4</span>Python environment</h3>
+          <p class="hint">LASDA keeps its own Python with the analysis packages (about 400 MB, one time). It reads your data files with it, whichever analysis language you chose, and it does not touch any Python you already have.</p>
+          <div class="row">
+            <button type="button" id="pythonBtn">Set up Python environment</button>
+            <span id="pythonState" class="hint" style="margin:0"></span>
+          </div>
+          <div id="pythonProgress" class="progress is-indeterminate" hidden><div></div></div>
+          <pre id="pythonLog" class="log"></pre>
+        </div>
+
+        <div class="step-footer">
+          <button type="button" id="validateBtn">Validate setup</button>
+          <button type="button" class="btn-primary btn-lg" id="toStep2Btn" disabled>Continue to Step 2</button>
+        </div>
+        <ul id="checklist" class="checklist" hidden></ul>
+      </div>
+    </section>
+
+    <!-- ============ Step 2: Data ============ -->
+    <section class="panel is-locked" id="step2" aria-labelledby="step2Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">2</span>
+        <div class="panel-head-text">
+          <h2 id="step2Title">Data</h2>
+          <p class="panel-desc">Choose the folder with your data. LASDA reads CSV, TSV, Excel (.xlsx), Stata (.dta), SPSS (.sav) and, for Python, Parquet files.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="lock-note">Validate the setup in Step 1 first.</p>
+        <label for="folder">Data folder</label>
+        <div class="row">
+          <input type="text" id="folder" class="grow" placeholder="/Users/you/Research/study1   or   C:\Users\you\Research\study1">
+          <button type="button" id="browseBtn">Browse…</button>
+          <button type="button" id="scanBtn">Find data files</button>
+        </div>
+        <div id="filesBox" hidden>
+          <div class="table-wrap">
+            <table class="data"><thead><tr><th style="width:36px"><span class="sr-only">Use</span></th><th>File</th><th>Type</th><th>Size</th></tr></thead><tbody id="filesBody"></tbody></table>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn-primary" id="profileBtn">Load data preview</button>
+            <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples"> Show the model five example rows per file</label>
+          </div>
+        </div>
+        <div id="dataNote" class="note"></div>
+        <div id="profileBox"></div>
+        <div class="step-footer">
+          <span class="hint" style="margin:0">The model sees only this description (and example rows if switched on), never the full data.</span>
+          <button type="button" class="btn-primary btn-lg" id="toStep3Btn" disabled>Continue to Step 3</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Step 3: Instructions and plan ============ -->
+    <section class="panel is-locked" id="step3" aria-labelledby="step3Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">3</span>
+        <div class="panel-head-text">
+          <h2 id="step3Title">Instructions &amp; analysis plan</h2>
+          <p class="panel-desc">Tell LASDA what to test and how you want the report. The model drafts an analysis plan; you edit and approve it before any code runs.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="lock-note">Load a data preview in Step 2 first.</p>
+        <div class="grid-2">
+          <div class="span-2">
+            <label for="hypotheses">Hypotheses to test</label>
+            <p class="hint">One per line. Leave empty and LASDA proposes exploratory research questions from the data.</p>
+            <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
+          </div>
+          <div class="span-2">
+            <label for="instructions">General instructions</label>
+            <p class="hint">Audience, preferred methods, variables to exclude, how to treat missing data, tone and length of the report: anything an analyst should know.</p>
+            <textarea id="instructions" style="min-height:140px" placeholder="Audience: marketing managers; keep it short.&#10;Use regression with robust standard errors where possible.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Report effect sizes."></textarea>
+          </div>
+        </div>
+        <div class="grid-3" style="margin-top:16px">
+          <div><label for="alpha">Significance level</label>
+            <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
+          <div><label for="seed">Random seed</label><input type="number" id="seed" value="42" min="0" step="1"></div>
+          <div><label for="maxAttempts">Repair attempts per section</label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn-primary" id="planBtn">Draft analysis plan</button>
+          <span id="planState" class="hint" style="margin:0"></span>
+        </div>
+        <div id="planProgress" class="progress is-indeterminate" hidden><div></div></div>
+        <div id="planNote" class="note"></div>
+
+        <div id="planEditor" hidden>
+          <div class="sub" style="margin-top:20px">
+            <h3 class="sub-title">Review the plan</h3>
+            <p class="hint">Change anything you disagree with: tests, variables, expected directions. Variable names must match the data preview.</p>
+            <div class="grid-2">
+              <div class="span-2"><label for="planTitle">Report title</label><input type="text" id="planTitle"></div>
+              <div><label for="planPrep">Data preparation</label><textarea id="planPrep"></textarea></div>
+              <div><label for="planDesc">Descriptive statistics</label><textarea id="planDesc"></textarea></div>
+            </div>
+            <div id="hypCards"></div>
+            <div class="add-row"><button type="button" id="addHypBtn">+ Add hypothesis</button></div>
+            <div id="planWarnings" class="note is-warn" hidden></div>
+          </div>
+        </div>
+        <div class="step-footer">
+          <button type="button" id="recheckBtn" disabled>Check variable names</button>
+          <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve plan &amp; continue</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Step 4: Run and report ============ -->
+    <section class="panel is-locked" id="step4" aria-labelledby="step4Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">4</span>
+        <div class="panel-head-text">
+          <h2 id="step4Title">Run &amp; report</h2>
+          <p class="panel-desc">LASDA writes the code one section at a time, runs it, fixes errors, reruns the finished script from a clean start, and builds the Word report and replication package.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="lock-note">Approve the analysis plan in Step 3 first.</p>
+        <div id="runSummary" class="note"></div>
+        <div class="actions">
+          <button type="button" class="btn-primary btn-lg" id="runBtn">Run analysis</button>
+          <button type="button" class="btn-danger-ghost" id="stopBtn" hidden>Stop</button>
+        </div>
+        <div id="runCard" class="status-card" hidden>
+          <div class="status-title" id="runTitle">Running</div>
+          <div id="runStage" class="hint" style="margin-top:6px"></div>
+          <div id="runProgress" class="progress"><div></div></div>
+          <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="runLog" class="log"></pre></details>
+          <div id="runResult"></div>
+        </div>
+      </div>
+    </section>
+
+    <p class="footer">LASDA · Siva Shanmugam Mariappan, The University of Texas at San Antonio · <a href="https://github.com/siva-insights/lasda">Source on GitHub</a></p>
+  </main>
+
+  <script>
+  "use strict";
+  const HELPER = location.port === "8765" ? location.origin : "http://localhost:8765";
+  const STORE = "lasda_state_v1";
+  const $ = (sel) => document.querySelector(sel);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // ---------- State (saved in this browser, except the API key) ----------
+  const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+  const S = { validated: false, profile: null, plan: null, runJob: null, helper: false };
+  function persist() {
+    const keep = {
+      mode: radio("mode"), language: radio("language"), localModel: currentLocalModel() || saved.localModel,
+      provider: $("#cloudProvider").value, cloudModel: $("#cloudModel").value || saved.cloudModel, stataPath: $("#stataPath").value,
+      folder: $("#folder").value, hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
+    };
+    localStorage.setItem(STORE, JSON.stringify(keep));
+  }
+  const radio = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
+  const setRadio = (name, v) => { const el = document.querySelector(`input[name="${name}"][value="${v}"]`); if (el) el.checked = true; };
+
+  // ---------- Talking to the helper ----------
+  async function api(path, body) {
+    let r;
+    try {
+      r = await fetch(HELPER + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    } catch (e) {
+      setHelper(false);
+      throw new Error("Cannot reach the LASDA Helper. Open the LASDA Helper app (Step 1.1) and try again.");
+    }
+    let data = {};
+    try { data = await r.json(); } catch (e) { /* empty body */ }
+    if (!r.ok) {
+      const d = data.detail;
+      throw new Error(typeof d === "string" ? d : d ? d.map((x) => x.msg || JSON.stringify(x)).join("; ") : `Helper error ${r.status}`);
+    }
+    return data;
+  }
+  async function pollJob(id, onUpdate) {
+    let from = 0, log = [];
+    for (;;) {
+      const d = await api(`/jobs/${id}?log_from=${from}`);
+      from = d.log_length;
+      log = log.concat(d.log);
+      onUpdate(d, log);
+      if (d.status !== "running") return d;
+      await sleep(1200);
+    }
+  }
+  function setNote(el, text, kind) {
+    el.className = "note" + (kind ? " is-" + kind : "");
+    el.textContent = text || "";
+  }
+  function setHelper(on) {
+    S.helper = on;
+    const pill = $("#helperPill");
+    pill.classList.toggle("is-on", on);
+    pill.querySelector("span").textContent = on ? "Helper connected" : "Helper not running";
+    setNote($("#helperNote"), on ? "The LASDA Helper is running and connected." :
+      "The LASDA Helper is not running. Download it above, open it, and keep its window open.", on ? "success" : "warn");
+  }
+  async function checkHelper() {
+    try {
+      const r = await fetch(HELPER + "/health");
+      const ok = r.ok && (await r.json()).app === "LASDA Helper";
+      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); refreshPythonState(); }
+      else if (!ok) setHelper(false);
+    } catch (e) { setHelper(false); }
+  }
+
+  // ---------- Steps: lock, unlock, mark done ----------
+  function unlock(n) {
+    const p = $("#step" + n);
+    p.classList.remove("is-locked");
+    document.querySelectorAll(".nav-links a").forEach((a) => a.classList.toggle("is-current", a.dataset.step === String(n)));
+  }
+  function done(n, yes = true) {
+    $("#step" + n).classList.toggle("is-done", yes);
+    document.querySelector(`.nav-links a[data-step="${n}"]`).classList.toggle("is-done", yes);
+  }
+  function go(n) { unlock(n); $("#step" + n).scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+  // ---------- Step 1 ----------
+  function llmConfig() {
+    if (radio("mode") === "local") return { provider: "ollama", model: currentLocalModel() };
+    return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
+  }
+  function currentLocalModel() {
+    const v = $("#localModel").value;
+    return v === "__other__" ? $("#localModelOther").value.trim() : v;
+  }
+  let installedModels = [];
+  async function refreshLocalModels() {
+    const sel = $("#localModel"), want = currentLocalModel() || saved.localModel || "";
+    try {
+      const d = await api("/ollama/models");
+      installedModels = d.installed;
+      const rec = d.recommended.filter((m) => !d.installed.includes(m.name));
+      sel.innerHTML =
+        (d.installed.length ? `<optgroup label="Installed">${d.installed.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("")}</optgroup>` : "") +
+        `<optgroup label="Recommended (download first)">${rec.map((m) => `<option value="${esc(m.name)}">${esc(m.name)} · ${esc(m.size)} · ${esc(m.note)}</option>`).join("")}</optgroup>` +
+        `<option value="__other__">Other model…</option>`;
+      if (want && [...sel.options].some((o) => o.value === want)) sel.value = want;
+      else if (want) { sel.value = "__other__"; $("#localModelOther").value = want; }
+      if (d.running) updateLocalModelInfo();
+      else $("#localModelInfo").textContent = "Ollama is not running. Install it and open it, then click Refresh list.";
+    } catch (e) { $("#localModelInfo").textContent = e.message; }
+    $("#localModelOther").hidden = sel.value !== "__other__";
+  }
+  function tag(m) { return m.includes(":") ? m : m + ":latest"; }
+  function updateLocalModelInfo() {
+    const m = currentLocalModel();
+    const has = m && installedModels.map(tag).includes(tag(m));
+    $("#localModelInfo").textContent = !m ? "Choose a model." : has ? "Downloaded and ready." : "Not downloaded yet. Click Download model.";
+    $("#pullBtn").disabled = !m || has;
+  }
+  async function pullModel() {
+    const m = currentLocalModel();
+    if (!m) return;
+    const bar = $("#pullProgress");
+    bar.hidden = false; $("#pullBtn").disabled = true;
+    try {
+      const { job_id } = await api("/ollama/pull", { model: m });
+      const d = await pollJob(job_id, (j) => {
+        bar.firstElementChild.style.width = Math.round((j.progress || 0) * 100) + "%";
+        $("#pullNote").textContent = j.stage;
+      });
+      $("#pullNote").textContent = d.status === "done" ? `${m} is downloaded.` : d.error || d.status;
+    } catch (e) { $("#pullNote").textContent = e.message; }
+    bar.hidden = true;
+    await refreshLocalModels();
+  }
+  async function loadCloudModels() {
+    const key = $("#apiKey").value.trim(), provider = $("#cloudProvider").value;
+    if (!key && provider !== "openrouter") { $("#cloudNote").textContent = "Paste your API key first."; return; }
+    $("#cloudNote").textContent = "Loading models…";
+    try {
+      const d = await api("/cloud/models", { provider, api_key: key || "-" });
+      const want = saved.provider === provider && saved.cloudModel ? saved.cloudModel : d.default;
+      $("#cloudModel").innerHTML = d.models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      $("#cloudModel").value = d.models.includes(want) ? want : d.default;
+      $("#cloudNote").textContent = `${d.models.length} models available.` + (provider === "anthropic" ? " Claude Opus 5.5 is selected by default." : "");
+      invalidate();
+    } catch (e) { $("#cloudNote").textContent = e.message; }
+  }
+  async function refreshPythonState() {
+    try {
+      const d = await api("/setup/status?language=python&provider=cloud&model=x");
+      const py = d.checks.find((c) => c.id === "python");
+      $("#pythonState").textContent = py.ok ? "✓ " + py.detail : py.detail;
+      $("#pythonBtn").textContent = py.ok ? "Reinstall Python environment" : "Set up Python environment";
+    } catch (e) { /* helper not running */ }
+  }
+  async function runSetupJob(path, label) {
+    const bar = $("#pythonProgress"), log = $("#pythonLog");
+    bar.hidden = false; log.textContent = ""; $("#pythonBtn").disabled = true;
+    $("#pythonState").textContent = label + "…";
+    try {
+      const { job_id } = await api(path, {});
+      const d = await pollJob(job_id, (j, lines) => { log.textContent = lines.slice(-14).join("\n"); $("#pythonState").textContent = j.stage; });
+      $("#pythonState").textContent = d.status === "done" ? "✓ " + d.result.detail : "Failed: " + (d.error || d.status);
+    } catch (e) { $("#pythonState").textContent = e.message; }
+    bar.hidden = true; $("#pythonBtn").disabled = false;
+    refreshPythonState();
+  }
+  function invalidate() {
+    if (S.validated) { S.validated = false; done(1, false); }
+    $("#toStep2Btn").disabled = true;
+  }
+  function renderChecks(checks) {
+    const ul = $("#checklist");
+    ul.hidden = false;
+    ul.innerHTML = checks.map((c) => {
+      const mark = c.ok === null ? '<span class="check-mark wait">…</span>' : c.ok ? '<span class="check-mark ok">✓</span>' : '<span class="check-mark bad">✕</span>';
+      const fixes = { ollama: '<a class="btn btn-sm" href="https://ollama.com/download" target="_blank" rel="noopener">Get Ollama</a>',
+        pull: '<button type="button" class="btn-sm" data-fix="pull">Download model</button>',
+        python: '<button type="button" class="btn-sm" data-fix="python">Set up Python</button>',
+        r_packages: '<button type="button" class="btn-sm" data-fix="r_packages">Install R packages</button>',
+        r: '<a class="btn btn-sm" href="https://cloud.r-project.org" target="_blank" rel="noopener">Get R</a>',
+        stata: '<button type="button" class="btn-sm" data-fix="stata">Enter Stata path</button>' };
+      return `<li>${mark}<div class="check-text"><div class="check-label">${esc(c.label)}</div><div class="check-detail">${esc(c.detail || "")}</div></div>${!c.ok && c.fix ? fixes[c.fix] || "" : ""}</li>`;
+    }).join("");
+  }
+  async function validate() {
+    const btn = $("#validateBtn");
+    btn.disabled = true;
+    const cfg = llmConfig();
+    try {
+      const q = new URLSearchParams({ language: radio("language"), provider: cfg.provider, model: cfg.model || "", stata_path: $("#stataPath").value });
+      const d = await api("/setup/status?" + q);
+      const checks = d.checks;
+      const test = { id: "test", label: "The model answers", ok: null, detail: "Sending a one-word test prompt…" };
+      if (d.all_ok) checks.push(test);
+      renderChecks(checks);
+      if (d.all_ok) {
+        try {
+          const t = await api("/llm/test", cfg);
+          Object.assign(test, { ok: t.ok, detail: `Replied in ${t.seconds} s.` });
+        } catch (e) { Object.assign(test, { ok: false, detail: e.message }); }
+        renderChecks(checks);
+      }
+      S.validated = checks.every((c) => c.ok);
+      done(1, S.validated);
+      $("#toStep2Btn").disabled = !S.validated;
+      if (S.validated) unlock(2);
+    } catch (e) {
+      renderChecks([{ label: "LASDA Helper is running", ok: false, detail: e.message }]);
+    }
+    btn.disabled = false;
+  }
+
+  // ---------- Step 2 ----------
+  const SUPPORTED = { python: [".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav", ".parquet"], r: [".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav"], stata: [".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav"] };
+  const size = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+  async function browse() {
+    try {
+      const d = await api("/browse-folder", {});
+      if (d.path) { $("#folder").value = d.path; persist(); scan(); }
+    } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+  }
+  async function scan() {
+    const folder = $("#folder").value.trim();
+    if (!folder) { setNote($("#dataNote"), "Enter or browse to a folder.", "warn"); return; }
+    setNote($("#dataNote"), "");
+    try {
+      const d = await api("/data/scan", { folder });
+      $("#folder").value = d.folder; persist();
+      if (!d.files.length) { $("#filesBox").hidden = true; setNote($("#dataNote"), "No data files LASDA can read were found in this folder.", "warn"); return; }
+      const ok = SUPPORTED[radio("language")];
+      $("#filesBody").innerHTML = d.files.map((f) => {
+        const supported = ok.includes(f.ext);
+        return `<tr><td><input type="checkbox" value="${esc(f.file)}" ${supported ? "checked" : "disabled"} aria-label="Use ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable in ' + esc(radio("language")) + "</span>"}</td><td>${size(f.size_bytes)}</td></tr>`;
+      }).join("");
+      $("#filesBox").hidden = false;
+    } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+  }
+  async function loadProfile() {
+    const files = [...document.querySelectorAll("#filesBody input:checked")].map((i) => i.value);
+    if (!files.length) { setNote($("#dataNote"), "Select at least one file.", "warn"); return; }
+    $("#profileBtn").disabled = true;
+    setNote($("#dataNote"), "Reading the data…", "progress");
+    try {
+      const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
+      S.profile = d;
+      renderProfile(d);
+      const errors = d.datasets.filter((x) => x.error);
+      setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
+      const good = d.datasets.some((x) => !x.error);
+      $("#toStep3Btn").disabled = !good;
+      done(2, good);
+      if (good) unlock(3);
+    } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+    $("#profileBtn").disabled = false;
+  }
+  function renderProfile(d) {
+    $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x, i) => `
+      <details class="dataset-card" ${i === 0 ? "open" : ""}>
+        <summary><span class="token">${esc(x.dataset)}</span> ${esc(x.file)} <span class="muted" style="font-weight:400">· ${x.rows.toLocaleString()} rows · ${x.columns.length} columns${x.truncated ? " · previewed from the first 200,000 rows" : ""}</span></summary>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>Variable (as the model sees it)</th><th>Original name</th><th>Type</th><th>Missing</th><th>Summary</th></tr></thead>
+          <tbody>${x.columns.map((c) => `<tr><td><code>${esc(c.name)}</code>${c.label ? `<div class="muted">${esc(c.label)}</div>` : ""}</td><td>${esc(c.original)}</td><td>${esc(c.kind)}</td><td>${c.missing_pct}%</td><td>${
+            c.mean != null ? `mean ${c.mean}, sd ${c.sd}, ${c.min} to ${c.max}` : esc(Object.entries(c.top_values || {}).slice(0, 4).map(([k, v]) => `${k} (${v})`).join(", "))
+          }</td></tr>`).join("")}</tbody>
+        </table></div>
+      </details>`).join("");
+  }
+
+  // ---------- Step 3 ----------
+  function settings() {
+    return {
+      llm: llmConfig(), profile_id: S.profile.profile_id, language: radio("language"),
+      hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
+      include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
+    };
+  }
+  async function draftPlan() {
+    if (!S.profile) return;
+    $("#planBtn").disabled = true; $("#planProgress").hidden = false;
+    setNote($("#planNote"), "");
+    try {
+      const { job_id } = await api("/analysis/plan", settings());
+      const t0 = Date.now();
+      const d = await pollJob(job_id, (j) => { $("#planState").textContent = `${j.stage} (${Math.round((Date.now() - t0) / 1000)} s)`; });
+      if (d.status === "done") { S.plan = d.result.plan; renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Plan drafted. Review it below."; }
+      else { $("#planState").textContent = ""; setNote($("#planNote"), d.error || d.status, "error"); }
+    } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
+    $("#planBtn").disabled = false; $("#planProgress").hidden = true;
+  }
+  const DIRS = [["positive", "Positive (increases)"], ["negative", "Negative (decreases)"], ["difference", "A difference / association, no sign"], ["none", "Exploratory, no prediction"]];
+  function hypCard(h) {
+    const div = document.createElement("div");
+    div.className = "hyp-card";
+    div.innerHTML = `
+      <div class="hyp-head"><input type="text" data-f="id" value="${esc(h.id)}" aria-label="Hypothesis id"><span class="muted">Hypothesis</span><button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
+      <div class="grid-2">
+        <div class="span-2"><label>Statement</label><input type="text" data-f="statement" value="${esc(h.statement)}"></div>
+        <div><label>Outcome (dependent variable)</label><input type="text" data-f="dependent_variable" value="${esc(h.dependent_variable)}"></div>
+        <div><label>Predictors (comma separated)</label><input type="text" data-f="independent_variables" value="${esc((h.independent_variables || []).join(", "))}"></div>
+        <div><label>Controls (comma separated)</label><input type="text" data-f="controls" value="${esc((h.controls || []).join(", "))}"></div>
+        <div><label>Test or model</label><input type="text" data-f="test" value="${esc(h.test)}"></div>
+        <div><label>Expected direction</label><select data-f="expected_direction">${DIRS.map(([v, l]) => `<option value="${v}" ${h.expected_direction === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div><label>Key quantity</label><input type="text" data-f="key_quantity" value="${esc(h.key_quantity || "")}"></div>
+        <div class="span-2"><label>Assumption checks</label><input type="text" data-f="assumption_checks" value="${esc(h.assumption_checks || "")}"></div>
+      </div>`;
+    div.querySelector("[data-remove]").onclick = () => { div.remove(); planChanged(); };
+    div.addEventListener("input", planChanged);
+    return div;
+  }
+  function renderPlan(plan, warnings) {
+    $("#planEditor").hidden = false;
+    $("#planTitle").value = plan.title || "";
+    $("#planPrep").value = plan.data_preparation || "";
+    $("#planDesc").value = plan.descriptives || "";
+    const box = $("#hypCards");
+    box.innerHTML = "";
+    plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
+    S.figures = plan.figures || [];
+    showWarnings(warnings);
+    $("#approveBtn").disabled = false; $("#recheckBtn").disabled = false;
+  }
+  function showWarnings(w) {
+    const el = $("#planWarnings");
+    el.hidden = !w.length;
+    el.innerHTML = w.length ? "<b>Check before approving:</b><br>" + w.map(esc).join("<br>") : "";
+  }
+  function readPlan() {
+    const split = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+    return {
+      title: $("#planTitle").value, data_preparation: $("#planPrep").value, descriptives: $("#planDesc").value,
+      figures: S.figures || [],
+      hypotheses: [...document.querySelectorAll(".hyp-card")].map((c) => {
+        const f = (k) => c.querySelector(`[data-f="${k}"]`).value;
+        return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
+          independent_variables: split(f("independent_variables")), controls: split(f("controls")), test: f("test"),
+          expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"), rationale: "" };
+      }),
+    };
+  }
+  function planChanged() { if ($("#step3").classList.contains("is-done")) { done(3, false); } }
+  async function recheck() {
+    const d = await api("/analysis/check-plan", { profile_id: S.profile.profile_id, plan: readPlan() });
+    showWarnings(d.warnings);
+    return d;
+  }
+  async function approve() {
+    try {
+      const d = await recheck();
+      if (d.warnings.length && !confirm("The plan has warnings:\n\n" + d.warnings.join("\n") + "\n\nApprove anyway?")) return;
+      S.plan = d.plan;
+      done(3, true);
+      renderRunSummary();
+      go(4);
+    } catch (e) { setNote($("#planNote"), e.message, "error"); }
+  }
+
+  // ---------- Step 4 ----------
+  function renderRunSummary() {
+    const cfg = llmConfig();
+    const files = S.profile.datasets.filter((x) => !x.error).map((x) => x.file).join(", ");
+    $("#runSummary").innerHTML = `<b>Model:</b> ${esc(cfg.model)} (${cfg.provider === "ollama" ? "local" : esc(cfg.provider) + " API"}) · <b>Language:</b> ${esc({ python: "Python", r: "R", stata: "Stata" }[radio("language")])} · <b>Data:</b> ${esc(files)} · <b>Hypotheses:</b> ${S.plan.hypotheses.map((h) => esc(h.id)).join(", ")}<br>Outputs are saved in a <code>LASDA_outputs</code> folder inside your data folder.`;
+  }
+  async function runAnalysis() {
+    if (!S.validated) { alert("The setup changed since it was validated. Validate it again in Step 1."); go(1); return; }
+    const card = $("#runCard");
+    card.hidden = false; card.className = "status-card is-progress";
+    $("#runTitle").textContent = "Running the analysis"; $("#runResult").innerHTML = ""; $("#runLog").textContent = "";
+    $("#runBtn").disabled = true; $("#stopBtn").hidden = false;
+    const t0 = Date.now();
+    try {
+      const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+      const { job_id } = await api("/analysis/run", body);
+      S.runJob = job_id;
+      const d = await pollJob(job_id, (j, lines) => {
+        $("#runStage").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`;
+        $("#runProgress").firstElementChild.style.width = Math.round((j.progress || 0.03) * 100) + "%";
+        const log = $("#runLog"); log.textContent = lines.join("\n"); log.scrollTop = log.scrollHeight;
+      });
+      if (d.status === "done") renderResult(d.result);
+      else {
+        card.className = "status-card is-error";
+        $("#runTitle").textContent = d.status === "stopped" ? "Stopped" : "The run did not finish";
+        $("#runResult").innerHTML = `<div class="note is-error">${esc(d.error || "Stopped by you.")}</div>`;
+      }
+    } catch (e) {
+      card.className = "status-card is-error"; $("#runTitle").textContent = "The run did not start";
+      $("#runResult").innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
+    }
+    $("#runBtn").disabled = false; $("#stopBtn").hidden = true; S.runJob = null;
+  }
+  const fmt = (x, p) => x == null ? "" : p ? (x < 0.001 ? "< 0.001" : x.toFixed(3)) : Number.isInteger(x) ? String(x) : Math.abs(x) >= 0.001 ? x.toFixed(3) : x.toExponential(2);
+  function renderResult(r) {
+    $("#runCard").className = "status-card is-success";
+    $("#runTitle").textContent = "Report and replication package ready";
+    $("#runStage").textContent = `${r.attempts} code attempt(s) · saved in ${r.run_dir}`;
+    $("#runProgress").firstElementChild.style.width = "100%";
+    const rows = r.decisions.map((d) => {
+      const cls = d.decision.startsWith("Supported") || d.decision === "Significant" ? "ok" : d.decision.startsWith("Not analysed") || d.decision.startsWith("Inconclusive") ? "warn" : "no";
+      const ci = d.ci_lower != null && d.ci_upper != null ? `[${fmt(d.ci_lower)}, ${fmt(d.ci_upper)}]` : "";
+      return `<tr><td><b>${esc(d.id)}</b> ${esc(d.statement)}</td><td>${esc(d.test)}</td><td>${fmt(d.estimate)}</td><td>${ci}</td><td>${fmt(d.p_value, true)}</td><td>${fmt(d.n)}</td><td><span class="badge ${cls}">${esc(d.decision)}</span></td></tr>`;
+    }).join("");
+    const warn = r.unverified_numbers.length ? `<div class="note is-warn">${r.unverified_numbers.length} number(s) in the report text could not be matched to a computed result and are highlighted in yellow in the report: ${esc(r.unverified_numbers.join(", "))}.</div>` : "";
+    const failed = Object.keys(r.failed || {}).length ? `<div class="note is-warn">Not analysed automatically: ${esc(Object.keys(r.failed).join(", "))}. Their failed attempts are in the replication package's lasda_log folder.</div>` : "";
+    $("#runResult").innerHTML = `
+      <div class="table-wrap"><table class="data"><thead><tr><th>Hypothesis</th><th>Test</th><th>Estimate</th><th>95% CI</th><th>p</th><th>n</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${warn}${failed}
+      <div class="result-actions">
+        <button type="button" class="btn-primary" data-open="${esc(r.report)}">Open the Word report</button>
+        <button type="button" data-open="${esc(r.script)}">Open the replication code</button>
+        <button type="button" data-reveal="${esc(r.run_dir)}">Show the output folder</button>
+        <button type="button" data-download="${esc(r.replication_zip)}">Download the replication package (.zip)</button>
+      </div>`;
+  }
+  async function openPath(path, reveal) {
+    try { await api("/open", { path, reveal }); } catch (e) { alert(e.message); }
+  }
+
+  // ---------- Wiring ----------
+  function applyMode() {
+    const local = radio("mode") === "local";
+    $("#localBox").hidden = !local; $("#cloudBox").hidden = local;
+    $("#includeSamples").checked = local;   // example rows go to cloud providers only if the user opts in
+  }
+  function applyLanguage() {
+    const l = radio("language");
+    $("#rBox").hidden = l !== "r"; $("#stataBox").hidden = l !== "stata";
+  }
+  function restore() {
+    if (saved.mode) setRadio("mode", saved.mode);
+    if (saved.language) setRadio("language", saved.language);
+    if (saved.provider) $("#cloudProvider").value = saved.provider;
+    ["stataPath", "folder", "hypotheses", "instructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
+    if (saved.alpha) $("#alpha").value = saved.alpha;
+    applyMode(); applyLanguage();
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target.name === "mode") { applyMode(); invalidate(); }
+    if (e.target.name === "language") { applyLanguage(); invalidate(); if (!$("#filesBox").hidden) scan(); }
+    if (e.target.id === "localModel") { $("#localModelOther").hidden = e.target.value !== "__other__"; updateLocalModelInfo(); invalidate(); }
+    if (["cloudProvider", "cloudModel", "stataPath"].includes(e.target.id)) invalidate();
+    persist();
+  });
+  document.addEventListener("input", (e) => {
+    if (["localModelOther", "apiKey"].includes(e.target.id)) { invalidate(); if (e.target.id === "localModelOther") updateLocalModelInfo(); }
+    if (["hypotheses", "instructions", "folder", "seed", "maxAttempts"].includes(e.target.id)) persist();
+  });
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.fix === "pull") pullModel();
+    if (t.dataset.fix === "python") runSetupJob("/setup/python", "Setting up Python");
+    if (t.dataset.fix === "r_packages") runSetupJob("/setup/r-packages", "Installing R packages");
+    if (t.dataset.fix === "stata") $("#stataPath").focus();
+    if (t.dataset.open) openPath(t.dataset.open, false);
+    if (t.dataset.reveal) openPath(t.dataset.reveal, true);
+    if (t.dataset.download) window.open(HELPER + "/download?path=" + encodeURIComponent(t.dataset.download), "_blank");
+  });
+  $("#pullBtn").onclick = pullModel;
+  $("#refreshModelsBtn").onclick = refreshLocalModels;
+  $("#loadCloudModelsBtn").onclick = loadCloudModels;
+  $("#pythonBtn").onclick = () => runSetupJob("/setup/python", "Setting up Python");
+  $("#validateBtn").onclick = validate;
+  $("#toStep2Btn").onclick = () => go(2);
+  $("#browseBtn").onclick = browse;
+  $("#scanBtn").onclick = scan;
+  $("#folder").addEventListener("keydown", (e) => { if (e.key === "Enter") scan(); });
+  $("#profileBtn").onclick = loadProfile;
+  $("#toStep3Btn").onclick = () => go(3);
+  $("#planBtn").onclick = draftPlan;
+  $("#addHypBtn").onclick = () => {
+    const n = document.querySelectorAll(".hyp-card").length + 1;
+    $("#hypCards").appendChild(hypCard({ id: "H" + n, statement: "", dependent_variable: "", independent_variables: [], controls: [], test: "", expected_direction: "positive" }));
+    planChanged();
+  };
+  $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
+  $("#approveBtn").onclick = approve;
+  $("#runBtn").onclick = runAnalysis;
+  $("#stopBtn").onclick = () => S.runJob && api(`/jobs/${S.runJob}/stop`, {});
+
+  restore();
+  checkHelper();
+  setInterval(checkHelper, 5000);
+  </script>
+</body>
+</html>

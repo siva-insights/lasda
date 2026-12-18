@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+backend/build-venv/
+backend/build/
+backend/dist/
+backend/*.spec
+backend/build_info.py
+.pytest_cache/
+.DS_Store
+LASDA_outputs/
