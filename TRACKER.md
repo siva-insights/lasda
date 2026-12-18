@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (six steps, SPSS, R predictive, forecasting; see "Done in the last block")
+Last updated: 2026-12-18 (Steps 1-3 layout, data preview/download, report instructions in Step 6)
 
 ## Where things stand
 
@@ -10,20 +10,33 @@ LASDA is live at https://siva-insights.github.io/lasda/ with the LASDA Helper ap
 GitHub releases `build-<n>` (the helper updates itself from them). Six steps:
 
 1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key; in cloud mode also a local
-   *planning model*), language (Python / R / SPSS / Stata), validate. Helper connected: downloads and opening tip hide,
+   *planning model*), language (Python / R / SPSS / Stata), Validate setup (checks shown as one row of chips; a failed
+   check spans the row with its fix). No Continue buttons: validating unlocks Step 2, loading data unlocks Step 3. Helper connected: downloads and opening tip hide,
    an "Open LASDA Helper" button brings the helper window forward.
-2. **Data & hypotheses**: name, folder, files, insights (one per line: Descriptive, Diagnostic, Explore patterns,
-   Predictive; Prescriptive coming), hypotheses or questions, instructions.
-3. **Prepare the data**: prep plan -> prep code -> EDA -> data checks (incl. "variable collapsed to one value") ->
-   Part 1 of the Word report -> approve.
+2. **Data & hypotheses**: name, folder, files, insights (one per line: Explore patterns, Descriptive, Diagnostic,
+   Predictive; Prescriptive coming), hypotheses or questions.
+3. **Prepare the data**: cleaning/reshaping instructions, standard cleaning (one line each) -> prep plan -> prep code
+   -> EDA -> data checks (incl. "variable collapsed to one value") -> Part 1 of the Word report -> Preview data for
+   analysis (first 20 rows) / Download data (CSV) / Open the preparation code (`prepare_data.<ext>`, standalone: it
+   rebuilds analysis_data.csv from the raw files) -> approve. Code is written twice by design: preparation here,
+   analysis in Step 5 (appended to the same analysis.<ext>).
 4. **Analysis plan**: robustness checks, analysis prompt, the local model drafts the plan; "Planned analyses" checklist
    (D/H/E/P items; untick, add, Edit opens the detail cards), Update Analysis Plan, Approve Analysis Plan.
 5. **Generate code**: the code model (local or cloud) writes the code; LASDA test-runs it; library calls for
    D/E/P items and rule-chosen hypothesis models.
-6. **Run & report**: clean run, robustness, checks, interpretation, Part 2 of the Word report, replication zip; also
-   "Interpret results I ran myself".
+6. **Run & report**: Report instructions (audience, tone, length; sent to the interpretation model when the report
+   is written, override the saved brief), clean run, robustness, checks, interpretation, Part 2 of the Word report,
+   replication zip; also "Interpret results I ran myself".
 
-## Done in the last block (six steps, SPSS, R predictive, forecasting, helper look)
+## Done in the last block (Steps 1-3 layout)
+
+- Validate setup checks as chips in the Step 1 footer; Continue to Step 2/3 buttons removed.
+- Explore patterns first in the insights list; Standard cleaning as one line per item.
+- Step 3 result: Preview data for analysis (eye icon), Download data (CSV, down arrow), `prepare_data.<ext>` kept as
+  the standalone preparation script (README lists it). Browser-tested with gemma4:e2b (900 rows, 14 variables).
+- General instructions moved to Step 6 as "Report instructions" (`/analysis/report` takes `instructions`).
+
+## Block before (six steps, SPSS, R predictive, forecasting, helper look)
 
 - Steps split: 4 Analysis plan / 5 Generate code / 6 Run & report; nav has 6 steps, Community at the top right, no
   helper pill (state kept in a hidden element). Plan editing after approval un-approves it.

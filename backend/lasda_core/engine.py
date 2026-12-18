@@ -385,6 +385,10 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
     job.step("final", "done")
     (log_dir / "prepare_code.txt").write_text(prep_code, encoding="utf-8")
     (log_dir / "eda_code.txt").write_text(eda_code, encoding="utf-8")
+    # The preparation on its own: Step 5 adds the analysis to analysis.<ext>, this copy stays for anyone who only
+    # needs the cleaned, reshaped data
+    prep_script = rep / f"prepare_data.{codegen.EXT[language]}"
+    prep_script.write_text(head + prep_code + eda_code, encoding="utf-8")
     prepared = _prepared_profile(rep)
 
     # The interpretation model notes what the EDA shows (it changes nothing)
@@ -430,10 +434,28 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
     from .report import build_data_report
     build_data_report(report_path, prof, prepared, tables, figures, state)
     job.step("doc", "done")
-    return {"run_dir": str(run_dir), "report": str(report_path), "script": str(script), "sections": sections,
-            "notes": notes, "data_flags": data_flags, "prep_log": next((t["rows"] for t in tables if t["name"] == "prep_log"), []),
+    data_file = rep / "output" / "analysis_data.csv"
+    return {"run_dir": str(run_dir), "report": str(report_path), "script": str(prep_script), "sections": sections,
+            "data": str(data_file), "preview": _csv_preview(data_file), "notes": notes, "data_flags": data_flags, "prep_log": next((t["rows"] for t in tables if t["name"] == "prep_log"), []),
             "raw_rows": state["raw_rows"], "prepared_rows": state["prepared_rows"], "prepared": prepared,
             "figures": len(figures)}
+
+
+def _csv_preview(path, n=20):
+    """The first rows of the prepared dataset, for the page's preview table."""
+    import csv
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            reader = csv.reader(f)
+            columns = next(reader, [])
+            rows, count = [], 0
+            for row in reader:
+                if count < n:
+                    rows.append(row)
+                count += 1
+            return {"columns": columns, "rows": rows, "n_rows": count}
+    except OSError:
+        return {"columns": [], "rows": [], "n_rows": 0}
 
 
 def _collapsed_flags(raw, prepared):
@@ -722,7 +744,7 @@ def _find_rep(folder):
                        "you unzipped the LASDA code into, or a LASDA_outputs folder.")
 
 
-def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=1800):
+def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=1800, instructions=None):
     """Step 5: run the finished script from a clean start (or read results the user produced by running it
     themselves), compare the robustness checks, write the text and build the Word report and replication package."""
     rep = _find_rep(folder)
@@ -747,6 +769,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
                                    "instructions": brief_saved.get("general_instructions_as_entered", ""),
                                    "approved_at": brief_saved.get("plan_approved_at"),
                                    "include_samples": brief_saved.get("example_rows_shared_with_model")}
+    if instructions is not None:   # report instructions given in Step 6, for the interpretation model
+        brief = {**brief, "instructions": instructions}
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     script = next((rep / f"analysis.{e}" for e in ("py", "R", "do") if (rep / f"analysis.{e}").exists()), None)
     if script is None:
@@ -1381,6 +1405,7 @@ def _write_readme(rep, language, meta, decisions):
         f"Random seed: {meta['seed']}. Significance level: {meta['alpha']}. Software: {meta['versions'] or meta['language']}.", "",
         "## Files", "",
         f"- `{meta['script']}`: the complete analysis, exactly as LASDA ran it",
+        "- `prepare_data.*`: only the data preparation and exploratory analysis; it writes `output/analysis_data.csv`",
         "- `analysis_plan.json`: the analysis plan the researcher approved",
         "- `LASDA_<name>_Analysis_Info_<date>.docx`: every input of this analysis; load it in LASDA to run it again",
         "- `researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered, and when the plan was approved",

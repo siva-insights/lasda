@@ -104,6 +104,17 @@
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
     }
+    .btn-download::before, .btn-preview::before { content: ""; width: 16px; height: 16px; flex: none; background-color: currentColor; }
+    .btn-download::before {
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11.5M7 10.5l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11.5M7 10.5l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    .btn-preview::before {
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    .data-preview { margin-top: 12px; max-height: 420px; overflow: auto; }
+    .data-preview td, .data-preview th { white-space: nowrap; }
     #loadConfigBtn { min-width: 178px; }
     /* "?" help bubbles (as in SEDG): hover or focus shows the text, a click pins it, Esc or a click elsewhere closes it */
     .tooltip {
@@ -236,10 +247,12 @@
     .setup-tip code.block { display: block; padding: 10px 12px; overflow-x: auto; white-space: pre; background: #101828; color: #e4e7ec; border-radius: var(--r-sm); font-size: 0.78125rem; }
 
     /* Checklist */
-    .checklist { list-style: none; margin: 14px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
-    .checklist li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; font-size: var(--text-md); }
-    .checklist li + li { border-top: 1px solid var(--border); }
-    .check-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; font-weight: 700; }
+    .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+    .checklist li { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 5px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: var(--text-sm); cursor: default; }
+    .checklist li.is-bad { flex-basis: 100%; border-radius: var(--r-md); padding: 8px 12px 8px 8px; gap: 10px; border-color: var(--danger-border, var(--border)); background: var(--danger-bg); }
+    .checklist li:not(.is-bad) .check-detail { display: none; }
+    .checklist li:not(.is-bad) .check-label { font-weight: 500; }
+    .check-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700; }
     .check-mark.ok { background: var(--success-bg); color: var(--success); }
     .check-mark.bad { background: var(--danger-bg); color: var(--danger); }
     .check-mark.wait { background: var(--accent-soft); color: var(--accent); }
@@ -541,10 +554,9 @@
         </div>
 
         <div class="step-footer">
-          <button type="button" id="validateBtn">Validate setup</button>
-          <button type="button" class="btn-primary btn-lg" id="toStep2Btn" disabled>Continue to Step 2</button>
+          <ul id="checklist" class="checklist" aria-live="polite"></ul>
+          <button type="button" class="btn-primary btn-lg" id="validateBtn">Validate setup</button>
         </div>
-        <ul id="checklist" class="checklist" hidden></ul>
       </div>
     </section>
 
@@ -594,9 +606,9 @@
           <label>What insights do you need?</label>
           <p class="hint">Tick one or more. LASDA runs only what you choose; it may suggest more, which you approve or not in Step 4.</p>
           <div class="insight-list" id="insightBox">
+            <label><input type="checkbox" name="insight" value="explore"><b>Explore patterns</b><span>(no hypothesis yet? segments, strongest associations, unusual cases, top drivers)</span></label>
             <label><input type="checkbox" name="insight" value="descriptive" checked><b>Descriptive</b><span>(what happened? summaries, group comparisons with confidence intervals, cross-tabs, trends)</span></label>
             <label><input type="checkbox" name="insight" value="diagnostic" checked><b>Diagnostic</b><span>(why did it happen? your hypotheses tested formally, with model and robustness checks)</span></label>
-            <label><input type="checkbox" name="insight" value="explore"><b>Explore patterns</b><span>(no hypothesis yet? segments, strongest associations, unusual cases, top drivers)</span></label>
             <label><input type="checkbox" name="insight" value="predictive"><b>Predictive</b><span>(what is likely to happen? prediction models and forecasts, tested on held-out data against a baseline)</span></label>
             <label class="is-soon"><input type="checkbox" name="insight" value="prescriptive" disabled><b>Prescriptive</b><span>(what should we do? what-if scenarios and budgets; coming next)</span></label>
           </div>
@@ -606,16 +618,7 @@
           <p class="hint">For Diagnostic, one hypothesis per line (H1: ...), using the variable names above where you can. For Descriptive and Explore, plain questions are fine (e.g. "How does spending differ by region?"). Leave empty and LASDA suggests analyses from the data.</p>
           <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
         </div>
-        <div style="margin-top:18px">
-        <label for="instructions">General instructions</label>
-          <p class="hint">Audience, preferred methods, variables to exclude, how to treat missing data, tone and length of the report: anything an analyst should know.</p>
-          <textarea id="instructions" style="min-height:120px" placeholder="Audience: marketing managers; keep it short.&#10;Use regression with robust standard errors where possible.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Report effect sizes."></textarea>
-
-        </div>
-        <div class="step-footer">
-          <span class="hint" style="margin:0">The model sees only the data description (and example rows if switched on), never the full data.</span>
-          <button type="button" class="btn-primary btn-lg" id="toStep3Btn" disabled>Continue to Step 3</button>
-        </div>
+        <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data.</p>
       </div>
     </section>
 
@@ -635,7 +638,7 @@
         <textarea id="prepInstructions" style="min-height:90px" placeholder="Merge purchases.csv with survey.csv on respondent_id.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Compute satisfaction as the mean of sat1-sat3."></textarea>
         <div style="margin-top:16px">
           <label>Standard cleaning</label>
-          <div id="cleaningBox" class="robust-grid"></div>
+          <div id="cleaningBox" class="insight-list"></div>
         </div>
         <div class="actions">
           <button type="button" class="btn-primary" id="prepPlanBtn">Draft data preparation plan</button>
@@ -795,6 +798,9 @@
       </div>
       <div class="panel-body">
         <p class="lock-note">Generate the code in Step 5 first, or use Interpret results I ran myself.</p>
+        <label for="instructions">Report instructions</label>
+        <p class="hint">For the interpretation model: audience, tone, length, what to emphasise. (Cleaning and reshaping instructions go in Step 3; analyses are chosen in Step 4.)</p>
+        <textarea id="instructions" style="min-height:90px" placeholder="Audience: marketing managers; keep it short and plain.&#10;Explain effect sizes in practical terms.&#10;Start with what we should do differently."></textarea>
         <div class="actions">
           <button type="button" class="btn-primary btn-lg" id="runBtn">Run analysis &amp; write report</button>
           <button type="button" class="btn-stop btn-lg" id="stopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop analysis</button>
@@ -1058,11 +1064,9 @@
   }
   function invalidate() {
     if (S.validated) { S.validated = false; done(1, false); }
-    $("#toStep2Btn").disabled = true;
   }
   function renderChecks(checks) {
     const ul = $("#checklist");
-    ul.hidden = false;
     ul.innerHTML = checks.map((c) => {
       const mark = c.ok === null ? '<span class="check-mark wait">…</span>' : c.ok ? '<span class="check-mark ok">✓</span>' : '<span class="check-mark bad">✕</span>';
       const fixes = { ollama: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
@@ -1071,7 +1075,8 @@
         r_packages: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
         r: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
         stata: '<button type="button" class="btn-sm" data-fix="stata">Enter Stata path</button>' };
-      return `<li>${mark}<div class="check-text"><div class="check-label">${esc(c.label)}</div><div class="check-detail">${esc(c.detail || "")}</div></div>${!c.ok && c.fix ? fixes[c.fix] || "" : ""}</li>`;
+      const bad = c.ok === false;
+      return `<li class="${bad ? "is-bad" : ""}" title="${esc(c.detail || "")}">${mark}<div class="check-text"><div class="check-label">${esc(c.label)}</div><div class="check-detail">${esc(c.detail || "")}</div></div>${bad && c.fix ? fixes[c.fix] || "" : ""}</li>`;
     }).join("");
   }
   async function validate() {
@@ -1100,7 +1105,6 @@
       }
       S.validated = checks.every((c) => c.ok);
       done(1, S.validated);
-      $("#toStep2Btn").disabled = !S.validated;
       if (S.validated) unlock(2);
     } catch (e) {
       renderChecks([{ label: "LASDA Helper is running", ok: false, detail: e.message }]);
@@ -1146,7 +1150,6 @@
       const errors = d.datasets.filter((x) => x.error);
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
-      $("#toStep3Btn").disabled = !good;
       done(2, good);
       if (good) { unlock(3); warm(writerConfig()); }   // load the writing model now, so drafting the plan starts at once
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
@@ -1361,8 +1364,8 @@
   }
   function checkBriefChanged() {
     if (!S.brief) return;
-    const changed = $("#hypotheses").value !== S.brief.hypotheses || $("#instructions").value !== S.brief.instructions;
-    setNote($("#planNote"), changed ? "You changed the hypotheses or instructions after the plan was drafted. The report quotes the text the plan was drafted from; click Draft analysis plan again to use your new text." : "", changed ? "warn" : null);
+    const changed = $("#hypotheses").value !== S.brief.hypotheses;
+    setNote($("#planNote"), changed ? "You changed the hypotheses after the plan was drafted. The report quotes the text the plan was drafted from; click Draft analysis plan again to use your new text." : "", changed ? "warn" : null);
   }
   function planChanged() {   // an edit after approval: the plan must be approved again before code is written
     renderPlanList();
@@ -1449,7 +1452,22 @@
         <button type="button" class="btn-primary" id="approveDataBtn">Approve the prepared data</button>
         <button type="button" data-open="${esc(r.report)}">Open the data report (Word)</button>
         <button type="button" data-open="${esc(r.script)}">Open the preparation code</button>
-      </div>`;
+      </div>
+      <div class="result-actions">
+        <button type="button" class="btn-preview" id="previewDataBtn">Preview data for analysis</button>
+        <button type="button" class="btn-download" id="downloadDataBtn">Download data (CSV)</button>
+      </div>
+      <p class="hint" style="margin-top:8px">Only need the cleaned, reshaped data? The CSV and the preparation code (${esc(r.script.split(/[\\/]/).pop())}, which rebuilds it from your files) are all you need.</p>
+      <div id="dataPreview" class="table-wrap data-preview" hidden></div>`;
+    $("#previewDataBtn").onclick = () => {
+      const box = $("#dataPreview"), p = r.preview || { columns: [], rows: [], n_rows: 0 };
+      if (!box.hidden) { box.hidden = true; $("#previewDataBtn").textContent = "Preview data for analysis"; return; }
+      box.innerHTML = `<table class="data"><caption class="hint" style="caption-side:top;text-align:left;margin-bottom:6px">First ${p.rows.length} of ${p.n_rows.toLocaleString()} rows · ${p.columns.length} variables</caption>
+        <thead><tr>${p.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>${p.rows.map((row) => `<tr>${row.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      box.hidden = false; $("#previewDataBtn").textContent = "Hide the preview";
+    };
+    $("#downloadDataBtn").onclick = () => downloadFile(r.data, ($("#analysisName").value.trim().replace(/\W+/g, "_") || "LASDA") + "_analysis_data.csv");
     $("#approveDataBtn").onclick = () => {
       S.dataApprovedAt = new Date().toISOString();
       done(3, true); go(4);
@@ -1556,7 +1574,7 @@
   }
   // Step 6
   function runReport(folder, runCode) {
-    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: runCode });
+    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: runCode, instructions: $("#instructions").value });
   }
   async function interpretOwn() {
     try {
@@ -1642,8 +1660,18 @@
     if (e.target.id === "apiKey") invalidate();
     if (["analysisName", "hypotheses", "instructions", "prepInstructions", "folder", "seed", "maxAttempts", "template"].includes(e.target.id)) persist();
     if (e.target.id === "analysisName") updateNamePreview();
-    if (["hypotheses", "instructions"].includes(e.target.id)) checkBriefChanged();
+    if (e.target.id === "hypotheses") checkBriefChanged();
   });
+  async function downloadFile(path, name) {   // saved under a readable name; a plain link if the browser refuses
+    const url = HELPER + "/download?path=" + encodeURIComponent(path);
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(r.status);
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await r.blob()), download: name });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { window.open(url, "_blank"); }
+  }
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t) return;
@@ -1655,12 +1683,10 @@
   $("#loadCloudModelsBtn").onclick = loadCloudModels;
   document.addEventListener("click", (e) => { if (e.target.id === "refreshModels") { e.preventDefault(); refreshLocalModels(true); } });
   $("#validateBtn").onclick = validate;
-  $("#toStep2Btn").onclick = () => go(2);
   $("#browseBtn").onclick = browse;
   $("#scanBtn").onclick = scan;
   $("#folder").addEventListener("keydown", (e) => { if (e.key === "Enter") scan(); });
   $("#profileBtn").onclick = loadProfile;
-  $("#toStep3Btn").onclick = () => go(3);
   $("#planBtn").onclick = draftPlan;
   $("#addHypBtn").onclick = () => {
     const n = document.querySelectorAll(".hyp-card").length + 1;
@@ -1734,8 +1760,7 @@
         <span>${esc(r.label)}<small>${esc(r.detail)}</small></span></label>`).join("");
       if (!$("#template").value) $("#template").value = saved.template || d.template;
       const clean = saved.cleaning || d.default_cleaning;
-      $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}>
-        <span>${esc(r.label)}<small>${esc(r.detail)}</small></span></label>`).join("");
+      $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b><span>(${esc(r.detail.replace(/\.$/, ""))})</span></label>`).join("");
     } catch (e) { /* helper not running yet */ }
   }
   async function previewPrompt() {

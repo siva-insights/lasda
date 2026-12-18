@@ -470,7 +470,7 @@ def prep_run(req: PrepRequest):
         PROFILES[pid] = result.pop("prepared")
         result["prepared_profile_id"] = pid
         result["prepared_profile"] = PROFILES[pid]
-        OPENABLE.update({result["run_dir"], result["report"], result["script"]})
+        OPENABLE.update({result["run_dir"], result["report"], result["script"], result["data"]})
         return result
 
     return {"job_id": start_job("run", run).id}
@@ -568,6 +568,7 @@ class ReportRequest(BaseModel):
     writer: LLMBody
     folder: str                      # the folder from Step 4, or one where the user ran the code themselves
     run_code: bool = True            # False: read the results the user produced
+    instructions: str | None = None  # report instructions for the interpretation model (Step 6)
 
 
 @app.post("/analysis/report", dependencies=guard)
@@ -579,7 +580,7 @@ def analysis_report(req: ReportRequest):
         _fail(e)
 
     def run(job):
-        result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code)
+        result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code, instructions=req.instructions)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"], result["info"]})
         return result
