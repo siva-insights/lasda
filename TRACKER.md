@@ -127,6 +127,8 @@ Sample-data "Try it" button; remember a validated setup; recent analyses list; p
 - Output names: `LASDA_<Name>_Analysis_<date>_<time>.docx` (+ `_Analysis_Info_`, `_Code_`, `_Replication_`).
 - No Supabase. Visitors via GoatCounter; helper downloads via GitHub release counts (`download-stats.yml`, `stats` branch).
 - A length cap is not the answer to slow or looping models (Siva): fix causes (library, loop detection, small parts).
+- The analysis plan is always drafted by a local model (Siva); code and interpretation by local or cloud models.
+- SPSS = Python library + rule-written analysis.sps (no model-written SPSS code).
 
 ## How to test locally
 
