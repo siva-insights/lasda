@@ -893,7 +893,9 @@ if __name__ == "__main__":
         webbrowser.open(LASDA_WEB)
         sys.exit(0)
     import atexit
+    import signal
     atexit.register(dashboards.stop)   # the dashboard never outlives the helper
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # a kill signal also runs the cleanup
     threading.Thread(target=_on_start, daemon=True).start()
     if "--no-gui" in sys.argv:
         _serve()
