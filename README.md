@@ -17,21 +17,23 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 ## How it works
 
 1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a code model (writes and fixes the
-   code) and a writing model (drafts the plan and the report text). Pick the analysis language (Python, R or
-   Stata), then click Validate.
-2. **Data.** Point LASDA at a folder. It reads CSV, TSV, Excel, Stata (.dta), SPSS (.sav) and Parquet files.
-   LASDA cleans the column names and shows a preview of every variable. The model sees only this description and,
-   if you allow it, five example rows. It never sees the data files.
-3. **Instructions and plan.** Write your hypotheses and general instructions (audience, methods, exclusions). The
-   model drafts an analysis plan: tests, variables, expected directions and assumption checks. You edit and approve
-   the plan before any code runs.
-4. **Run and report.** The model writes the code one section at a time: data preparation and descriptives first,
-   then each hypothesis. LASDA runs each section and sends any error back to the model to fix. When every section
-   works, LASDA reruns the finished script from a clean start, then builds:
-   - `LASDA_Report.docx`: a summary table with decisions, the data, the method, results with tables and figures,
-     discussion, limitations and a reproducibility appendix;
-   - `replication/`: the complete script, the approved plan, the outputs, every code attempt with its log, and every
-     prompt and model reply. A `replication.zip` copy is made too.
+   code) and a writing model (drafts the plan, checks the code against it, and interprets the results). Pick the
+   analysis language (Python, R or Stata), then click Validate.
+2. **Data & hypotheses.** Name the analysis, point LASDA at a folder and write the hypotheses. LASDA lists the files
+   it can read (CSV, TSV, Excel, Stata .dta, SPSS .sav, Parquet), all ticked, and previews every variable. The model
+   sees only this description and, if you allow it, five example rows; never the data files.
+3. **Instructions & plan.** Add general instructions and choose the robustness checks (with and without controls,
+   robust HC3 standard errors, a nonparametric alternative, without extreme values, Holm correction). Your inputs are
+   filled into the **analysis prompt**, which you can read and edit (placeholders such as `{{HYPOTHESES}}`, like
+   stimuli in SEDG). The writing model drafts a plan; you edit and approve it.
+4. **Generate code.** The code model writes the analysis one section at a time (data preparation, then each
+   hypothesis in parallel, then its robustness checks) and test-runs every section until it works. Each section
+   starts with a one-sentence summary of what it does, and the writing model checks it against the approved plan.
+   **Download code** gives a zip with a README to run it yourself.
+5. **Run analysis & report.** LASDA runs the finished code from a clean start, compares each robustness check with
+   the main test (and applies the Holm correction), and the writing model interprets the results in
+   `LASDA_<name>_Analysis_<date>.docx` with a replication package. **Interpret results I ran myself** writes the
+   same report from a folder where you ran the code yourself.
 
 ### Saving and reusing an analysis
 

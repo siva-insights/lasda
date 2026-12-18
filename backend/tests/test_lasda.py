@@ -228,3 +228,29 @@ def test_analysis_info_round_trip(tmp_path):
     assert "sk-secret" not in "\n".join(p.text for p in Document(path).paragraphs)
     names = analysis_info.file_names("Customer Loyalty 2026!")
     assert names["report"].startswith("LASDA_Customer_Loyalty_2026_Analysis_") and names["report"].endswith(".docx")
+
+
+def test_fill_template():
+    from lasda_core import prompts
+    filled = prompts.fill_template(None, "H1: x raises y", "Audience: managers.", ["robust_se"], 0.01, "r")
+    assert "H1: x raises y" in filled and "Audience: managers." in filled and "0.01" in filled and "(R)" in filled
+    assert "Robust (HC3) standard errors" in filled and "{{" not in filled
+    custom = prompts.fill_template("Test: {{HYPOTHESES}} | {{UNKNOWN}}", "", "", [], 0.05, "python")
+    assert custom.startswith("Test: (No hypotheses given") and "{{UNKNOWN}}" in custom
+
+
+def test_robustness_and_holm():
+    plan = engine.normalize_plan({"hypotheses": [
+        {"id": "H1", "statement": "a", "dependent_variable": "y", "expected_direction": "positive"},
+        {"id": "H2", "statement": "b", "dependent_variable": "y", "expected_direction": "positive"}]})
+    rows = [{"hypothesis_id": "H1", "test": "OLS", "estimate": 0.3, "p_value": 0.01},
+            {"hypothesis_id": "H1", "test": "Robustness: HC3", "estimate": 0.29, "p_value": 0.02},
+            {"hypothesis_id": "H1", "test": "Robustness: no controls", "estimate": -0.1, "p_value": 0.03},
+            {"hypothesis_id": "H1", "test": "Robustness: outliers", "estimate": 0.2, "p_value": 0.2},
+            {"hypothesis_id": "H2", "test": "OLS", "estimate": 0.5, "p_value": 0.04}]
+    d1, d2 = engine.decide(plan, rows, 0.05, holm=True)
+    assert d1["decision"] == "Supported" and d1["estimate"] == 0.3          # robustness rows never become the main test
+    assert [c["agrees"] for c in d1["robustness"]] == [True, False, False]  # sign flip, and significance lost
+    assert (d1["robust_holds"], d1["robust_total"]) == (1, 3)
+    assert abs(d1["holm_p"] - 0.02) < 1e-12 and abs(d2["holm_p"] - 0.04) < 1e-12   # Holm: 2*0.01, max(0.02, 1*0.04)
+    assert d2["holm_decision"] == "Supported"

@@ -85,11 +85,16 @@ def build(path, cfg):
     _kv(doc, "Significance level", cfg.get("alpha", 0.05))
     _kv(doc, "Random seed", cfg.get("seed", 42))
     _kv(doc, "Repair attempts per section", cfg.get("max_attempts", 4))
+    _kv(doc, "Robustness checks", "; ".join(cfg.get("robustness") or []))
 
     _h(doc, "Hypotheses", 1)
     _lines(doc, cfg.get("hypotheses", ""))
     _h(doc, "General instructions", 1)
     _lines(doc, cfg.get("instructions", ""))
+
+    if cfg.get("template"):
+        _h(doc, "Analysis prompt template", 1)
+        _lines(doc, cfg["template"])
 
     plan = cfg.get("plan")
     if plan:
@@ -182,10 +187,13 @@ def parse(path):
             cfg["alpha"] = _num(kv.get("significance level"), 0.05)
             cfg["seed"] = int(_num(kv.get("random seed"), 42))
             cfg["max_attempts"] = int(_num(kv.get("repair attempts per section"), 4))
+            cfg["robustness"] = [x.strip() for x in kv.get("robustness checks", "").split(";") if x.strip()]
         elif level == 1 and key == "hypotheses":
             cfg["hypotheses"] = _text(lines)
         elif level == 1 and key == "general instructions":
             cfg["instructions"] = _text(lines)
+        elif level == 1 and key == "analysis prompt template":
+            cfg["template"] = _text(lines)
         elif level == 1 and key == "approved analysis plan":
             plan = {"title": kv.get("report title", ""), "data_preparation": "", "descriptives": "", "figures": [],
                     "hypotheses": []}

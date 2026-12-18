@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, engine, env_manager, llm, profiler, updater
+from lasda_core import analysis_info, engine, env_manager, llm, profiler, prompts, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -346,6 +346,34 @@ class AnalysisSettings(BaseModel):
     seed: int = 42
     include_samples: bool = True
     stata_path: str | None = None
+    template: str | None = None      # the analysis prompt as the researcher edited it (None: the default)
+    robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
+
+    def analysis_prompt(self):
+        return prompts.fill_template(self.template, self.hypotheses, self.instructions, self.robustness, self.alpha,
+                                     self.language)
+
+
+@app.get("/analysis/template")
+def analysis_template():
+    """The default analysis prompt and the robustness checks the page offers."""
+    return {"template": prompts.DEFAULT_TEMPLATE, "default_robustness": prompts.DEFAULT_ROBUSTNESS,
+            "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS.items()]}
+
+
+class PromptPreview(BaseModel):
+    template: str | None = None
+    hypotheses: str = ""
+    instructions: str = ""
+    robustness: list[str] = []
+    alpha: float = 0.05
+    language: str = "python"
+
+
+@app.post("/analysis/preview-prompt", dependencies=guard)
+def preview_prompt(req: PromptPreview):
+    return {"prompt": prompts.fill_template(req.template, req.hypotheses, req.instructions, req.robustness, req.alpha,
+                                            req.language)}
 
 
 def _profile(pid):
@@ -371,8 +399,8 @@ def analysis_plan(req: AnalysisSettings):
         _fail(e)
     prof = _profile(req.profile_id)
     writer = _writer(req, cfg)
-    job = start_job("plan", engine.make_plan, writer, prof, req.hypotheses, req.instructions, req.language,
-                    req.alpha, req.seed, req.include_samples)
+    job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.language, req.alpha, req.seed,
+                    req.include_samples, not req.hypotheses.strip())
     return {"job_id": job.id}
 
 
@@ -395,8 +423,9 @@ class RunRequest(AnalysisSettings):
     info: dict = {}                  # the page's inputs for the Analysis Info file (no API key)
 
 
-@app.post("/analysis/run", dependencies=guard)
-def analysis_run(req: RunRequest):
+@app.post("/analysis/generate", dependencies=guard)
+def analysis_generate(req: RunRequest):
+    """Step 4: write and test-run the code, check it against the plan, and package it."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -411,10 +440,32 @@ def analysis_run(req: RunRequest):
         brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "approved_at": req.approved_at,
                  "include_samples": req.include_samples}
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses,
-                "instructions": req.instructions}
-        result = engine.run_analysis(job, cfg, prof, plan, req.language, req.alpha, req.seed, req.instructions,
-                                     req.include_samples, req.stata_path, max(1, min(req.max_attempts, 8)), brief=brief,
-                                     info_config=info, writer=writer)
+                "instructions": req.instructions, "robustness": req.robustness, "template": req.template or ""}
+        result = engine.generate_code(job, cfg, writer, prof, plan, req.language, req.alpha, req.seed, brief,
+                                      req.analysis_prompt(), req.robustness, req.stata_path,
+                                      max(1, min(req.max_attempts, 8)), info_config=info)
+        OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})
+        return result
+
+    return {"job_id": start_job("run", run).id}
+
+
+class ReportRequest(BaseModel):
+    writer: LLMBody
+    folder: str                      # the folder from Step 4, or one where the user ran the code themselves
+    run_code: bool = True            # False: read the results the user produced
+
+
+@app.post("/analysis/report", dependencies=guard)
+def analysis_report(req: ReportRequest):
+    """Step 5: run the finished script (or read the user's own results), and write the report."""
+    try:
+        writer = llm.LLMConfig.from_dict(req.writer.model_dump())
+    except Exception as e:
+        _fail(e)
+
+    def run(job):
+        result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"], result["info"]})
         return result
@@ -440,7 +491,7 @@ def job_stop(job_id: str):
 
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
-INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "language", "stata_path", "folder", "files", "include_samples",
+INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 
 

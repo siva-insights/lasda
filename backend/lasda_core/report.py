@@ -212,13 +212,22 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     _heading(doc, "1. Summary")
     if narrative.get("executive_summary"):
         _para(doc, narrative["executive_summary"], allowed, flagged)
-    rows = [["Hypothesis", "Test", "Estimate", "95% CI", "p", "n", "Decision"]]
+    has_robust = any(d["robust_total"] for d in decisions)
+    rows = [["Hypothesis", "Test", "Estimate", "95% CI", "p", "n", "Decision"] + (["Robustness"] if has_robust else [])]
     for d in decisions:
         ci = (f"[{_fmt(d['ci_lower'])}, {_fmt(d['ci_upper'])}]" if d["ci_lower"] is not None and d["ci_upper"] is not None
               else "")
         rows.append([f"{d['id']}: {d['statement']}"[:160], d["test"], _fmt(d["estimate"]), ci,
-                     _fmt(d["p_value"], p=True), _fmt(d["n"]), d["decision"]])
+                     _fmt(d["p_value"], p=True), _fmt(d["n"]), d["decision"]]
+                    + ([f"holds in {d['robust_holds']} of {d['robust_total']}" if d["robust_total"] else "–"] if has_robust else []))
     _table(doc, rows, font=8.5)
+    if any(d["holm_p"] is not None for d in decisions):
+        hrows = [["Hypothesis", "p", "Holm-adjusted p", "Decision after correction"]]
+        for d in decisions:
+            if d["holm_p"] is not None:
+                hrows.append([d["id"], _fmt(d["p_value"], p=True), _fmt(d["holm_p"], p=True), d["holm_decision"]])
+        doc.add_paragraph().add_run("Correction for testing several hypotheses (Holm)").bold = True
+        _table(doc, hrows)
     doc.add_paragraph(f"Decision rule: p < {meta['alpha']} with the estimate in the expected direction.").runs[0].italic = True
 
     _heading(doc, "2. Data")
@@ -255,6 +264,21 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         if h.get("assumption_checks"):
             p.add_run(f" Assumption checks: {h['assumption_checks']}.")
 
+    if meta.get("sections"):
+        doc.add_paragraph().add_run("What the analysis code does").bold = True
+        for sec in meta["sections"]:
+            if sec.get("summary"):
+                doc.add_paragraph(f"{sec['title']}: {sec['summary']}", style="List Bullet")
+            elif sec.get("status") == "failed":
+                doc.add_paragraph(f"{sec['title']}: not analysed (the code could not be made to work).", style="List Bullet")
+        flagged_checks = [x for x in meta["sections"] if (x.get("plan_check") or {}).get("matches") is False]
+        if flagged_checks:
+            p = doc.add_paragraph()
+            r = p.add_run("Plan check: the reviewing model thought these sections may not match the approved plan: " +
+                          "; ".join(f"{x['title']}: {x['plan_check']['issue']}" for x in flagged_checks) +
+                          ". Review that code before relying on these results.")
+            r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+
     _heading(doc, "4. Results")
     fig_by_name = {f.stem: f for f in figures}
     shown_tables, shown_figs = set(), set()
@@ -279,6 +303,14 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                 doc.add_picture(str(f), width=Inches(5.8))
                 doc.add_paragraph(f"Figure: {name.replace('_', ' ')}").runs[0].italic = True
                 shown_figs.add(name)
+        if d["robustness"]:
+            doc.add_paragraph().add_run(
+                f"Robustness checks: the result holds in {d['robust_holds']} of {d['robust_total']}").bold = True
+            rrows = [["Check", "Estimate", "p", "n", "Agrees with the main test"]]
+            for c in d["robustness"]:
+                rrows.append([c["check"], _fmt(c["estimate"]), _fmt(c["p_value"], p=True), _fmt(c["n"]),
+                              {True: "yes", False: "no", None: "–"}[c["agrees"]]])
+            _table(doc, rrows)
         if len(d["all_rows"]) > 1:
             rrows = [["Test", "Estimate", "p", "n", "Note"]]
             for r in d["all_rows"][1:12]:
@@ -306,6 +338,11 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         _para(doc, narrative["limitations"], allowed, flagged)
 
     _approved_plan_appendix(doc, plan, meta)
+    if meta.get("analysis_prompt"):
+        _heading(doc, "Appendix A2: Analysis prompt")
+        doc.add_paragraph("The prompt the analysis was written from, with the researcher's hypotheses, instructions and "
+                          "robustness checks filled in, exactly as sent to the model.")
+        _verbatim(doc, meta["analysis_prompt"])
 
     _heading(doc, "Appendix B: Reproducibility")
     for line in [

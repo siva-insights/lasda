@@ -316,6 +316,17 @@
     @media (prefers-reduced-motion: reduce) { .steps li.running .step-ico { animation: none; border-top-color: var(--accent); } }
     .helper-pill.is-update { color: var(--warn); border-color: var(--warn-border); background: var(--warn-bg); }
     .helper-pill.is-update::before { background: var(--warn); }
+    .robust-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+    .robust-grid label { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); font-weight: 500; cursor: pointer; }
+    .robust-grid label:has(input:checked) { border-color: var(--accent-border); background: var(--accent-soft); }
+    .robust-grid input { margin-top: 3px; }
+    .robust-grid small { display: block; font-weight: 400; color: var(--text-3); font-size: var(--text-xs); }
+    .code-sec { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--r-lg); }
+    .code-sec > summary { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; cursor: pointer; list-style: none; }
+    .code-sec > summary::-webkit-details-marker { display: none; }
+    .code-sec pre { margin: 0 14px 14px; max-height: 360px; overflow: auto; padding: 10px 12px; background: #101828; color: #e4e7ec; border-radius: var(--r-sm); font-family: var(--font-mono); font-size: 0.75rem; }
+    .code-sec .sec-title { font-weight: 600; }
+    .code-sec .sec-sum { display: block; font-size: var(--text-sm); color: var(--text-3); font-weight: 400; }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
   </style>
   <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
@@ -329,9 +340,10 @@
       </a>
       <div class="nav-links">
         <a href="#step1" data-step="1"><span class="nav-step">1</span>LLM Setup</a>
-        <a href="#step2" data-step="2"><span class="nav-step">2</span>Data</a>
+        <a href="#step2" data-step="2"><span class="nav-step">2</span>Data &amp; hypotheses</a>
         <a href="#step3" data-step="3"><span class="nav-step">3</span>Instructions &amp; plan</a>
-        <a href="#step4" data-step="4"><span class="nav-step">4</span>Run &amp; report</a>
+        <a href="#step4" data-step="4"><span class="nav-step">4</span>Generate code</a>
+        <a href="#step5" data-step="5"><span class="nav-step">5</span>Run &amp; report</a>
         <a href="#community">Community</a>
       </div>
       <div id="helperPill" class="helper-pill" role="status" title="Whether this page can reach the LASDA Helper app on this computer"><span>Helper not running</span></div>
@@ -481,8 +493,8 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
-          <h2 id="step2Title">Data</h2>
-          <p class="panel-desc">Name the analysis and choose the folder with your data (CSV, TSV, Excel, Stata .dta, SPSS .sav; Parquet for Python).</p>
+          <h2 id="step2Title">Data &amp; hypotheses</h2>
+          <p class="panel-desc">Name the analysis, choose the folder with your data (CSV, TSV, Excel, Stata .dta, SPSS .sav; Parquet for Python) and write your hypotheses.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm" id="loadConfigBtn" title="Restore every input from a Download Analysis Info (.docx) file">Load Analysis Config</button>
@@ -513,8 +525,13 @@
         </div>
         <div id="dataNote" class="note"></div>
         <div id="profileBox"></div>
+        <div style="margin-top:18px">
+          <label for="hypotheses">Hypotheses to test</label>
+          <p class="hint">One per line, using the variable names you see above where you can. Leave empty and LASDA proposes exploratory research questions from the data.</p>
+          <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
+        </div>
         <div class="step-footer">
-          <span class="hint" style="margin:0">The model sees only this description (and example rows if switched on), never the full data.</span>
+          <span class="hint" style="margin:0">The model sees only the data description (and example rows if switched on), never the full data.</span>
           <button type="button" class="btn-primary btn-lg" id="toStep3Btn" disabled>Continue to Step 3</button>
         </div>
       </div>
@@ -526,23 +543,32 @@
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
           <h2 id="step3Title">Instructions &amp; analysis plan</h2>
-          <p class="panel-desc">Tell LASDA what to test and how you want the report. The model drafts an analysis plan; you edit and approve it before any code runs. Your hypotheses and instructions are quoted word for word in the Word report, with the approved plan and the time you approved it.</p>
+          <p class="panel-desc">Add instructions and robustness checks. Your hypotheses are filled into the analysis prompt, as stimuli are in SEDG; the model drafts a plan from it, and you edit and approve the plan.</p>
         </div>
       </div>
       <div class="panel-body">
         <p class="lock-note">Load a data preview in Step 2 first.</p>
-        <div class="grid-2">
-          <div class="span-2">
-            <label for="hypotheses">Hypotheses to test</label>
-            <p class="hint">One per line. Leave empty and LASDA proposes exploratory research questions from the data.</p>
-            <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
-          </div>
-          <div class="span-2">
-            <label for="instructions">General instructions</label>
-            <p class="hint">Audience, preferred methods, variables to exclude, how to treat missing data, tone and length of the report: anything an analyst should know.</p>
-            <textarea id="instructions" style="min-height:140px" placeholder="Audience: marketing managers; keep it short.&#10;Use regression with robust standard errors where possible.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Report effect sizes."></textarea>
-          </div>
+        <label for="instructions">General instructions</label>
+        <p class="hint">Audience, preferred methods, variables to exclude, how to treat missing data, tone and length of the report: anything an analyst should know.</p>
+        <textarea id="instructions" style="min-height:120px" placeholder="Audience: marketing managers; keep it short.&#10;Use regression with robust standard errors where possible.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Report effect sizes."></textarea>
+
+        <div style="margin-top:18px">
+          <label>Robustness checks</label>
+          <p class="hint">Each hypothesis is re-tested these ways; the report shows whether the result holds.</p>
+          <div id="robustBox" class="robust-grid"></div>
         </div>
+
+        <details class="setup-tip" id="promptBox" style="margin-top:16px">
+          <summary>Analysis prompt (what the model receives; you can edit it)</summary>
+          <p class="hint">Placeholders in double braces are filled in for you: <code>{{HYPOTHESES}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>. LASDA adds the data description and the rules that keep the results readable; the report quotes the filled prompt.</p>
+          <textarea id="template" class="mono" style="min-height:300px"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="btn-sm" id="previewPromptBtn">Preview with my inputs</button>
+            <button type="button" class="btn-sm btn-ghost" id="resetPromptBtn">Reset to default</button>
+          </div>
+          <pre id="promptPreview" class="log" style="background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)"></pre>
+        </details>
+
         <div class="grid-3" style="margin-top:16px">
           <div><label for="alpha">Significance level</label>
             <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
@@ -554,7 +580,6 @@
           <button type="button" class="btn-stop" id="planStopBtn" hidden>Stop</button>
           <span id="planState" class="hint" style="margin:0"></span>
         </div>
-        <div id="planProgress" class="progress is-indeterminate" hidden><div></div></div>
         <div id="planNote" class="note"></div>
 
         <div id="planEditor" hidden>
@@ -581,20 +606,49 @@
       </div>
     </section>
 
-    <!-- ============ Step 4: Run and report ============ -->
+    <!-- ============ Step 4: Generate code ============ -->
     <section class="panel is-locked" id="step4" aria-labelledby="step4Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
-          <h2 id="step4Title">Run &amp; report</h2>
-          <p class="panel-desc">LASDA writes the code one section at a time, runs it, fixes errors, reruns the finished script from a clean start, and builds the Word report and replication package.</p>
+          <h2 id="step4Title">Generate code</h2>
+          <p class="panel-desc">The code model writes the analysis one section at a time and test-runs each section until it works; the writing model then checks each section against your plan. Download the code to run it yourself, or continue to Step 5.</p>
         </div>
       </div>
       <div class="panel-body">
         <p class="lock-note">Approve the analysis plan in Step 3 first.</p>
         <div id="runSummary" class="note"></div>
         <div class="actions">
-          <button type="button" class="btn-primary btn-lg" id="runBtn">Run analysis</button>
+          <button type="button" class="btn-primary btn-lg" id="genBtn">Generate code</button>
+          <button type="button" class="btn-stop btn-lg" id="genStopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
+        </div>
+        <div id="genCard" class="status-card" hidden>
+          <div class="status-title" id="genTitle">Writing the code</div>
+          <div id="genStage" class="hint" style="margin-top:6px"></div>
+          <div id="genProgress" class="progress"><div></div></div>
+          <ol id="genSteps" class="steps"></ol>
+          <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="genLog" class="log"></pre></details>
+          <div id="genResult"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Step 5: Run analysis and report ============ -->
+    <section class="panel is-locked" id="step5" aria-labelledby="step5Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">5</span>
+        <div class="panel-head-text">
+          <h2 id="step5Title">Run analysis &amp; report</h2>
+          <p class="panel-desc">LASDA runs the finished code from a clean start, compares the robustness checks, and the writing model interprets the results in a Word report with the replication package.</p>
+        </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn-sm" id="ownResultsBtn" title="You ran the LASDA code yourself: choose that folder and LASDA writes the report from your results">Interpret results I ran myself</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="lock-note">Generate the code in Step 4 first, or use Interpret results I ran myself.</p>
+        <div class="actions">
+          <button type="button" class="btn-primary btn-lg" id="runBtn">Run analysis &amp; write report</button>
           <button type="button" class="btn-stop btn-lg" id="stopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop analysis</button>
         </div>
         <div id="runCard" class="status-card" hidden>
@@ -696,13 +750,15 @@
 
   // ---------- State (saved in this browser, except the API key) ----------
   const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
-  const S = { validated: false, profile: null, plan: null, runJob: null, helper: false };
+  const S = { validated: false, profile: null, plan: null, jobs: { gen: null, run: null }, helper: false, gen: null };
   function persist() {
     const keep = {
       mode: radio("mode"), language: radio("language"), localModel: $("#localModel").value || saved.localModel,
       localWriter: $("#localWriter").value || saved.localWriter, provider: $("#cloudProvider").value,
       cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
-      analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
+      template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
+      robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness, instructions: $("#instructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -755,7 +811,7 @@
       const r = await fetch(HELPER + "/health");
       const h = r.ok ? await r.json() : {};
       const ok = h.app === "LASDA Helper";
-      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); reattachRun(); }
+      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); loadTemplate(); reattachRun(); }
       else if (!ok) setHelper(false);
       const pill = $("#helperPill"), u = (h.update || {}).status;
       pill.classList.toggle("is-update", ok && ["update_available", "downloading", "installing"].includes(u));
@@ -900,6 +956,7 @@
         return `<tr><td><input type="checkbox" value="${esc(f.file)}" ${supported ? "checked" : "disabled"} aria-label="Use ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable in ' + esc(radio("language")) + "</span>"}</td><td>${size(f.size_bytes)}</td></tr>`;
       }).join("");
       $("#filesBox").hidden = false;
+      if (document.querySelector("#filesBody input:checked")) loadProfile();   // no extra click: preview straight away
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
   }
   async function loadProfile() {
@@ -940,11 +997,12 @@
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
+      template: $("#template").value || null, robustness: robustnessKeys(),
     };
   }
   async function draftPlan() {
     if (!S.profile) return;
-    $("#planBtn").disabled = true; $("#planProgress").hidden = false;
+    $("#planBtn").disabled = true;
     setNote($("#planNote"), "");
     try {
       const req = settings();
@@ -961,7 +1019,7 @@
       else { $("#planState").textContent = ""; setNote($("#planNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
     S.planJob = null; $("#planStopBtn").hidden = true;
-    $("#planBtn").disabled = false; $("#planProgress").hidden = true;
+    $("#planBtn").disabled = false;
   }
   const DIRS = [["positive", "Positive (increases)"], ["negative", "Negative (decreases)"], ["difference", "A difference / association, no sign"], ["none", "Exploratory, no prediction"]];
   function hypCard(h) {
@@ -1033,6 +1091,7 @@
       done(3, true);
       renderRunSummary();
       go(4);
+      warm(llmConfig());
     } catch (e) { setNote($("#planNote"), e.message, "error"); }
   }
 
@@ -1040,81 +1099,135 @@
   function renderRunSummary() {
     const cfg = llmConfig();
     const files = S.profile.datasets.filter((x) => !x.error).map((x) => x.file).join(", ");
-    $("#runSummary").innerHTML = `<b>Model:</b> ${esc(cfg.model)} (${cfg.provider === "ollama" ? "local" : esc(cfg.provider) + " API"}) · <b>Language:</b> ${esc({ python: "Python", r: "R", stata: "Stata" }[radio("language")])} · <b>Data:</b> ${esc(files)} · <b>Hypotheses:</b> ${S.plan.hypotheses.map((h) => esc(h.id)).join(", ")}<br>Outputs are saved in a <code>LASDA_outputs</code> folder inside your data folder.`;
+    const w = writerConfig();
+    $("#runSummary").innerHTML = `<b>Code model:</b> ${esc(cfg.model)} · <b>Writing model:</b> ${esc(w.model)} (${cfg.provider === "ollama" ? "local" : esc(cfg.provider) + " API"}) · <b>Robustness checks:</b> ${robustnessKeys().length} · <b>Language:</b> ${esc({ python: "Python", r: "R", stata: "Stata" }[radio("language")])} · <b>Data:</b> ${esc(files)} · <b>Hypotheses:</b> ${S.plan.hypotheses.map((h) => esc(h.id)).join(", ")}<br>Outputs are saved in a <code>LASDA_outputs</code> folder inside your data folder.`;
   }
   const ICON = { done: "✓", failed: "✕", skipped: "–", running: "", pending: "" };
-  function renderSteps(steps) {
-    $("#runSteps").innerHTML = (steps || []).map((st) => `<li class="${st.status}"><span class="step-ico" aria-hidden="true">${ICON[st.status] || ""}</span>
+  function renderSteps(el, steps) {
+    el.innerHTML = (steps || []).map((st) => `<li class="${st.status}"><span class="step-ico" aria-hidden="true">${ICON[st.status] || ""}</span>
       <span>${esc(st.label)}${st.detail ? `<span class="step-detail">${esc(st.detail)}</span>` : ""}</span></li>`).join("");
   }
-  async function followRun(job_id, t0) {
-    const card = $("#runCard");
+  // One follower for Step 4 (prefix "gen") and Step 5 (prefix "run"): progress bar, step list, live log, stop
+  const JOB_UI = {
+    gen: { title: "Writing the code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
+    run: { title: "Running the analysis and writing the report", stopped: "Analysis stopped", failedTitle: "The run did not finish", btn: "#runBtn", stop: "#stopBtn" },
+  };
+  async function followJob(kind, job_id, t0) {
+    const ui = JOB_UI[kind], card = $(`#${kind}Card`);
     card.hidden = false; card.className = "status-card is-progress";
-    $("#runTitle").textContent = "Running the analysis"; $("#runResult").innerHTML = "";
-    $("#runBtn").disabled = true; $("#stopBtn").hidden = false;
-    S.runJob = job_id; localStorage.setItem("lasda_run_job", job_id);
+    $(`#${kind}Title`).textContent = ui.title; $(`#${kind}Result`).innerHTML = "";
+    $(ui.btn).disabled = true; $(ui.stop).hidden = false;
+    S.jobs[kind] = job_id; localStorage.setItem("lasda_job", JSON.stringify({ kind, id: job_id }));
+    let d = null;
     try {
-      const d = await pollJob(job_id, (j, lines) => {
-        $("#runStage").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`;
-        $("#runProgress").firstElementChild.style.width = Math.round((j.progress || 0.03) * 100) + "%";
-        renderSteps(j.steps);
-        const log = $("#runLog"); log.textContent = lines.join("\n"); log.scrollTop = log.scrollHeight;
+      d = await pollJob(job_id, (j, lines) => {
+        $(`#${kind}Stage`).textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`;
+        $(`#${kind}Progress`).firstElementChild.style.width = Math.round((j.progress || 0.03) * 100) + "%";
+        renderSteps($(`#${kind}Steps`), j.steps);
+        const log = $(`#${kind}Log`); log.textContent = lines.join("\n"); log.scrollTop = log.scrollHeight;
       });
-      if (d.status === "done") renderResult(d.result);
-      else {
+      if (d.status !== "done") {
         card.className = "status-card is-error";
-        $("#runTitle").textContent = d.status === "stopped" ? "Analysis stopped" : "The run did not finish";
-        $("#runResult").innerHTML = `<div class="note is-error">${esc(d.error || "Stopped by you. Nothing was written to the report.")}</div>`;
+        $(`#${kind}Title`).textContent = d.status === "stopped" ? ui.stopped : ui.failedTitle;
+        $(`#${kind}Result`).innerHTML = `<div class="note is-error">${esc(d.error || "Stopped by you.")}</div>`;
       }
     } catch (e) {
-      card.className = "status-card is-error"; $("#runTitle").textContent = "Lost contact with the LASDA Helper";
-      $("#runResult").innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
+      card.className = "status-card is-error"; $(`#${kind}Title`).textContent = "Lost contact with the LASDA Helper";
+      $(`#${kind}Result`).innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
     }
-    $("#runBtn").disabled = false; $("#stopBtn").hidden = true; $("#stopBtn").disabled = false; S.runJob = null;
-    localStorage.removeItem("lasda_run_job");
+    $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
+    localStorage.removeItem("lasda_job");
+    if (d && d.status === "done") (kind === "gen" ? renderGenerated : renderResult)(d.result);
+    return d;
   }
-  async function runAnalysis() {
-    if (!S.validated) { alert("The setup changed since it was validated. Validate it again in Step 1."); go(1); return; }
-    $("#runLog").textContent = ""; renderSteps([]);
+  async function startJob(kind, path, body) {
+    $(`#${kind}Log`).textContent = ""; renderSteps($(`#${kind}Steps`), []);
     try {
-      const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
-        approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions,
-        analysis_name: $("#analysisName").value.trim(), info: collectInfo() });
-      const { job_id } = await api("/analysis/run", body);
-      await followRun(job_id, Date.now());
+      const { job_id } = await api(path, body);
+      await followJob(kind, job_id, Date.now());
     } catch (e) {
-      const card = $("#runCard");
-      card.hidden = false; card.className = "status-card is-error"; $("#runTitle").textContent = "The run did not start";
-      $("#runResult").innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
+      const card = $(`#${kind}Card`);
+      card.hidden = false; card.className = "status-card is-error"; $(`#${kind}Title`).textContent = "Could not start";
+      $(`#${kind}Result`).innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
     }
   }
-  // The page was closed or reloaded while an analysis ran: the helper kept going, so pick it up again
-  async function reattachRun() {
-    const id = localStorage.getItem("lasda_run_job");
-    if (!id || S.runJob) return;
+  // Step 4
+  function generateCode() {
+    if (!S.validated) { alert("The setup changed since it was validated. Validate it again in Step 1."); go(1); return; }
+    startJob("gen", "/analysis/generate", Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
+      approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions,
+      analysis_name: $("#analysisName").value.trim(), info: collectInfo() }));
+  }
+  function renderGenerated(r) {
+    S.gen = r; localStorage.setItem("lasda_last_code", r.run_dir);
+    $("#genCard").className = "status-card is-success";
+    $("#genTitle").textContent = "Code ready";
+    $("#genStage").textContent = `${r.attempts} code attempt(s) · saved in ${r.run_dir}`;
+    $("#genProgress").firstElementChild.style.width = "100%";
+    const secs = r.sections.map((x) => {
+      const pc = x.plan_check, badge = x.status !== "ok" ? '<span class="badge warn">not analysed</span>'
+        : pc && pc.matches === false ? '<span class="badge warn">check against plan</span>' : pc && pc.matches ? '<span class="badge ok">matches plan</span>' : "";
+      const robust = x.robustness_failed ? ' <span class="badge no">robustness checks could not run</span>' : "";
+      return `<details class="code-sec"><summary><span style="flex:1"><span class="sec-title">${esc(x.title)}</span>
+        <span class="sec-sum">${esc(x.summary || (x.status === "ok" ? "" : "The code could not be made to work: " + (x.problem || "").split("\n")[0]))}</span>
+        ${pc && pc.matches === false ? `<span class="sec-sum" style="color:var(--warn)">Plan check: ${esc(pc.issue)}</span>` : ""}</span>${badge}${robust}</summary>
+        ${x.code ? `<pre>${esc(x.code)}</pre>` : ""}</details>`;
+    }).join("");
+    $("#genResult").innerHTML = `${secs}
+      <div class="result-actions">
+        <button type="button" class="btn-primary" id="toStep5Btn">Continue to Step 5</button>
+        <button type="button" data-download="${esc(r.code_zip)}">Download code (.zip)</button>
+        <button type="button" data-open="${esc(r.script)}">Open the code</button>
+        <button type="button" data-reveal="${esc(r.replication_dir)}">Show the code folder</button>
+      </div>`;
+    $("#toStep5Btn").onclick = () => go(5);
+    done(4, true); unlock(5);
+    warm(writerConfig());   // the writing model interprets the results in Step 5
+  }
+  // Step 5
+  function runReport(folder, runCode) {
+    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: runCode });
+  }
+  async function interpretOwn() {
     try {
-      const j = await api(`/jobs/${id}`);
-      unlock(4);
-      $("#step4").scrollIntoView({ block: "start" });
-      followRun(id, Date.now() - j.elapsed * 1000);
-    } catch (e) { localStorage.removeItem("lasda_run_job"); }
+      const d = await api("/browse-folder", {});
+      if (!d.path) return;
+      unlock(5);
+      runReport(d.path, false);
+    } catch (e) { alert(e.message); }
+  }
+  // The page was closed or reloaded while LASDA worked: the helper kept going, so pick the job up again
+  async function reattachRun() {
+    let saved_job = null;
+    try { saved_job = JSON.parse(localStorage.getItem("lasda_job") || "null"); } catch (e) { /* ignore */ }
+    if (!saved_job || S.jobs[saved_job.kind]) return;
+    try {
+      const j = await api(`/jobs/${saved_job.id}`);
+      const step = saved_job.kind === "gen" ? 4 : 5;
+      unlock(step);
+      $("#step" + step).scrollIntoView({ block: "start" });
+      followJob(saved_job.kind, saved_job.id, Date.now() - j.elapsed * 1000);
+    } catch (e) { localStorage.removeItem("lasda_job"); }
   }
   const warm = (cfg) => cfg.model && api("/llm/warm", cfg).catch(() => {});
   const fmt = (x, p) => x == null ? "" : p ? (x < 0.001 ? "< 0.001" : x.toFixed(3)) : Number.isInteger(x) ? String(x) : Math.abs(x) >= 0.001 ? x.toFixed(3) : x.toExponential(2);
   function renderResult(r) {
     $("#runCard").className = "status-card is-success";
     $("#runTitle").textContent = "Report and replication package ready";
+    done(5, true);
     $("#runStage").textContent = `${r.attempts} code attempt(s) · saved in ${r.run_dir}`;
     $("#runProgress").firstElementChild.style.width = "100%";
     const rows = r.decisions.map((d) => {
       const cls = d.decision.startsWith("Supported") || d.decision === "Significant" ? "ok" : d.decision.startsWith("Not analysed") || d.decision.startsWith("Inconclusive") ? "warn" : "no";
       const ci = d.ci_lower != null && d.ci_upper != null ? `[${fmt(d.ci_lower)}, ${fmt(d.ci_upper)}]` : "";
-      return `<tr><td><b>${esc(d.id)}</b> ${esc(d.statement)}</td><td>${esc(d.test)}</td><td>${fmt(d.estimate)}</td><td>${ci}</td><td>${fmt(d.p_value, true)}</td><td>${fmt(d.n)}</td><td><span class="badge ${cls}">${esc(d.decision)}</span></td></tr>`;
+      const rob = d.robust_total ? `${d.robust_holds} of ${d.robust_total}` : "–";
+      const holm = d.holm_p != null ? `<span class="step-detail">Holm p ${fmt(d.holm_p, true)}</span>` : "";
+      return `<tr><td><b>${esc(d.id)}</b> ${esc(d.statement)}</td><td>${esc(d.test)}</td><td>${fmt(d.estimate)}</td><td>${ci}</td><td>${fmt(d.p_value, true)}${holm}</td><td>${fmt(d.n)}</td><td>${rob}</td><td><span class="badge ${cls}">${esc(d.decision)}</span></td></tr>`;
     }).join("");
     const warn = r.unverified_numbers.length ? `<div class="note is-warn">${r.unverified_numbers.length} number(s) in the report text could not be matched to a computed result and are highlighted in yellow in the report: ${esc(r.unverified_numbers.join(", "))}.</div>` : "";
     const failed = Object.keys(r.failed || {}).length ? `<div class="note is-warn">Not analysed automatically: ${esc(Object.keys(r.failed).join(", "))}. Their failed attempts are in the replication package's lasda_log folder.</div>` : "";
     $("#runResult").innerHTML = `
-      <div class="table-wrap"><table class="data"><thead><tr><th>Hypothesis</th><th>Test</th><th>Estimate</th><th>95% CI</th><th>p</th><th>n</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Hypothesis</th><th>Test</th><th>Estimate</th><th>95% CI</th><th>p</th><th>n</th><th>Robustness holds</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${warn}${failed}
       <div class="result-actions">
         <button type="button" class="btn-primary" data-open="${esc(r.report)}">Open the Word report</button>
@@ -1154,7 +1267,7 @@
   });
   document.addEventListener("input", (e) => {
     if (e.target.id === "apiKey") invalidate();
-    if (["analysisName", "hypotheses", "instructions", "folder", "seed", "maxAttempts"].includes(e.target.id)) persist();
+    if (["analysisName", "hypotheses", "instructions", "folder", "seed", "maxAttempts", "template"].includes(e.target.id)) persist();
     if (e.target.id === "analysisName") updateNamePreview();
     if (["hypotheses", "instructions"].includes(e.target.id)) checkBriefChanged();
   });
@@ -1183,15 +1296,23 @@
   };
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
   $("#approveBtn").onclick = approve;
-  $("#runBtn").onclick = runAnalysis;
-  $("#stopBtn").onclick = () => {
-    if (!S.runJob || !confirm("Stop the analysis? The code written so far stays in the log folder, but no report is made.")) return;
-    $("#stopBtn").disabled = true; $("#runStage").textContent = "Stopping…";
-    api(`/jobs/${S.runJob}/stop`, {});
+  $("#genBtn").onclick = generateCode;
+  $("#runBtn").onclick = () => {
+    const folder = (S.gen && S.gen.run_dir) || localStorage.getItem("lasda_last_code");
+    if (!folder) { alert("Generate the code in Step 4 first, or use Interpret results I ran myself."); return; }
+    runReport(folder, true);
   };
+  $("#ownResultsBtn").onclick = interpretOwn;
+  for (const kind of ["gen", "run"]) {
+    $(JOB_UI[kind].stop).onclick = () => {
+      if (!S.jobs[kind] || !confirm(kind === "gen" ? "Stop writing the code?" : "Stop the analysis? No report is made.")) return;
+      $(JOB_UI[kind].stop).disabled = true; $(`#${kind}Stage`).textContent = "Stopping…";
+      api(`/jobs/${S.jobs[kind]}/stop`, {});
+    };
+  }
   $("#planStopBtn").onclick = () => S.planJob && api(`/jobs/${S.planJob}/stop`, {});
   // Closing or reloading the page while LASDA works: ask first (the helper finishes a run either way)
-  window.addEventListener("beforeunload", (e) => { if (S.runJob || S.planJob) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", (e) => { if (S.jobs.gen || S.jobs.run || S.planJob) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---------- When was LASDA last updated? (latest commit, and the date of each helper build) ----------
   const REPO_API = "https://api.github.com/repos/siva-insights/lasda";
@@ -1221,6 +1342,29 @@
     } catch (e) { /* keep "Latest version" */ }
   }
 
+  // ---------- Analysis prompt template and robustness checks (defaults from the helper) ----------
+  let DEFAULT_TEMPLATE = "";
+  const robustnessKeys = () => [...document.querySelectorAll("#robustBox input:checked")].map((i) => i.value);
+  async function loadTemplate() {
+    try {
+      const d = await api("/analysis/template");
+      DEFAULT_TEMPLATE = d.template;
+      const chosen = saved.robustness || d.default_robustness;
+      $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}>
+        <span>${esc(r.label)}<small>${esc(r.detail)}</small></span></label>`).join("");
+      if (!$("#template").value) $("#template").value = saved.template || d.template;
+    } catch (e) { /* helper not running yet */ }
+  }
+  async function previewPrompt() {
+    try {
+      const d = await api("/analysis/preview-prompt", { template: $("#template").value, hypotheses: $("#hypotheses").value,
+        instructions: $("#instructions").value, robustness: robustnessKeys(), alpha: parseFloat($("#alpha").value), language: radio("language") });
+      $("#promptPreview").textContent = d.prompt;
+    } catch (e) { $("#promptPreview").textContent = e.message; }
+  }
+  $("#previewPromptBtn").onclick = previewPrompt;
+  $("#resetPromptBtn").onclick = () => { $("#template").value = DEFAULT_TEMPLATE; persist(); };
+
   // ---------- Analysis name, Download Analysis Info, Load Analysis Config ----------
   const safeName = (n) => (String(n || "").trim().replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40)) || "Untitled";
   function updateNamePreview() {
@@ -1239,6 +1383,7 @@
       include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       max_attempts: parseInt($("#maxAttempts").value || "4", 10), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
+      template: $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : "", robustness: robustnessKeys(),
     };
   }
   async function downloadInfo() {
@@ -1272,6 +1417,8 @@
     $("#stataPath").value = c.stata_path || "";
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
     $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || "";
+    if (c.template) $("#template").value = c.template;
+    if (c.robustness && c.robustness.length) document.querySelectorAll("#robustBox input").forEach((i) => { i.checked = c.robustness.includes(i.value); });
     $("#folder").value = c.folder || "";
     invalidate(); updateNamePreview(); persist();
     if (c.folder && S.helper) {

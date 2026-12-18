@@ -137,6 +137,10 @@ def _py_header(prof, model, seed, alpha, stamp):
         '    """Save a matplotlib figure as output/figures/<name>.png; it appears in the report."""',
         '    fig.savefig(OUT / "figures" / f"{name}.png", dpi=150, bbox_inches="tight")',
         "    plt.close(fig)",
+        "def record_robustness(hypothesis_id, check, note=\"\", **values):",
+        '    """Record one robustness check of a hypothesis: same fields as record_result (LASDA compares it with the main test)."""',
+        "    keep = {k: v for k, v in values.items() if k in RESULT_COLUMNS and k not in ('hypothesis_id', 'test', 'note')}",
+        "    record_result(hypothesis_id, f\"Robustness: {check}\", note=(\"robustness \" + str(note)).strip(), **keep)",
         "def describe_vars(data, columns):",
         '    """Descriptive statistics, one row per column: n, missing, mean, sd, min, max, or the top levels of a category."""',
         "    rows = []",
@@ -209,6 +213,10 @@ def _r_header(prof, model, seed, alpha, stamp):
         '  png(file.path(OUT, "figures", paste0(name, ".png")), width = width, height = height, units = "in", res = 150)',
         "  on.exit(dev.off())",
         "  if (is.function(draw)) draw() else print(draw)",
+        "}",
+        "record_robustness <- function(hypothesis_id, check, ..., note = \"\") {",
+        "  # Record one robustness check of a hypothesis: same fields as record_result (LASDA compares it with the main test).",
+        "  record_result(hypothesis_id, paste0(\"Robustness: \", check), ..., note = trimws(paste(\"robustness\", note)))",
         "}",
         "describe_vars <- function(data, vars) {",
         "  # Descriptive statistics, one row per variable: n, missing, mean, sd, min, max, or the top levels of a category.",
@@ -336,6 +344,16 @@ def _stata_old_names(d):
 
 
 # ---------- Checks, running, reading results ----------
+
+def extract_summary(body):
+    """The section's one-line plain-language summary (its first "Summary:" comment)."""
+    m = re.search(r"^\s*(?:#|\*|//)+\s*Summary:\s*(.+?)\s*$", body or "", re.M | re.I)
+    return m.group(1).strip() if m else ""
+
+
+def is_robustness(row):
+    return str(row.get("test", "")).strip().lower().startswith("robustness")
+
 
 def extract_code(reply):
     blocks = re.findall(r"```[a-zA-Z]*\s*\n(.*?)```", reply, re.S)
