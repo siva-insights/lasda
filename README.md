@@ -52,7 +52,8 @@ Set `LASDA_HOME` to keep the managed Python and logs somewhere other than `~/.la
 
 `backend/build_mac.sh` and `backend/build_windows.bat` build the helper with PyInstaller. On every push to `main`
 that touches the helper or the page, `.github/workflows/build.yml` runs the tests, builds both apps and publishes
-them as the `latest` GitHub release, which the page links to.
+them as a new GitHub release (`build-<number>`). The page links to `releases/latest/download/...`, which always
+serves the newest build, and adds up GitHub's download counts across all builds.
 
 **macOS note:** the prebuilt app is unsigned. If macOS blocks it, run
 `xattr -dr com.apple.quarantine "LASDA Helper.app"`.

@@ -46,6 +46,8 @@ def normalize_plan(plan, exploratory=False):
             "assumption_checks": _join(h.get("assumption_checks")),
             "rationale": _join(h.get("rationale")),
         })
+    for h in hyps:  # a variable listed as both predictor and control enters the model twice
+        h["controls"] = [c for c in h["controls"] if c not in h["independent_variables"]]
     figures = plan.get("figures") or []
     if isinstance(figures, str):
         figures = [figures]
@@ -143,13 +145,20 @@ class _Conversation:
 
 
 def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instructions, include_samples,
-                 stata_user_path=None, max_attempts=4, timeout=1800):
+                 stata_user_path=None, max_attempts=4, timeout=1800, brief=None):
     tool = _tool(language, stata_user_path)
     run_dir = _run_dir(prof["folder"])
+    brief = brief or {"hypotheses": "", "instructions": instructions, "approved_at": None}
     rep = run_dir / "replication"
     log_dir = rep / "lasda_log"
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     (rep / "analysis_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    # The researcher's own words, exactly as entered, with the approval time: they go into the report verbatim
+    (rep / "researcher_brief.json").write_text(json.dumps({
+        "hypotheses_as_entered": brief.get("hypotheses", ""), "general_instructions_as_entered": brief.get("instructions", ""),
+        "plan_approved_at": brief.get("approved_at"), "model": cfg.describe(), "analysis_language": codegen.LANG_LABEL[language],
+        "significance_level": alpha, "seed": seed, "example_rows_shared_with_model": bool(include_samples),
+    }, indent=2, ensure_ascii=False), encoding="utf-8")
     job.say(f"Output folder: {run_dir}")
 
     head = codegen.header(language, prof, cfg.describe(), seed, alpha)
@@ -213,7 +222,7 @@ def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instruc
     meta = {"model": cfg.describe(), "language": codegen.LANG_LABEL[language], "versions": versions,
             "alpha": alpha, "seed": seed, "attempts": attempts, "lasda_version": LASDA_VERSION,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"), "folder": prof["folder"],
-            "script": script.name, "local": cfg.is_local}
+            "script": script.name, "local": cfg.is_local, "brief": brief, "include_samples": include_samples}
     report_path = run_dir / "LASDA_Report.docx"
     unverified = build_report(report_path, plan, prof, decisions, tables, sorted((rep / "output" / "figures").glob("*.png")),
                               narrative, meta, allowed)
@@ -320,6 +329,10 @@ def _section(ctx, sec, prior):
         if attempt == ctx["max_attempts"]:
             break
         job.stage = f"{sec['title']}: asking the model to fix the code"
+        if attempt == ctx["max_attempts"] - 1 and sec.get("hyp"):
+            # Last chance: a working test matters more than a chart, so drop figures from this section
+            problem += ("\nTHIS IS THE LAST ATTEMPT: rewrite the section WITHOUT any figures or plots. Only prepare the "
+                        "data, run the test, call record_result and save the model table.")
         user = prompts.section_repair_prompt(lang, head, prior, plan, sec, body, problem, _tail(log_text, 40), alpha)
         reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + attempt)  # new seed: no identical retry
         ctx["convo"].add(f"{sec['key']}_repair_{attempt}", prompts.REPAIR_SYSTEM, user, reply)
@@ -454,6 +467,7 @@ def _write_readme(rep, language, meta, decisions):
         "## Files", "",
         f"- `{meta['script']}`: the complete analysis, exactly as LASDA ran it",
         "- `analysis_plan.json`: the analysis plan the researcher approved",
+        "- `researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered, and when the plan was approved",
         "- `output/`: results produced by the script",
         "- `lasda_log/`: every code attempt, its run log, and every prompt and model reply", "",
         "## Results", "",

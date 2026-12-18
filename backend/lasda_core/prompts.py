@@ -185,7 +185,8 @@ def section_repair_prompt(language, header_text, prior_code, plan, section, body
 {log_tail}
 ```
 
-Find the cause and fix it. Common causes: a misspelled variable (check the header), passing text where record_result
+Find the cause and fix it. If the error is in figure code and you cannot fix it, remove that figure: the test
+and its record_result matter more than a chart. Common causes: a misspelled variable (check the header), passing text where record_result
 needs a number, a method called without parentheses (use .mean() not .mean), wrong indentation, or a variable from a
 section that does not exist. Reply with the complete corrected code for this section only, in one fenced code block.
 

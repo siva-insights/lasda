@@ -254,6 +254,7 @@ def check_plan(req: PlanCheckRequest):
 class RunRequest(AnalysisSettings):
     plan: dict
     max_attempts: int = 4
+    approved_at: str | None = None   # when the researcher approved the plan (ISO time, from the page)
 
 
 @app.post("/analysis/run", dependencies=guard)
@@ -268,8 +269,10 @@ def analysis_run(req: RunRequest):
         _fail("The plan has no hypotheses.")
 
     def run(job):
+        brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "approved_at": req.approved_at,
+                 "include_samples": req.include_samples}
         result = engine.run_analysis(job, cfg, prof, plan, req.language, req.alpha, req.seed, req.instructions,
-                                     req.include_samples, req.stata_path, max(1, min(req.max_attempts, 8)))
+                                     req.include_samples, req.stata_path, max(1, min(req.max_attempts, 8)), brief=brief)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"]})
         return result

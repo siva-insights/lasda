@@ -35,7 +35,7 @@ def test_dataset_name():
 
 def _plan(direction="positive"):
     return engine.normalize_plan({"hypotheses": [{"id": "H1", "statement": "x raises y", "dependent_variable": "y",
-                                                  "independent_variables": "x, z", "controls": "none", "test": "OLS",
+                                                  "independent_variables": "x, z", "controls": "z, w", "test": "OLS",
                                                   "expected_direction": direction,
                                                   "assumption_checks": "['Normality', 'Linearity']"}]})
 
@@ -44,7 +44,7 @@ def test_normalize_plan():
     p = _plan()
     h = p["hypotheses"][0]
     assert h["independent_variables"] == ["x", "z"]
-    assert h["controls"] == []
+    assert h["controls"] == ["w"]   # z is already a predictor
     assert h["assumption_checks"] == "Normality; Linearity"
 
 
@@ -72,6 +72,7 @@ def test_unverified_numbers():
     text = "The estimate was 0.027 (n = 385, 1,523 rows), p < 0.001, in 2024, across 3 groups; the mean was 4.45."
     assert unverified_numbers(text, allowed | {0.001}) == ["4.45"]
     assert unverified_numbers("Counts were 119, 189 and 211.", {119.0, 189.0, 211.0}) == []
+    assert unverified_numbers("p = 5.61e-67 and p = 3.2e-5", {5.6089e-67}) == ["3.2e-5"]
 
 
 def test_plan_warnings_fix_case_and_flag_unknown():
@@ -186,3 +187,21 @@ def test_autofix_python_indentation():
     assert codegen.autofix_python(good) == (good, False)
     bad_syntax = "x = (\n"
     assert codegen.autofix_python(bad_syntax) == (bad_syntax, False)
+
+
+def test_report_quotes_brief_verbatim(tmp_path):
+    from docx import Document
+    from lasda_core.report import build_report
+    hyp = "H1: Income ↑ → satisfaction ↑ (β > 0)\n\n  H2: Women & men differ in \"loyalty\";  two  spaces kept\t+tab"
+    ins = "Audience: managers.\nUse robust SEs — HC3.\n"
+    plan = _plan()
+    meta = {"model": "m", "language": "Python", "attempts": 1, "alpha": 0.05, "seed": 42, "versions": "",
+            "lasda_version": "0", "date": "d", "folder": "f", "script": "analysis.py", "local": True,
+            "include_samples": False, "brief": {"hypotheses": hyp, "instructions": ins, "approved_at": "2026-12-18T05:01:00.000Z"}}
+    decisions = engine.decide(plan, [{"hypothesis_id": "H1", "estimate": 0.3, "p_value": 0.01}], 0.05)
+    out = tmp_path / "r.docx"
+    build_report(out, plan, {"datasets": []}, decisions, [], [], {}, meta, set())
+    texts = [p.text for p in Document(out).paragraphs]
+    assert hyp in texts and ins in texts
+    assert any("approved the analysis plan on 2026-12-18 05:01 UTC" in t for t in texts)
+    assert any(t.startswith("Appendix A: Analysis plan approved") for t in texts)

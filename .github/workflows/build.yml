@@ -74,13 +74,15 @@ jobs:
         with:
           name: windows-build
           path: release-assets
-      - name: Publish latest release
+      - name: Publish this build as the latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
-          gh release create latest \
-            --title "LASDA Helper (latest build)" \
+          # One release per build (never deleted), so GitHub keeps every file's download count.
+          # The page links to releases/latest/download/..., which always serves the newest build.
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" --latest \
+            --title "LASDA Helper build ${GITHUB_RUN_NUMBER}" \
             --notes "Built automatically on $(date -u '+%Y-%m-%d %H:%M UTC') from commit ${GITHUB_SHA}." \
             release-assets/LASDA-Helper-mac.zip \
             release-assets/LASDA-Helper.exe

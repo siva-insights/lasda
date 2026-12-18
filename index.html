@@ -278,7 +278,7 @@
       <h1>Local LLM Assisted Systematic Data Analysis (LASDA)</h1>
       <div class="head-meta">
         <span class="updated" id="lastUpdated" hidden></span>
-        <span class="meta-pill" id="visitStats" hidden title="Visits to this page, and distinct browsers that have opened it"></span>
+        <span class="meta-pill" id="downloadStats" hidden title="Downloads of the LASDA Helper, counted by GitHub across all builds"></span>
         <button type="button" class="btn-sm" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
       </div>
       <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R or Stata. With a local model, your data never leaves your computer.</p>
@@ -303,11 +303,11 @@
           <h3 class="sub-title"><span class="sub-tag">1.1</span>Install the LASDA Helper</h3>
           <p class="hint">The helper is a small app that runs on your computer. It reads your data folder, talks to the model, runs the analysis code and writes the report. Keep it open while you use LASDA.</p>
           <div class="download-grid">
-            <a class="download-card" href="https://github.com/siva-insights/lasda/releases/download/latest/LASDA-Helper-mac.zip" download>
+            <a class="download-card" href="https://github.com/siva-insights/lasda/releases/latest/download/LASDA-Helper-mac.zip" download>
               <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
               <span><div class="download-title">LASDA Helper for Mac</div><div class="download-subtitle" data-asset="LASDA-Helper-mac.zip">Latest version (.zip)</div></span>
             </a>
-            <a class="download-card" href="https://github.com/siva-insights/lasda/releases/download/latest/LASDA-Helper.exe" download>
+            <a class="download-card" href="https://github.com/siva-insights/lasda/releases/latest/download/LASDA-Helper.exe" download>
               <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
               <span><div class="download-title">LASDA Helper for Windows</div><div class="download-subtitle" data-asset="LASDA-Helper.exe">Latest version (.exe)</div></span>
             </a>
@@ -479,7 +479,7 @@
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
           <h2 id="step3Title">Instructions &amp; analysis plan</h2>
-          <p class="panel-desc">Tell LASDA what to test and how you want the report. The model drafts an analysis plan; you edit and approve it before any code runs.</p>
+          <p class="panel-desc">Tell LASDA what to test and how you want the report. The model drafts an analysis plan; you edit and approve it before any code runs. Your hypotheses and instructions are quoted word for word in the Word report, with the approved plan and the time you approved it.</p>
         </div>
       </div>
       <div class="panel-body">
@@ -855,10 +855,14 @@
     $("#planBtn").disabled = true; $("#planProgress").hidden = false;
     setNote($("#planNote"), "");
     try {
-      const { job_id } = await api("/analysis/plan", settings());
+      const req = settings();
+      const { job_id } = await api("/analysis/plan", req);
       const t0 = Date.now();
       const d = await pollJob(job_id, (j) => { $("#planState").textContent = `${j.stage} (${Math.round((Date.now() - t0) / 1000)} s)`; });
-      if (d.status === "done") { S.plan = d.result.plan; renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Plan drafted. Review it below."; }
+      if (d.status === "done") {
+        // The exact text this plan was drafted from: the report quotes it verbatim
+        S.brief = { hypotheses: req.hypotheses, instructions: req.instructions };
+        S.plan = d.result.plan; checkBriefChanged(); renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Plan drafted. Review it below."; }
       else { $("#planState").textContent = ""; setNote($("#planNote"), d.error || d.status, "error"); }
     } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
     $("#planBtn").disabled = false; $("#planProgress").hidden = true;
@@ -913,6 +917,11 @@
       }),
     };
   }
+  function checkBriefChanged() {
+    if (!S.brief) return;
+    const changed = $("#hypotheses").value !== S.brief.hypotheses || $("#instructions").value !== S.brief.instructions;
+    setNote($("#planNote"), changed ? "You changed the hypotheses or instructions after the plan was drafted. The report quotes the text the plan was drafted from; click Draft analysis plan again to use your new text." : "", changed ? "warn" : null);
+  }
   function planChanged() { if ($("#step3").classList.contains("is-done")) { done(3, false); } }
   async function recheck() {
     const d = await api("/analysis/check-plan", { profile_id: S.profile.profile_id, plan: readPlan() });
@@ -924,6 +933,7 @@
       const d = await recheck();
       if (d.warnings.length && !confirm("The plan has warnings:\n\n" + d.warnings.join("\n") + "\n\nApprove anyway?")) return;
       S.plan = d.plan;
+      S.approvedAt = new Date().toISOString();
       done(3, true);
       renderRunSummary();
       go(4);
@@ -944,7 +954,8 @@
     $("#runBtn").disabled = true; $("#stopBtn").hidden = false;
     const t0 = Date.now();
     try {
-      const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+      const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
+        approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions });
       const { job_id } = await api("/analysis/run", body);
       S.runJob = job_id;
       const d = await pollJob(job_id, (j, lines) => {
@@ -1019,6 +1030,7 @@
   document.addEventListener("input", (e) => {
     if (["localModelOther", "apiKey"].includes(e.target.id)) { invalidate(); if (e.target.id === "localModelOther") updateLocalModelInfo(); }
     if (["hypotheses", "instructions", "folder", "seed", "maxAttempts"].includes(e.target.id)) persist();
+    if (["hypotheses", "instructions"].includes(e.target.id)) checkBriefChanged();
   });
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
@@ -1068,13 +1080,21 @@
       }
     } catch (e) { /* offline: no stamp */ }
     try {
-      const r = await fetch(REPO_API + "/releases/tags/latest");
+      // Every build is its own release, so GitHub keeps each file's download count; the newest one is "latest"
+      const r = await fetch(REPO_API + "/releases?per_page=100");
       if (r.ok) {
-        const rel = await r.json();
-        document.querySelectorAll("[data-asset]").forEach((el) => {
-          const a = rel.assets.find((x) => x.name === el.dataset.asset);
+        const rels = (await r.json()).filter((x) => !x.draft);
+        const newest = rels.find((x) => !x.prerelease);
+        if (newest) document.querySelectorAll("[data-asset]").forEach((el) => {
+          const a = newest.assets.find((x) => x.name === el.dataset.asset);
           if (a) el.textContent = "Built " + stamp(a.updated_at);
         });
+        const count = (name) => rels.reduce((n, rel) => n + rel.assets.filter((a) => a.name === name).reduce((m, a) => m + a.download_count, 0), 0);
+        const mac = count("LASDA-Helper-mac.zip"), win = count("LASDA-Helper.exe");
+        const el = $("#downloadStats");
+        el.textContent = `${(mac + win).toLocaleString()} helper downloads`;
+        el.title = `Downloads of the LASDA Helper counted by GitHub: Mac ${mac.toLocaleString()}, Windows ${win.toLocaleString()}`;
+        el.hidden = false;
       }
     } catch (e) { /* keep "Latest version" */ }
   }
@@ -1090,38 +1110,7 @@
     try { await navigator.clipboard.writeText($("#" + b.dataset.copy).textContent); b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); } catch (e) { /* clipboard blocked */ }
   }));
 
-  // ---------- Visit and download counts (shared Supabase counters, same project as SEDG) ----------
-  // Visits count every page load; unique visitors count each browser once (a flag in this browser's storage).
-  // Visits from the helper's own copy (localhost) are not counted.
-  const METRICS = { url: "https://rlhhtfmbjdbrrtfipkhw.supabase.co/rest/v1", key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJsaGh0Zm1iamRicnJ0Zmlwa2h3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyMjM2MzcsImV4cCI6MjA5Nzc5OTYzN30.Qfw7pjfGFYgnwO1J-P-jePmk8pFMrchIAZ_mfE-VB14" };
-  const metricHeaders = { apikey: METRICS.key, Authorization: "Bearer " + METRICS.key, "content-type": "application/json" };
-  const bump = (metric) => fetch(METRICS.url + "/rpc/increment_site_metric", { method: "POST", headers: metricHeaders, body: JSON.stringify({ metric }), keepalive: true }).catch(() => {});
-  const compact = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + "K" : String(n);
-  async function countVisit() {
-    if (location.hostname === "localhost" || location.hostname === "127.0.0.1") return;
-    const jobs = [bump("lasda_page_views")];
-    if (!localStorage.getItem("lasda_visited")) { localStorage.setItem("lasda_visited", new Date().toISOString()); jobs.push(bump("lasda_unique_visitors")); }
-    await Promise.all(jobs);
-  }
-  async function showVisits() {
-    try {
-      const r = await fetch(METRICS.url + "/site_metrics?select=metric_name,metric_count&metric_name=like.lasda_*", { headers: metricHeaders });
-      if (!r.ok) return;
-      const m = Object.fromEntries((await r.json()).map((x) => [x.metric_name, x.metric_count]));
-      if (m.lasda_page_views == null) return;
-      const el = $("#visitStats");
-      el.textContent = `${compact(m.lasda_page_views)} visits · ${compact(m.lasda_unique_visitors || 0)} unique visitors`;
-      const dl = (m.lasda_downloads_mac || 0) + (m.lasda_downloads_windows || 0);
-      el.title = `Page visits: ${m.lasda_page_views} · Unique visitors (browsers): ${m.lasda_unique_visitors || 0} · Helper downloads: ${dl} (Mac ${m.lasda_downloads_mac || 0}, Windows ${m.lasda_downloads_windows || 0})`;
-      el.hidden = false;
-    } catch (e) { /* counters are optional */ }
-  }
-  document.querySelectorAll(".download-card[download]").forEach((a) => a.addEventListener("click", () => {
-    if (location.hostname !== "localhost") bump(a.href.endsWith(".exe") ? "lasda_downloads_windows" : "lasda_downloads_mac");
-  }));
-
   restore();
-  countVisit().then(showVisits);
   showUpdateStamps();
   checkHelper();
   setInterval(checkHelper, 5000);

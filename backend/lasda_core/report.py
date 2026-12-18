@@ -38,7 +38,12 @@ def unverified_numbers(text, allowed):
             continue
         if x.is_integer() and (x <= 10 or 1900 <= x <= 2100):
             continue  # small counts, ordinals, years
-        dec = len(s.split(".")[1]) if "." in s and "e" not in s.lower() else None
+        if "e" in s.lower():  # scientific notation, e.g. a tiny p-value: match to the shown precision
+            if any(v and abs(abs(v) - x) <= x * 0.006 for v in allowed):
+                continue
+            bad.append(m.group(0))
+            continue
+        dec = len(s.split(".")[1]) if "." in s else None
         if not any(_close(x, v, dec) for v in allowed):
             bad.append(m.group(0))
     return bad
@@ -102,6 +107,81 @@ def _heading(doc, text, level=1):
     return h
 
 
+def _verbatim(doc, text, empty="(left empty)"):
+    """The researcher's text exactly as entered: every character and line break kept, in a shaded box."""
+    p = doc.add_paragraph()
+    pPr = p._p.get_or_add_pPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), "F2F4F7")
+    pPr.append(shd)
+    if not text:
+        r = p.add_run(empty)
+        r.italic = True
+        return p
+    for i, line in enumerate(text.split("\n")):
+        if i:
+            p.add_run().add_break()
+        r = p.add_run(line)
+        r.font.name = "Consolas"
+        r.font.size = Pt(9.5)
+    return p
+
+
+def _approval_text(meta):
+    when = (meta.get("brief") or {}).get("approved_at")
+    if not when:
+        return "The researcher approved the analysis plan before any code ran."
+    try:
+        from datetime import datetime
+        dt = datetime.fromisoformat(when.replace("Z", "+00:00"))
+        when = dt.strftime("%Y-%m-%d %H:%M UTC") if dt.utcoffset() is not None else dt.strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        pass
+    return f"The researcher approved the analysis plan on {when}, before any code ran."
+
+
+def _research_brief(doc, meta):
+    brief = meta.get("brief") or {}
+    _heading(doc, "Research brief (as entered by the researcher)")
+    doc.add_paragraph("The text below is reproduced exactly as the researcher typed it into LASDA, without editing. "
+                      "The model drafted the analysis plan from it; the researcher reviewed, edited and approved that "
+                      "plan (Appendix A).")
+    doc.add_paragraph().add_run("Hypotheses").bold = True
+    _verbatim(doc, brief.get("hypotheses", ""), "(left empty: LASDA proposed exploratory research questions)")
+    doc.add_paragraph().add_run("General instructions").bold = True
+    _verbatim(doc, brief.get("instructions", ""))
+    p = doc.add_paragraph()
+    p.add_run("Approval. ").bold = True
+    p.add_run(_approval_text(meta) + f" Model: {meta['model']}. Analysis language: {meta['language']}. "
+              f"Significance level: {meta['alpha']}. Seed: {meta['seed']}. Example data rows shared with the model: "
+              f"{'yes (five per file)' if meta.get('include_samples') else 'no'}.")
+
+
+def _approved_plan_appendix(doc, plan, meta):
+    _heading(doc, "Appendix A: Analysis plan approved by the researcher")
+    doc.add_paragraph(_approval_text(meta) + " Every field is shown exactly as approved.")
+    rows = [("Report title", plan.get("title", "")), ("Data preparation", plan.get("data_preparation", "")),
+            ("Descriptive statistics", plan.get("descriptives", "")),
+            ("Figures", "\n".join(plan.get("figures") or []))]
+    for label, value in rows:
+        doc.add_paragraph().add_run(label).bold = True
+        _verbatim(doc, value, "(none)")
+    for h in plan.get("hypotheses", []):
+        doc.add_paragraph().add_run(f"Hypothesis {h['id']}").bold = True
+        _verbatim(doc, "\n".join([
+            f"Statement: {h.get('statement', '')}",
+            f"Outcome (dependent variable): {h.get('dependent_variable', '')}",
+            f"Predictors: {', '.join(h.get('independent_variables') or []) or 'none'}",
+            f"Controls: {', '.join(h.get('controls') or []) or 'none'}",
+            f"Test or model: {h.get('test', '')}",
+            f"Expected direction: {h.get('expected_direction', '')}",
+            f"Key quantity: {h.get('key_quantity', '')}",
+            f"Assumption checks: {h.get('assumption_checks', '')}",
+        ]))
+
+
 def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, allowed):
     from .engine import table_cell
     doc = Document()
@@ -125,6 +205,8 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         "comes directly from that code's output. The prose was written by the model from those results; numbers in "
         "the prose that LASDA could not match to a computed value are highlighted in yellow. Check the replication "
         "code before relying on the findings.")
+
+    _research_brief(doc, meta)
 
     _heading(doc, "1. Summary")
     if narrative.get("executive_summary"):
@@ -222,7 +304,9 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         _heading(doc, "6. Limitations")
         _para(doc, narrative["limitations"], allowed, flagged)
 
-    _heading(doc, "Appendix: Reproducibility")
+    _approved_plan_appendix(doc, plan, meta)
+
+    _heading(doc, "Appendix B: Reproducibility")
     for line in [
         f"Replication script: replication/{meta['script']} (complete, as run).",
         "Approved plan: replication/analysis_plan.json. Prompts and model replies: replication/lasda_log/.",
