@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (commit 04613a9, pushed to https://github.com/siva-insights/lasda)
+Last updated: 2026-12-18 (commit 04613a9 + tracker updates, pushed to https://github.com/siva-insights/lasda)
 
 ## Where things stand
 
@@ -34,7 +34,7 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 
 ## Next tasks (in order)
 
-1. [ ] Watch the CI build for commit 04613a9 (Actions tab); confirm release build-<n> has both apps.
+1. [x] CI build for commit 04613a9 succeeded: release build-9 has both apps.
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs
        Steps 3-5 with a given model pair, and reports per pair: model chosen correctly, estimate sign/significance
@@ -45,6 +45,25 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 5. [ ] Library extensions: multinomial logit, Fisher exact as a main test, repeated-measures ANOVA, panel fixed
        effects, survey weights, categorical moderators (test), logistic mixed model.
 6. [ ] Stata: library not available; the model-written path is untested (no Stata here). Needs a machine with Stata.
+
+## Proposed: analytics beyond hypothesis tests (waiting for Siva's go-ahead and three answers)
+
+Same principle as the test library: tested functions, rules choose the method, the LLM reads the goal and roles,
+the researcher approves; every module validated on simulated data with known answers before release.
+
+- Phase 1 (recommended first): **model diagnostics for every library model** (residual normality, Breusch-Pagan,
+  VIF, Cook's distance, RESET, overdispersion, Hosmer-Lemeshow, proportional odds) with plain verdicts and suggested
+  alternatives; **descriptive module** (Table 1 overall and by group, grouped summaries with CIs, cross-tabs, trends,
+  segment profiles, survey weights).
+- Phase 2: **predictive** (lasso/ridge, random forest, gradient boosting; train/test + k-fold CV with fixed seeds,
+  baseline, AUC/accuracy/calibration/RMSE, leakage checks, permutation importance, partial dependence) and
+  **forecasting** (ARIMA/ETS vs seasonal naive). Needs a `record_metric` result type and a report section.
+- Phase 3: **diagnostic drivers** (relative importance / Shapley R2, subgroup heterogeneity, Oaxaca-Blinder).
+- Phase 4: **prescriptive** (what-if scenarios from a fitted model with intervals; constrained optimization of a
+  budget over response curves; targeting only with experimental data) gated by an explicit causal assumption the
+  researcher approves.
+- Questions for Siva: (a) is this order right? (b) Python first for predictive, or R parity from the start?
+  (c) should Step 2 accept goals other than hypotheses (describe, drivers, predict, forecast, what-if)?
 
 ## Waiting on Siva (not code)
 
