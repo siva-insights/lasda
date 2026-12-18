@@ -79,6 +79,10 @@ PLAN_SCHEMA = """{
       "dependent_variable": "exact variable name",
       "independent_variables": ["exact variable names"],
       "controls": ["exact variable names, or empty"],
+      "moderator": "exact variable name if the effect is said to differ by it (e.g. 'stronger for women'), else empty",
+      "mediator": "exact variable name if the effect is said to work through it (e.g. 'through trust'), else empty",
+      "cluster_variable": "exact variable name if cases are grouped (e.g. students in schools, repeated rows per person), else empty",
+      "paired_with": "exact variable name of a second measure of the same cases (e.g. score_post for score_pre), else empty",
       "test": "the statistical test or model, e.g. OLS regression, logistic regression, Welch t-test, chi-square test",
       "expected_direction": "positive | negative | difference | none",
       "key_quantity": "which number decides the hypothesis, e.g. the coefficient on x",
@@ -299,40 +303,58 @@ section only, in one fenced code block.
 {LANG_RULES[language]}"""
 
 
+def schema(**fields):
+    """A JSON schema for an object of the given fields: "text", "texts" (list of strings) or "bool"."""
+    types = {"text": {"type": "string"}, "texts": {"type": "array", "items": {"type": "string"}}, "bool": {"type": "boolean"}}
+    return {"type": "object", "properties": {k: types[v] for k, v in fields.items()}, "required": list(fields)}
+
+
+EDA_SCHEMA = schema(observations="texts", concerns="texts")
+CHECK_SCHEMA = schema(matches="bool", issue="text")
+REVIEW_SCHEMA = {"type": "object", "required": ["concerns"], "properties": {"concerns": {"type": "array", "items": {
+    "type": "object", "required": ["hypothesis", "issue"],
+    "properties": {"hypothesis": {"type": "string"}, "issue": {"type": "string"}}}}}}
+OVERVIEW_SCHEMA = schema(executive_summary="text", data_description="text", methods="text")
+HYPOTHESIS_TEXT_SCHEMA = schema(interpretation="text")
+CLOSING_SCHEMA = schema(discussion="text", limitations="text")
+
+
+def narrative_part_prompt(part, plan, results_text, tables_text, data_summary, instructions, alpha, hypothesis=None):
+    """One short part of the report text (the parts are written separately, so a slip affects one paragraph)."""
+    asks = {
+        "overview": ('Write three short paragraphs: "executive_summary" (what was tested and found), "data_description" '
+                     '(the data and how it was prepared) and "methods" (the methods and why they fit).'),
+        "hypothesis": (f'Write "interpretation": one paragraph interpreting the result for {hypothesis}, citing the estimate, '
+                       "p-value and confidence interval exactly as given, saying what the effect size means in practice, "
+                       "and whether the robustness checks agree."),
+        "closing": ('Write "discussion" (one or two paragraphs on what the results mean together, without overclaiming) and '
+                    '"limitations" (one paragraph).'),
+    }[part]
+    return f"""## Approved plan
+{json.dumps(plan if part != "hypothesis" else [h for h in plan["hypotheses"] if h["id"] == hypothesis], indent=1)}
+
+## Results (computed by the analysis code; decision rule: p < {alpha} in the expected direction)
+{results_text}
+""" + (f"""
+## Saved tables (first rows)
+{tables_text}
+
+## Data summary
+{data_summary}
+""" if part != "hypothesis" else "") + f"""
+## The researcher's instructions (audience, tone, emphasis)
+{instructions.strip() or "(none)"}
+
+{asks} Plain text, no markdown. Reply with one JSON object with exactly those keys."""
+
+
 NARRATIVE_SYSTEM = """You write the text of an academic data-analysis report from computed results.
 Every statistic you mention must be copied exactly from the results given to you; never compute, round differently,
 or invent numbers. Be precise and modest: describe associations as associations unless the design supports a causal
 reading. Reply with one JSON object and nothing else."""
 
 
-def narrative_prompt(plan, results_text, tables_text, data_summary, instructions, alpha):  # results_text includes robustness
-    return f"""Write the report text for this analysis.
 
-## Approved plan
-{json.dumps(plan, indent=2)}
-
-## Data summary
-{data_summary}
-
-## Hypothesis results (computed by the analysis code; decision rule: p < {alpha} in the expected direction)
-{results_text}
-
-## Saved tables (first rows)
-{tables_text}
-
-## The researcher's instructions (audience, tone, emphasis)
-{instructions.strip() or "(none)"}
-
-Reply with JSON of exactly this shape (plain text values, no markdown):
-{{
-  "executive_summary": "one paragraph: what was tested and what was found",
-  "data_description": "one paragraph on the data and preparation",
-  "methods": "one paragraph on the methods and why they fit",
-  "hypotheses": {{"H1": "one paragraph interpreting the result for H1, citing the estimate, p-value and CI exactly as given, and saying whether the robustness checks agree"}},
-  "discussion": "one or two paragraphs",
-  "limitations": "one paragraph"
-}}
-The keys inside "hypotheses" must be the hypothesis ids from the plan."""
 
 
 # ---------- Step 3: prepare the data (plan, preparation code, exploratory data analysis, notes) ----------
@@ -466,5 +488,6 @@ def results_review_prompt(results_text, code_summaries, eda_concerns):
 
 Flag only real problems: a test that does not fit the design, estimates or sample sizes that look implausible, a
 confidence interval or p-value that does not fit its estimate, robustness checks that disagree, or an EDA concern that
-the analysis ignored. Reply with JSON: {{"concerns": [{{"hypothesis": "H1 or general", "issue": "one sentence"}}]}}
+the analysis ignored. Do not repeat general remarks about the data unless they change a result. Reply with JSON:
+{{"concerns": [{{"hypothesis": "<the hypothesis id, e.g. H2, or the word general>", "issue": "one sentence"}}]}}
 (an empty list if nothing is wrong)."""

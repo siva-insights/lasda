@@ -1,0 +1,138 @@
+"""Choosing the statistical model: LASDA's facts about the data + the hypothesis roles the LLM reads -> a fixed rule.
+
+The rule table is the decision tree of an applied statistics textbook. It is the same for every language model, so
+the choice is consistent and can be checked; the plan shows the reason. The interpretation model's own suggestion is
+kept, and a disagreement is flagged for the researcher, never applied silently.
+"""
+
+MODELS = {
+    "ols": "OLS regression", "logit": "Logistic regression", "ordinal": "Ordinal logistic regression",
+    "poisson": "Poisson regression", "negbin": "Negative binomial regression", "ttest": "Welch t-test",
+    "paired_ttest": "Paired t-test", "anova": "One-way ANOVA", "chisq": "Chi-square test of independence",
+    "correlation": "Pearson correlation", "spearman": "Spearman correlation", "mannwhitney": "Mann-Whitney U test",
+    "kruskal": "Kruskal-Wallis test", "mixed": "Linear mixed model", "mediation": "Mediation analysis",
+    "custom": "Custom analysis (code written by the code model)",
+}
+# Words that show which family a free-text test name belongs to (to compare with the LLM's own suggestion)
+FAMILY_WORDS = {
+    "ols": ["regression", "ols", "linear model"], "logit": ["logistic", "logit"], "ordinal": ["ordinal", "ordered"],
+    "poisson": ["poisson", "count"], "negbin": ["negative binomial", "count"], "ttest": ["t-test", "t test", "ttest"],
+    "paired_ttest": ["paired", "repeated"], "anova": ["anova", "analysis of variance"], "chisq": ["chi"],
+    "correlation": ["correlation", "pearson"], "spearman": ["spearman", "rank"], "mannwhitney": ["mann", "wilcoxon"],
+    "kruskal": ["kruskal"], "mixed": ["mixed", "multilevel", "hierarchical", "random"], "mediation": ["mediat"],
+}
+
+
+def variable_facts(prof):
+    """{name: {"type": binary|categorical|ordinal|count|proportion|continuous|id|repeated_id|text|date, ...}}"""
+    facts = {}
+    for d in prof.get("datasets", []):
+        rows = d.get("rows", 0)
+        for c in d.get("columns", []):
+            name, kind, nu = c["name"], c.get("kind", ""), c.get("n_unique", 0)
+            idlike = name == "id" or name.endswith("_id")
+            f = {"n_unique": nu, "rows": rows, "label": c.get("label", "")}
+            numeric = c.get("mean") is not None
+            if idlike and nu >= 0.9 * rows:
+                t = "id"
+            elif idlike and 1 < nu < 0.9 * rows:
+                t = "repeated_id"            # the same unit appears in several rows: repeated measures or panel
+            elif nu == 2 or kind == "binary":
+                t = "binary"
+            elif kind.startswith("date"):
+                t = "date"
+            elif not numeric:
+                t = "categorical" if nu <= 30 else "text"
+            elif c.get("integer") and nu <= 10 and (c["max"] - c["min"]) <= 10:
+                t = "ordinal"                # e.g. a 1-5 or 1-7 rating scale
+            elif c.get("integer") and c.get("min", 0) >= 0:
+                t = "count"
+            elif c.get("min") is not None and 0 <= c["min"] and c["max"] <= 1:
+                t = "proportion"
+            else:
+                t = "continuous"
+            f["type"] = t
+            if t == "count" and c.get("mean"):
+                f["overdispersed"] = (c.get("sd") or 0) ** 2 > 1.5 * c["mean"]
+            if t == "ordinal":
+                f["points"] = nu
+            facts[name] = f
+    return facts
+
+
+def choose(h, facts):
+    """The recommended LASDA model for one hypothesis, with the reason and alternatives."""
+    y = h.get("dependent_variable", "")
+    preds = h.get("independent_variables") or []
+    ctrls = h.get("controls") or []
+    mod, med = h.get("moderator") or None, h.get("mediator") or None
+    cluster, second = h.get("cluster_variable") or None, h.get("paired_with") or None
+    ty = facts.get(y, {}).get("type")
+    x = preds[0] if preds else None
+    tx = facts.get(x, {}).get("type") if x else None
+    simple = len(preds) == 1 and not ctrls and not mod
+    if not ty:
+        return _pick("custom", f"the outcome {y or '(none)'} is not a column of the prepared data")
+    if second:
+        return _pick("paired_ttest", f"{y} and {second} are two measures of the same cases", ["wilcoxon (robustness)"])
+    if med:
+        if ty in ("continuous", "ordinal", "proportion") and x:
+            return _pick("mediation", f"the hypothesis runs from {x} through the mediator {med} to {y}")
+        return _pick("custom", f"mediation with a {ty} outcome is not in the LASDA library")
+    if not x:
+        return _pick("custom", "the hypothesis names no predictor")
+    if cluster and ty in ("continuous", "ordinal", "proportion"):
+        return _pick("mixed", f"cases are grouped by {cluster}, so observations are not independent",
+                     ["ols with cluster-robust standard errors"])
+    if ty in ("continuous", "proportion") or (ty == "ordinal" and facts[y].get("points", 0) >= 5):
+        scale = "" if ty != "ordinal" else f" (a {facts[y]['points']}-point scale, treated as continuous as is usual)"
+        if simple and tx == "binary":
+            return _pick("ttest", f"a numeric outcome{scale} compared between the two groups of {x}", ["mannwhitney", "ols"])
+        if simple and tx == "categorical":
+            return _pick("anova", f"a numeric outcome{scale} compared across the groups of {x}", ["kruskal", "ols"])
+        why = f"a numeric outcome{scale} explained by {', '.join(preds)}" + (f" controlling for {', '.join(ctrls)}" if ctrls else "")
+        if mod:
+            why += f", with the effect of {x} allowed to differ by {mod} (interaction)"
+        if ty == "ordinal":
+            return _pick("ols", why, ["ordinal"])
+        return _pick("ols", why, ["correlation" if simple and tx in ("continuous", "count", "ordinal") else "mixed"])
+    if ty == "ordinal":
+        return _pick("ordinal", f"{y} is an ordered scale with only {facts[y].get('points')} points", ["ols"])
+    if ty == "binary":
+        if simple and tx in ("binary", "categorical"):
+            return _pick("chisq", f"two categorical variables ({x} and {y}): a test of association", ["logit"])
+        return _pick("logit", f"{y} has two outcomes" + (f"; controlling for {', '.join(ctrls)}" if ctrls else ""),
+                     ["chisq" if simple else "ols"])
+    if ty == "count":
+        if facts[y].get("overdispersed"):
+            return _pick("negbin", f"{y} is a count whose variance is well above its mean (overdispersion)", ["poisson"])
+        return _pick("poisson", f"{y} is a count", ["negbin"])
+    if ty == "categorical":
+        if simple and tx in ("binary", "categorical"):
+            return _pick("chisq", f"two categorical variables ({x} and {y}): a test of association")
+        return _pick("custom", f"{y} is categorical with several unordered values (multinomial models are not in the library yet)")
+    return _pick("custom", f"no rule for a {ty} outcome")
+
+
+def _pick(model, reason, alternatives=()):
+    return {"model": model, "model_label": MODELS.get(model, model), "model_reason": reason,
+            "model_alternatives": [a for a in alternatives]}
+
+
+def apply(plan, prof):
+    """Set each hypothesis's model by the rule; keep the LLM's suggestion and flag a disagreement."""
+    facts = variable_facts(prof)
+    for h in plan.get("hypotheses", []):
+        if h.get("model_locked"):   # the researcher chose the model by hand
+            continue
+        llm_test = h.get("llm_test") or h.get("test", "")
+        pick = choose(h, facts)
+        h.update(pick)
+        h["llm_test"] = llm_test
+        words = FAMILY_WORDS.get(pick["model"], [])
+        agrees = not llm_test or any(w in llm_test.lower() for w in words)
+        h["model_flag"] = "" if agrees or pick["model"] == "custom" else (
+            f"The interpretation model suggested \"{llm_test}\"" + (f" ({h['rationale']})" if h.get("rationale") else "")
+            + f"; LASDA's rule chose {pick['model_label']}. Check which fits your design.")
+        h["test"] = pick["model_label"] if pick["model"] != "custom" else (llm_test or "custom analysis")
+    return plan

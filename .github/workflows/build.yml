@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r backend/requirements-dev.txt
-      - run: cd backend && python -m pyflakes app.py lasda_core tests && python -m pytest -q tests
+      - run: cd backend && python -m pyflakes app.py lasda_core/*.py tests && python -m pytest -q tests
 
   build-mac:
     needs: test

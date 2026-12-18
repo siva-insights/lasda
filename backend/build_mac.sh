@@ -24,6 +24,7 @@ pyinstaller \
   --hidden-import=tkinter \
   --collect-submodules uvicorn \
   --collect-submodules lasda_core \
+  --add-data "lasda_core/library:lasda_core/library" \
   --exclude-module pandas --exclude-module numpy --exclude-module matplotlib --exclude-module scipy \
   app.py
 

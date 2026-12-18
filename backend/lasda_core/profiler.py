@@ -108,6 +108,8 @@ for spec in args["files"]:
         if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
             d = s.describe()
             info.update(mean=num(d.get("mean")), sd=num(d.get("std")), min=num(d.get("min")), max=num(d.get("max")))
+            vals = s.dropna()
+            info["integer"] = bool(len(vals) and (vals % 1 == 0).all())
         else:
             top = s.astype("string").value_counts(dropna=True).head(6)
             info["top_values"] = {str(k)[:60]: int(v) for k, v in top.items()}

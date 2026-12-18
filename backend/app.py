@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, engine, env_manager, llm, profiler, prompts, updater
+from lasda_core import analysis_info, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -229,7 +229,8 @@ def setup_r_packages():
 @app.get("/ollama/models", dependencies=guard)
 def ollama_models():
     running, installed = llm.ollama_status()
-    return {"running": running, "installed": installed, "recommended": llm.recommended_models()}
+    return {"running": running, "installed": installed, "recommended": llm.recommended_models(),
+            "sizes": {m: llm.model_size_b(m) for m in installed}}
 
 
 class PullRequest(BaseModel):
@@ -359,7 +360,7 @@ class AnalysisSettings(BaseModel):
 @app.get("/analysis/template")
 def analysis_template():
     """The default analysis prompt, robustness checks and cleaning options the page offers."""
-    return {"template": prompts.DEFAULT_TEMPLATE, "default_robustness": prompts.DEFAULT_ROBUSTNESS,
+    return {"template": prompts.DEFAULT_TEMPLATE, "default_robustness": prompts.DEFAULT_ROBUSTNESS, "models": selection.MODELS,
             "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS.items()],
             "default_cleaning": prompts.DEFAULT_CLEANING,
             "cleaning": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.CLEANING.items()]}
@@ -464,7 +465,10 @@ class PlanCheckRequest(BaseModel):
 @app.post("/analysis/check-plan", dependencies=guard)
 def check_plan(req: PlanCheckRequest):
     plan = engine.normalize_plan(req.plan)
-    return {"plan": plan, "warnings": engine.plan_warnings(plan, _profile(req.profile_id))}
+    prof = _profile(req.profile_id)
+    warnings = engine.plan_warnings(plan, prof)
+    selection.apply(plan, prof)
+    return {"plan": plan, "warnings": warnings, "models": selection.MODELS}
 
 
 class RunRequest(AnalysisSettings):

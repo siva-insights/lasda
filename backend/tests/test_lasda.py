@@ -124,6 +124,7 @@ def test_scan_and_profile(data_folder):
 def _run(job_lang, prof, body, tool, tmp_path):
     rep = tmp_path / "rep"
     rep.mkdir()
+    codegen.install_library(rep, job_lang)
     script = rep / f"analysis.{codegen.EXT[job_lang]}"
     script.write_text(codegen.header(job_lang, prof, "test model", 42, 0.05) + body, encoding="utf-8")
 
@@ -258,3 +259,51 @@ def test_robustness_and_holm():
 
 def test_unverified_numbers_ignore_infinite_values():
     assert unverified_numbers("The estimate was 0.27.", {float("inf"), float("nan"), 0.27}) == []
+
+
+
+def test_model_rules():
+    from lasda_core import selection
+    prof = {"datasets": [{"rows": 400, "columns": [
+        {"name": "spend", "kind": "numeric", "n_unique": 380, "mean": 50, "sd": 10, "min": 10, "max": 90, "integer": False},
+        {"name": "satisfaction", "kind": "integer (few values)", "n_unique": 7, "mean": 4, "sd": 1, "min": 1, "max": 7, "integer": True},
+        {"name": "rating3", "kind": "integer (few values)", "n_unique": 3, "mean": 2, "sd": 1, "min": 1, "max": 3, "integer": True},
+        {"name": "gender", "kind": "categorical", "n_unique": 2},
+        {"name": "region", "kind": "categorical", "n_unique": 4},
+        {"name": "bought", "kind": "binary", "n_unique": 2, "mean": 0.3, "sd": 0.4, "min": 0, "max": 1, "integer": True},
+        {"name": "visits", "kind": "numeric", "n_unique": 25, "mean": 3, "sd": 4, "min": 0, "max": 30, "integer": True},
+        {"name": "school_id", "kind": "numeric", "n_unique": 20, "mean": 10, "sd": 5, "min": 1, "max": 20, "integer": True},
+        {"name": "trust", "kind": "numeric", "n_unique": 300, "mean": 3, "sd": 1, "min": 1, "max": 5, "integer": False}]}]}
+    facts = selection.variable_facts(prof)
+    assert facts["school_id"]["type"] == "repeated_id" and facts["visits"]["type"] == "count" and facts["visits"]["overdispersed"]
+
+    def pick(**h):
+        base = {"dependent_variable": "", "independent_variables": [], "controls": []}
+        return selection.choose({**base, **h}, facts)["model"]
+    assert pick(dependent_variable="spend", independent_variables=["gender"]) == "ttest"
+    assert pick(dependent_variable="spend", independent_variables=["region"]) == "anova"
+    assert pick(dependent_variable="spend", independent_variables=["trust"], controls=["gender"]) == "ols"
+    assert pick(dependent_variable="spend", independent_variables=["trust"], moderator="gender") == "ols"
+    assert pick(dependent_variable="satisfaction", independent_variables=["trust"]) == "ols"      # 7-point scale
+    assert pick(dependent_variable="rating3", independent_variables=["trust"]) == "ordinal"       # 3-point scale
+    assert pick(dependent_variable="bought", independent_variables=["trust"]) == "logit"
+    assert pick(dependent_variable="bought", independent_variables=["gender"]) == "chisq"
+    assert pick(dependent_variable="visits", independent_variables=["trust"]) == "negbin"
+    assert pick(dependent_variable="spend", independent_variables=["trust"], cluster_variable="school_id") == "mixed"
+    assert pick(dependent_variable="spend", independent_variables=["trust"], mediator="satisfaction") == "mediation"
+    assert pick(dependent_variable="ghost", independent_variables=["trust"]) == "custom"
+    plan = {"hypotheses": [{"id": "H1", "dependent_variable": "bought", "independent_variables": ["trust"], "controls": [],
+                            "test": "OLS regression", "rationale": "simple"}]}
+    selection.apply(plan, prof)
+    h = plan["hypotheses"][0]
+    assert h["model"] == "logit" and "OLS regression" in h["model_flag"] and h["llm_test"] == "OLS regression"
+
+
+
+def test_loop_detection():
+    from lasda_core.llm import looping
+    assert looping("Some text. " + "The results show a clear effect. " * 5)
+    assert looping('{"executive_summary": "ok"' + " " * 400)
+    assert not looping("A normal paragraph that explains the regression result and its confidence interval clearly. " * 1
+                       + "Then a different sentence about the robustness checks follows here.")
+    assert not looping("x = 1\ny = 2\nz = 3\n")

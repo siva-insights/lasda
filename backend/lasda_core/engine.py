@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, prompts
+from . import analysis_info, codegen, prompts, selection
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from .env_manager import analysis_python, rscript_path, stata_path
 from .jobs import StopRequested
@@ -50,6 +50,9 @@ def normalize_plan(plan, exploratory=False):
             "key_quantity": _join(h.get("key_quantity")),
             "assumption_checks": _join(h.get("assumption_checks")),
             "rationale": _join(h.get("rationale")),
+            **{k: _role(h.get(k)) for k in ("moderator", "mediator", "cluster_variable", "paired_with")},
+            **{k: h[k] for k in ("model", "model_label", "model_reason", "model_alternatives", "llm_test", "model_flag",
+                                 "model_locked") if k in h},
         })
     for h in hyps:  # a variable listed as both predictor and control enters the model twice
         h["controls"] = [c for c in h["controls"] if c not in h["independent_variables"]]
@@ -63,6 +66,11 @@ def normalize_plan(plan, exploratory=False):
         "hypotheses": hyps,
         "figures": [str(f) for f in figures],
     }
+
+
+def _role(v):
+    v = _join(v)
+    return "" if v.lower() in ("", "none", "null", "n/a", "empty", "-") else v.split(",")[0].strip()
 
 
 def _join(v):
@@ -88,7 +96,10 @@ def plan_warnings(plan, prof):
     lower = {n.lower(): n for n in names}
     warnings = []
     for h in plan["hypotheses"]:
-        for field in ("dependent_variable", "independent_variables", "controls"):
+        for field in ("dependent_variable", "independent_variables", "controls", "moderator", "mediator", "cluster_variable",
+                      "paired_with"):
+            if field not in h:
+                continue
             vals = h[field] if isinstance(h[field], list) else [h[field]]
             fixed = []
             for v in vals:
@@ -114,6 +125,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=exploratory)
     warnings = plan_warnings(plan, prof)
+    selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
     job.step("plan", "done", "")
     return {"plan": plan, "warnings": warnings}
 
@@ -246,6 +258,7 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
     # The preparation and EDA from a clean start, in the analysis folder
     job.step("final", "running")
     script = rep / f"analysis.{codegen.EXT[language]}"
+    codegen.install_library(rep, language)
     script.write_text(head + prep_code + eda_code, encoding="utf-8")
     shutil.rmtree(rep / "output", ignore_errors=True)
     ran, log_text = codegen.run_script(job, language, script, tool, timeout)
@@ -272,7 +285,8 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
         notes, reply = chat_json(interp, prompts.EDA_SYSTEM, prompts.eda_notes_prompt(brief.get("hypotheses", ""), prep_text,
                                                                                       prep_log, eda_tables,
                                                                                       info_config.get("prep_instructions", "")),
-                                 seed=seed, job=job, on_progress=lambda n: job.step("notes", detail=f"{n} tokens written"))
+                                 seed=seed, job=job, on_progress=lambda n: job.step("notes", detail=f"{n} tokens written"),
+                                 schema=prompts.EDA_SCHEMA)
         convo.add("eda_notes", prompts.EDA_SYSTEM, "eda", reply)
         notes = {"observations": [str(x) for x in notes.get("observations") or []],
                  "concerns": [str(x) for x in notes.get("concerns") or []]}
@@ -417,6 +431,11 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
     def one(h):
         sec = {"key": h["id"], "title": f"Hypothesis {h['id']}", "hyp": h}
         try:
+            if language in ("python", "r") and h.get("model") in selection.MODELS and h["model"] != "custom":
+                code, ok, problem = _library_section(ctx, sec, setup_code, robustness)
+                if ok:
+                    return h["id"], (code, True, "", 1)
+                job.say(f"{sec['title']}: the library call failed ({problem.splitlines()[0][:120]}); the code model writes it instead")
             code, ok, problem, tries = _section(ctx, sec, setup_code)
             if not ok or not [k for k in robustness if k != "multiple_testing"]:
                 return h["id"], (code, ok, problem, tries)
@@ -453,14 +472,18 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
     for h in hyps:
         sec = {"key": h["id"], "title": f"Hypothesis {h['id']}", "summary": "", "status": "failed", "code": "",
                "plan_check": None}
-        if h["id"] in accepted:
+        if h["id"] in accepted and "lasda_test(" in accepted[h["id"]]:
+            code = accepted[h["id"]]
+            sec.update(status="ok", code=code, summary=codegen.extract_summary(code), robustness_failed=False,
+                       plan_check={"matches": True, "issue": "", "by": "LASDA library (built from the approved plan)"})
+        elif h["id"] in accepted:
             code = accepted[h["id"]]
             sec.update(status="ok", code=code, summary=codegen.extract_summary(code),
                        robustness_failed=h["id"] in robust_failed)
             job.step("check", detail=f"{h['id']}")
             try:
                 verdict, reply = chat_json(writer, prompts.CHECK_SYSTEM, prompts.plan_check_prompt(language, h, code),
-                                           seed=seed, job=job)
+                                           seed=seed, job=job, schema=prompts.CHECK_SCHEMA)
                 convo.add(f"{h['id']}_plan_check", prompts.CHECK_SYSTEM, h["id"], reply)
                 sec["plan_check"] = {"matches": bool(verdict.get("matches", True)), "issue": str(verdict.get("issue") or "")}
             except StopRequested:
@@ -602,7 +625,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
         review, reply = chat_json(writer, prompts.REVIEW_SYSTEM,
                                   prompts.results_review_prompt(_results_text(plan, decisions), summaries,
                                                                 "\n".join((prep_state.get("notes") or {}).get("concerns", []))),
-                                  seed=seed, job=job)
+                                  seed=seed, job=job, schema=prompts.REVIEW_SCHEMA)
         convo.add("results_review", prompts.REVIEW_SYSTEM, "review", reply)
         for c in review.get("concerns") or []:
             if isinstance(c, dict) and str(c.get("issue", "")).strip():
@@ -617,18 +640,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     results_text = _results_text(plan, decisions)
     tables_text = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:16]) for t in tables[:12])
     data_summary = profile_for_prompt(prof, include_samples=False, max_cols=60)
-    user = prompts.narrative_prompt(plan, results_text, tables_text, data_summary, brief.get("instructions", ""), alpha)
-    try:
-        narrative, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job,
-                                     on_progress=lambda n: job.step("text", detail=f"{n} tokens written"))
-        convo.add("narrative", prompts.NARRATIVE_SYSTEM, user, reply)
-        job.step("text", "done", "")
-    except StopRequested:
-        raise
-    except Exception as e:  # the numbers stand on their own; a report without prose is still useful
-        job.step("text", "failed", "the report will hold tables only")
-        job.say(f"The model could not write the report text ({e}); the report will hold tables only.")
-        narrative = {}
+    narrative = _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary,
+                                 brief.get("instructions", ""), alpha, seed)
 
     job.step("report", "running")
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
@@ -656,6 +669,44 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     return {"run_dir": str(out_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
             "replication_zip": str(zip_path), "script": str(script), "attempts": state.get("attempts", 0),
             "decisions": decisions, "unverified_numbers": unverified, "failed": failed, "concerns": concerns}
+
+
+def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary, instructions, alpha, seed):
+    """The report text in short parts (overview, one per hypothesis in parallel, closing), each held to a JSON schema.
+    A part that fails leaves only that paragraph out; the tables and numbers never depend on it."""
+    parts = [("overview", None, prompts.OVERVIEW_SCHEMA)] + [("hypothesis", d["id"], prompts.HYPOTHESIS_TEXT_SCHEMA)
+                                                            for d in decisions if not d["decision"].startswith("Not analysed")] \
+        + [("closing", None, prompts.CLOSING_SCHEMA)]
+    done_count = [0]
+
+    def write(item):
+        part, hid, sch = item
+        user = prompts.narrative_part_prompt(part, plan, results_text, tables_text, data_summary, instructions, alpha, hid)
+        try:
+            out, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job, schema=sch)
+            convo.add(f"text_{hid or part}", prompts.NARRATIVE_SYSTEM, user, reply)
+            return part, hid, out
+        except StopRequested:
+            raise
+        except Exception as e:
+            job.say(f"Report text, {hid or part}: {e}")
+            return part, hid, {}
+        finally:
+            done_count[0] += 1
+            job.step("text", detail=f"{done_count[0]} of {len(parts)} parts written")
+
+    narrative = {"hypotheses": {}}
+    with ThreadPoolExecutor(max_workers=2 if writer.is_local else 4) as pool:
+        for part, hid, out in pool.map(write, parts):
+            if part == "hypothesis":
+                if out.get("interpretation"):
+                    narrative["hypotheses"][hid] = str(out["interpretation"])
+            else:
+                narrative.update({k: str(v) for k, v in out.items() if v})
+    missing = len(parts) - (len([k for k in ("executive_summary", "discussion") if narrative.get(k)]) + len(narrative["hypotheses"]))
+    job.step("text", "done" if narrative.get("executive_summary") or narrative["hypotheses"] else "failed",
+             "" if missing <= 0 else "some paragraphs could not be written; the tables are complete")
+    return narrative
 
 
 def _sanity_flags(decisions, prepared_rows):
@@ -771,6 +822,7 @@ def _section(ctx, sec, prior):
     step = sec.get("step", key)   # the robustness sub-section reports under its hypothesis
     work = ctx["log_dir"] / "work" / key          # own folder: sections can run side by side
     work.mkdir(parents=True, exist_ok=True)
+    codegen.install_library(work, lang)
     script = work / f"analysis.{ext}"
     progress = lambda what: (lambda n: job.step(step, detail=f"{what} ({n} tokens)"))   # noqa: E731
 
@@ -836,6 +888,54 @@ GUARDS = {
     "python": 'assert "analysis_data" in globals(), "The prepared dataset must be a data frame named analysis_data"',
     "r": 'if (!exists("analysis_data")) stop("The prepared dataset must be a data frame named analysis_data")',
 }
+
+
+def library_call(h, language, robustness):
+    """The LASDA library call for one hypothesis (built from the approved plan; no model involved)."""
+    checks = [k for k in robustness if k != "multiple_testing"]
+    if language == "python":
+        val = lambda v: repr(v) if v else "None"   # noqa: E731
+        return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome={h["dependent_variable"]!r}, '
+                f'predictors={h["independent_variables"]!r}, controls={h["controls"]!r}, moderator={val(h.get("moderator"))}, '
+                f'mediator={val(h.get("mediator"))}, cluster={val(h.get("cluster_variable"))}, '
+                f'second={val(h.get("paired_with"))}, robustness={checks!r})\n')
+    vec = lambda xs: "c(" + ", ".join(f'"{x}"' for x in xs) + ")"   # noqa: E731
+    val = lambda v: f'"{v}"' if v else "NULL"                        # noqa: E731
+    return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome = "{h["dependent_variable"]}", '
+            f'predictors = {vec(h["independent_variables"])}, controls = {vec(h["controls"])}, '
+            f'moderator = {val(h.get("moderator"))}, mediator = {val(h.get("mediator"))}, '
+            f'cluster = {val(h.get("cluster_variable"))}, second = {val(h.get("paired_with"))}, robustness = {vec(checks)})\n')
+
+
+def _library_section(ctx, sec, prior, robustness):
+    """Run a hypothesis with the tested LASDA library. Returns (code with banner, ok, problem)."""
+    job, lang, h, key = ctx["job"], ctx["language"], sec["hyp"], sec["key"]
+    job.step(key, "running", f"{h.get('model_label', h['model'])} from the LASDA test library")
+    mark = prompts.SUMMARY_MARK[lang]
+    roles = [f"outcome {h['dependent_variable']}"]
+    if h["independent_variables"]:
+        roles.append("predictors " + ", ".join(h["independent_variables"]))
+    if h["controls"]:
+        roles.append("controls " + ", ".join(h["controls"]))
+    for k, label in (("moderator", "moderator"), ("mediator", "mediator"), ("cluster_variable", "grouped by"), ("paired_with", "paired with")):
+        if h.get(k):
+            roles.append(f"{label} {h[k]}")
+    body = (f"{mark} Summary: Tests {h['id']} with {h.get('model_label', h['model'])} from the LASDA test library: "
+            f"{'; '.join(roles)}" + (", with the chosen robustness checks." if [r for r in robustness if r != 'multiple_testing'] else ".")
+            + "\n" + library_call(h, lang, robustness))
+    banner = _banner(lang, sec["title"])
+    work = ctx["log_dir"] / "work" / key
+    work.mkdir(parents=True, exist_ok=True)
+    codegen.install_library(work, lang)
+    script = work / f"analysis.{codegen.EXT[lang]}"
+    script.write_text(ctx["head"] + prior + banner + body, encoding="utf-8")
+    shutil.rmtree(work / "output", ignore_errors=True)
+    ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
+    (ctx["log_dir"] / f"{key}_library_log.txt").write_text(log_text, encoding="utf-8")
+    if ran and not _section_problems(work, sec):
+        job.step(key, "done", "LASDA test library")
+        return banner + body, True, ""
+    return body, False, _tail(log_text, 15)
 
 
 def _with_dataset_guard(body, lang):

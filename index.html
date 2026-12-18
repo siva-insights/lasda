@@ -327,6 +327,7 @@
     .code-sec pre { margin: 0 14px 14px; max-height: 360px; overflow: auto; padding: 10px 12px; background: #101828; color: #e4e7ec; border-radius: var(--r-sm); font-family: var(--font-mono); font-size: 0.75rem; }
     .code-sec .sec-title { font-weight: 600; }
     .code-sec .sec-sum { display: block; font-size: var(--text-sm); color: var(--text-3); font-weight: 400; }
+    .model-box { padding: 12px 14px; border: 1px solid var(--accent-border); border-radius: var(--r-md); background: var(--accent-soft); }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
   </style>
   <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
@@ -428,6 +429,7 @@
               </div>
             </div>
             <p id="localModelInfo" class="hint"></p>
+            <div id="sizeWarning" class="note is-warn" hidden></div>
           </div>
 
           <div id="cloudBox" style="margin-top:16px" hidden>
@@ -651,7 +653,7 @@
         </div>
         <div class="step-footer">
           <div class="row">
-            <button type="button" id="recheckBtn" disabled>Check variable names</button>
+            <button type="button" id="recheckBtn" disabled title="Checks the variable names and re-applies LASDA's model rules after your edits">Check names &amp; models</button>
             <button type="button" id="downloadInfoBtn" title="Save every input of this analysis as a Word file you can load again">Download Analysis Info</button>
           </div>
           <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve the analysis plan</button>
@@ -896,6 +898,7 @@
         const pick = [want, prefer].find((m) => m && d.installed.includes(m)) || d.installed[0] || "";
         sel.value = pick;
       };
+      S.modelSizes = d.sizes || {};
       fill($("#localModel"), $("#localModel").value || saved.localModel, rec.code.name);
       fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
       const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
@@ -903,10 +906,21 @@
         : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (Models). " + pair + refresh
         : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (Models). ` + pair + refresh);
       if (fromLink) invalidate();
+      sizeWarning();
       persist();
     } catch (e) {
       info.innerHTML = "Open the LASDA Helper to see the models installed on this computer." + refresh;
     }
+  }
+  // Small local models are slow (many repair rounds) and weaker at statistics: say so before the user starts
+  function sizeWarning() {
+    const small = [["#localModel", "code"], ["#localWriter", "interpretation"]]
+      .map(([id, role]) => [ $(id).value, role, (S.modelSizes || {})[$(id).value] ])
+      .filter(([m, , b]) => m && b && b < 6.5);
+    const el = $("#sizeWarning");
+    el.hidden = !small.length || radio("mode") !== "local";
+    el.textContent = small.map(([m, role, b]) => `${m} (about ${b}B parameters) is small for the ${role} model.`).join(" ") +
+      " Expect slower runs (more repair rounds) and weaker plans and interpretation; about 7B or larger works much better.";
   }
   async function loadCloudModels() {
     const key = $("#apiKey").value.trim(), provider = $("#cloudProvider").value;
@@ -1075,12 +1089,28 @@
         <div><label>Outcome (dependent variable)</label><input type="text" data-f="dependent_variable" value="${esc(h.dependent_variable)}"></div>
         <div><label>Predictors (comma separated)</label><input type="text" data-f="independent_variables" value="${esc((h.independent_variables || []).join(", "))}"></div>
         <div><label>Controls (comma separated)</label><input type="text" data-f="controls" value="${esc((h.controls || []).join(", "))}"></div>
-        <div><label>Test or model</label><input type="text" data-f="test" value="${esc(h.test)}"></div>
+        <div><label>Moderator <span class="muted">(effect differs by)</span></label><input type="text" data-f="moderator" value="${esc(h.moderator || "")}"></div>
+        <div><label>Mediator <span class="muted">(effect works through)</span></label><input type="text" data-f="mediator" value="${esc(h.mediator || "")}"></div>
+        <div><label>Grouped by <span class="muted">(e.g. school, repeated person id)</span></label><input type="text" data-f="cluster_variable" value="${esc(h.cluster_variable || "")}"></div>
+        <div><label>Second measure <span class="muted">(paired designs)</span></label><input type="text" data-f="paired_with" value="${esc(h.paired_with || "")}"></div>
+        <div class="span-2 model-box">
+          <label>Model</label>
+          <select data-f="model">${Object.entries(S.models || {}).map(([k, l]) => `<option value="${k}" ${h.model === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+          <p class="hint" data-reason style="margin-top:6px">${h.model_reason ? (h.model_locked ? "Chosen by you. " : "Chosen by LASDA's rules: ") + esc(h.model_reason) + "." : ""}${(h.model_alternatives || []).length ? ` Alternatives: ${esc(h.model_alternatives.join(", "))}.` : ""}</p>
+          ${h.model_flag ? `<div class="note is-warn" data-flag>${esc(h.model_flag)}</div>` : ""}
+          <input type="hidden" data-f="test" value="${esc(h.test || "")}"><input type="hidden" data-f="llm_test" value="${esc(h.llm_test || "")}">
+          <input type="hidden" data-f="rationale" value="${esc(h.rationale || "")}"><input type="hidden" data-f="model_locked" value="${h.model_locked ? "1" : ""}">
+        </div>
         <div><label>Expected direction</label><select data-f="expected_direction">${DIRS.map(([v, l]) => `<option value="${v}" ${h.expected_direction === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div><label>Key quantity</label><input type="text" data-f="key_quantity" value="${esc(h.key_quantity || "")}"></div>
         <div class="span-2"><label>Assumption checks</label><input type="text" data-f="assumption_checks" value="${esc(h.assumption_checks || "")}"></div>
       </div>`;
     div.querySelector("[data-remove]").onclick = () => { div.remove(); planChanged(); };
+    div.querySelector('[data-f="model"]').addEventListener("change", (e) => {   // the researcher overrides the rule
+      div.querySelector('[data-f="model_locked"]').value = "1";
+      div.querySelector('[data-f="test"]').value = e.target.options[e.target.selectedIndex].text;
+      div.querySelector("[data-reason]").textContent = "Chosen by you.";
+    });
     div.addEventListener("input", planChanged);
     return div;
   }
@@ -1110,7 +1140,10 @@
         const f = (k) => c.querySelector(`[data-f="${k}"]`).value;
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
           independent_variables: split(f("independent_variables")), controls: split(f("controls")), test: f("test"),
-          expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"), rationale: "" };
+          expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"),
+          rationale: f("rationale"), llm_test: f("llm_test"), moderator: f("moderator").trim(), mediator: f("mediator").trim(),
+          cluster_variable: f("cluster_variable").trim(), paired_with: f("paired_with").trim(), model: f("model"),
+          model_locked: !!f("model_locked") };
       }),
     };
   }
@@ -1122,6 +1155,10 @@
   function planChanged() { if ($("#step3").classList.contains("is-done")) { done(3, false); } }
   async function recheck() {
     const d = await api("/analysis/check-plan", { profile_id: analysisProfileId(), plan: readPlan() });
+    S.models = d.models || S.models;
+    const box = $("#hypCards");
+    box.innerHTML = "";
+    d.plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
     showWarnings(d.warnings);
     return d;
   }
@@ -1224,8 +1261,13 @@
     S.jobs[kind] = job_id; localStorage.setItem("lasda_job", JSON.stringify({ kind, id: job_id }));
     let d = null;
     try {
+      const started = {};
       d = await pollJob(job_id, (j, lines) => {
-        $(`#${kind}Stage`).textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`;
+        const run = (j.steps || []).find((x) => x.status === "running");
+        if (run && !started[run.id]) started[run.id] = Date.now();
+        const slow = run && (Date.now() - started[run.id]) / 1000 > (llmConfig().provider === "ollama" ? 240 : 120);
+        $(`#${kind}Stage`).textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s` +
+          (slow ? " · This step is taking longer than usual. You can stop and try again, or choose a stronger model in Step 1." : "");
         $(`#${kind}Progress`).firstElementChild.style.width = Math.round((j.progress || 0.03) * 100) + "%";
         renderSteps($(ui.steps || `#${kind}Steps`), j.steps);
         const log = $(`#${kind}Log`); log.textContent = lines.join("\n"); log.scrollTop = log.scrollHeight;
@@ -1369,6 +1411,7 @@
     if (e.target.name === "mode") { applyMode(); invalidate(); }
     if (e.target.name === "language") { applyLanguage(); invalidate(); if (!$("#filesBox").hidden) scan(); }
     if (["localModel", "localWriter", "cloudProvider", "cloudModel", "cloudWriter", "stataPath"].includes(e.target.id)) invalidate();
+    if (["localModel", "localWriter"].includes(e.target.id) || e.target.name === "mode") sizeWarning();
     persist();
   });
   document.addEventListener("input", (e) => {
@@ -1457,6 +1500,7 @@
     try {
       const d = await api("/analysis/template");
       DEFAULT_TEMPLATE = d.template;
+      S.models = d.models;
       const chosen = saved.robustness || d.default_robustness;
       $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}>
         <span>${esc(r.label)}<small>${esc(r.detail)}</small></span></label>`).join("");

@@ -74,6 +74,24 @@ class LLMError(RuntimeError):
     pass
 
 
+class LoopDetected(LLMError):
+    """The model started repeating itself (or writing endless whitespace)."""
+
+
+def looping(text):
+    """True when the end of a reply is a repetition: endless whitespace, or the same chunk three times in a row."""
+    if len(text) > 300 and not text[-300:].strip():
+        return True
+    tail = text[-1500:]
+    for k in range(12, 400):
+        if 3 * k > len(tail):
+            break
+        a = tail[-k:]
+        if a.strip() and a == tail[-2 * k:-k] == tail[-3 * k:-2 * k] and len(set(a)) > 2:
+            return True
+    return False
+
+
 class LLMConfig:
     def __init__(self, provider, model, api_key=None, num_ctx=None):
         if provider not in PROVIDERS:
@@ -97,13 +115,22 @@ class LLMConfig:
         return cls(d.get("provider", "ollama"), d.get("model"), d.get("api_key"), d.get("num_ctx"))
 
 
-def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, timeout=1800, job=None, on_progress=None):
+def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, timeout=1800, job=None, on_progress=None,
+         schema=None):
     """Send one system + user prompt; return the reply text.
 
     Local and Claude replies stream: on_progress(tokens_so_far) is called as text arrives, and a stopped job ends the
     call at once instead of waiting for the model to finish."""
     if cfg.provider == "ollama":
-        return _ollama(cfg, system, user, want_json, seed, timeout, job, on_progress)
+        try:
+            return _ollama(cfg, system, user, schema or want_json, seed, timeout, job, on_progress)
+        except LoopDetected:
+            if job:
+                job.say(f"{cfg.model} started repeating itself; asking again with a different seed")
+            try:   # a fresh sample nearly always gets past a loop
+                return _ollama(cfg, system, user, schema or want_json, (seed or 0) + 7919, timeout, job, on_progress, temperature=0.7)
+            except LoopDetected:
+                raise LLMError(f"{cfg.model} kept repeating itself. Try again, or choose a larger model.")
     if cfg.provider == "anthropic":
         return _anthropic(cfg, system, user, timeout, job, on_progress)
     if job:
@@ -115,9 +142,10 @@ def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, tim
     raise LLMError("Unknown provider")
 
 
-def chat_json(cfg, system, user, seed=None, retries=1, job=None, on_progress=None):
-    """chat() and parse a JSON object from the reply, asking once more if the reply is not JSON."""
-    reply = chat(cfg, system, user, want_json=True, seed=seed, job=job, on_progress=on_progress)
+def chat_json(cfg, system, user, seed=None, retries=1, job=None, on_progress=None, schema=None):
+    """chat() and parse a JSON object from the reply, asking once more if the reply is not JSON.
+    With a schema, a local model is held to that exact shape (and stops when the object is complete)."""
+    reply = chat(cfg, system, user, want_json=True, seed=seed, job=job, on_progress=on_progress, schema=schema)
     for attempt in range(retries + 1):
         try:
             return parse_json_object(reply), reply
@@ -126,7 +154,7 @@ def chat_json(cfg, system, user, seed=None, retries=1, job=None, on_progress=Non
                 raise LLMError("The model did not return valid JSON. Reply started with: " + reply[:300])
             reply = chat(cfg, system, user + "\n\nYour previous reply was not valid JSON. "
                          "Reply with one JSON object only, no prose, no code fences.", want_json=True, seed=seed,
-                         job=job, on_progress=on_progress)
+                         job=job, on_progress=on_progress, schema=schema)
 
 
 def parse_json_object(text):
@@ -154,15 +182,18 @@ def _estimate_ctx(*texts):
 
 # ---------- Ollama ----------
 
-def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=None):
+def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=None, temperature=0.2):
     body = {
         "model": cfg.model, "stream": True, "keep_alive": KEEP_ALIVE,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "options": {"temperature": 0.2, "num_ctx": cfg.num_ctx or _estimate_ctx(system, user), "num_predict": MAX_REPLY_TOKENS},
+        "options": {"temperature": temperature, "num_ctx": cfg.num_ctx or _estimate_ctx(system, user),
+                    "num_predict": MAX_REPLY_TOKENS},   # only a safety net: loops are caught by looping() below
     }
     if seed is not None:
         body["options"]["seed"] = int(seed)
-    if want_json:
+    if isinstance(want_json, dict):
+        body["format"] = want_json        # a JSON schema: the reply must have exactly this shape
+    elif want_json:
         body["format"] = "json"
     try:
         r = requests.post(f"{OLLAMA_URL}/api/chat", json=body, stream=True, timeout=(10, timeout))
@@ -188,6 +219,8 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
                 tokens += 1
                 if on_progress and tokens % 20 == 0:
                     on_progress(tokens)
+                if tokens % 25 == 0 and looping("".join(parts[-400:])):
+                    raise LoopDetected(cfg.model)   # closing the stream stops the generation in Ollama
             if msg.get("done"):
                 break
     return "".join(parts)
@@ -236,6 +269,20 @@ def ollama_models_detail():
         return [{"name": m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1)} for m in r.json().get("models", [])]
     except Exception:
         return []
+
+
+def model_size_b(model):
+    """Approximate size in billions of parameters, from Ollama's details or the model name (e.g. qwen3:8b, gemma4:e2b)."""
+    try:
+        r = requests.post(f"{OLLAMA_URL}/api/show", json={"model": model}, timeout=5)
+        ps = ((r.json().get("details") or {}).get("parameter_size") or "") if r.ok else ""
+        m = re.match(r"([0-9.]+)\s*([BM])", ps)
+        if m:
+            return round(float(m.group(1)) / (1000 if m.group(2) == "M" else 1), 1)
+    except Exception:
+        pass
+    m = re.search(r"[:\-_]e?([0-9.]+)b\b", model.lower())
+    return float(m.group(1)) if m else None
 
 
 def ollama_delete(model):

@@ -86,6 +86,20 @@ def header(language, prof, model_desc, seed, alpha):
     return {"python": _py_header, "r": _r_header, "stata": _stata_header}[language](prof, model_desc, seed, alpha, stamp)
 
 
+LIBRARY = {"python": "lasda_tests.py", "r": "lasda_tests.R"}
+
+
+def install_library(folder, language):
+    """Put the LASDA test library next to a script (the script loads it from there)."""
+    import shutil
+    from pathlib import Path
+    name = LIBRARY.get(language)
+    if name:
+        src = Path(__file__).resolve().parent / "library" / name
+        if src.exists():
+            shutil.copy2(src, Path(folder) / name)
+
+
 def _datasets(prof):
     return [d for d in prof["datasets"] if not d.get("error")]
 
@@ -193,6 +207,8 @@ def _py_header(prof, model, seed, alpha, stamp):
         "            row.update(mean=None, sd=None, min=None, max=None, levels='; '.join(f'{k} ({v})' for k, v in top.items()))",
         "        rows.append(row)",
         "    return pd.DataFrame(rows)",
+        "# The LASDA test library (lasda_tests.py, next to this script): tested functions for the common models",
+        'exec((Path(__file__).resolve().parent / "lasda_tests.py").read_text(encoding="utf-8"), globals())',
         "",
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
@@ -298,6 +314,8 @@ def _r_header(prof, model, seed, alpha, stamp):
         "  })",
         "  do.call(rbind, rows)",
         "}",
+        "# The LASDA test library (lasda_tests.R, next to this script): tested functions for the common models",
+        'source("lasda_tests.R")',
         "",
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
