@@ -1,0 +1,216 @@
+"""The "Analysis Info" Word file: every input of an analysis, readable by people and loadable by LASDA.
+
+Download Analysis Info writes it; Load Analysis Config reads it back (also after the user edits it in Word).
+The layout is plain headings and "Key: value" lines, so it survives editing. API keys are never written.
+"""
+import re
+from datetime import datetime
+
+from docx import Document
+from docx.shared import Pt, RGBColor
+
+from .config import LASDA_VERSION
+
+LANGS = {"python": "Python", "r": "R", "stata": "Stata"}
+PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
+             "openrouter": "OpenRouter"}
+DIRECTIONS = ("positive", "negative", "difference", "none")
+
+
+def safe_name(name):
+    """A file-name-safe version of the analysis name (letters, digits, - and _)."""
+    s = re.sub(r"[^A-Za-z0-9_-]+", "_", str(name or "").strip()).strip("_")[:40]
+    return s or "Untitled"
+
+
+def stamp(dt=None):
+    return (dt or datetime.now()).strftime("%Y-%m-%d_%H%M")
+
+
+def file_names(analysis_name, dt=None):
+    n, t = safe_name(analysis_name), stamp(dt)
+    return {"report": f"LASDA_{n}_Analysis_{t}.docx", "info": f"LASDA_{n}_Analysis_Info_{t}.docx",
+            "zip": f"LASDA_{n}_Replication_{t}", "folder": f"{n}_{(dt or datetime.now()).strftime('%Y-%m-%d_%H%M%S')}"}
+
+
+# ---------- Writing ----------
+
+def _h(doc, text, level):
+    h = doc.add_heading(text, level=level)
+    for r in h.runs:
+        r.font.color.rgb = RGBColor(0x23, 0x46, 0xC4)
+
+
+def _kv(doc, key, value):
+    p = doc.add_paragraph()
+    p.add_run(f"{key}: ").bold = True
+    p.add_run(str(value if value is not None else ""))
+
+
+def _lines(doc, text):
+    """Text exactly as entered: one paragraph per line, blank lines kept."""
+    for line in str(text or "").split("\n"):
+        p = doc.add_paragraph(line)
+        for r in p.runs:
+            r.font.size = Pt(10.5)
+
+
+def build(path, cfg):
+    doc = Document()
+    doc.styles["Normal"].font.name = "Calibri"
+    _h(doc, "LASDA Analysis Info", 0)
+    doc.add_paragraph(f"Saved {datetime.now().strftime('%Y-%m-%d %H:%M')} with LASDA {LASDA_VERSION}. To restore this "
+                      "analysis, use Load Analysis Config in Step 2 of LASDA. You may edit the text in Word first; keep "
+                      "the headings and the words before each colon.").runs[0].italic = True
+
+    _h(doc, "Analysis", 1)
+    _kv(doc, "Analysis name", cfg.get("analysis_name", ""))
+
+    _h(doc, "LLM setup", 1)
+    provider = cfg.get("provider", "ollama")
+    _kv(doc, "Model source", PROVIDERS.get(provider, provider))
+    _kv(doc, "Model", cfg.get("model", ""))
+    _kv(doc, "Analysis language", LANGS.get(cfg.get("language", "python"), cfg.get("language", "")))
+    if cfg.get("stata_path"):
+        _kv(doc, "Stata path", cfg["stata_path"])
+    doc.add_paragraph("API keys are never saved in this file.").runs[0].italic = True
+
+    _h(doc, "Data", 1)
+    _kv(doc, "Data folder", cfg.get("folder", ""))
+    _kv(doc, "Data files", "; ".join(cfg.get("files") or []))
+    _kv(doc, "Example rows shared with the model", "yes" if cfg.get("include_samples") else "no")
+
+    _h(doc, "Settings", 1)
+    _kv(doc, "Significance level", cfg.get("alpha", 0.05))
+    _kv(doc, "Random seed", cfg.get("seed", 42))
+    _kv(doc, "Repair attempts per section", cfg.get("max_attempts", 4))
+
+    _h(doc, "Hypotheses", 1)
+    _lines(doc, cfg.get("hypotheses", ""))
+    _h(doc, "General instructions", 1)
+    _lines(doc, cfg.get("instructions", ""))
+
+    plan = cfg.get("plan")
+    if plan:
+        _h(doc, "Approved analysis plan", 1)
+        if cfg.get("approved_at"):
+            _kv(doc, "Approved at", cfg["approved_at"])
+        _kv(doc, "Report title", plan.get("title", ""))
+        _h(doc, "Data preparation", 2)
+        _lines(doc, plan.get("data_preparation", ""))
+        _h(doc, "Descriptive statistics", 2)
+        _lines(doc, plan.get("descriptives", ""))
+        _h(doc, "Figures", 2)
+        _lines(doc, "\n".join(plan.get("figures") or []))
+        for h in plan.get("hypotheses", []):
+            _h(doc, f"Hypothesis {h.get('id', '')}", 2)
+            _kv(doc, "Statement", h.get("statement", ""))
+            _kv(doc, "Outcome", h.get("dependent_variable", ""))
+            _kv(doc, "Predictors", ", ".join(h.get("independent_variables") or []))
+            _kv(doc, "Controls", ", ".join(h.get("controls") or []))
+            _kv(doc, "Test or model", h.get("test", ""))
+            _kv(doc, "Expected direction", h.get("expected_direction", ""))
+            _kv(doc, "Key quantity", h.get("key_quantity", ""))
+            _kv(doc, "Assumption checks", h.get("assumption_checks", ""))
+    doc.save(path)
+
+
+# ---------- Reading ----------
+
+def _sections(doc):
+    """[(level, heading, [paragraph texts])] in document order."""
+    out, cur = [], None
+    for p in doc.paragraphs:
+        style = p.style.name if p.style is not None else ""
+        m = re.match(r"Heading (\d)", style)
+        if style == "Title":
+            continue
+        if m:
+            cur = (int(m.group(1)), p.text.strip(), [])
+            out.append(cur)
+        elif cur is not None:
+            cur[2].append(p.text)
+    return out
+
+
+def _kv_of(lines):
+    d = {}
+    for line in lines:
+        if ": " in line:
+            k, v = line.split(": ", 1)
+            d[k.strip().lower()] = v.strip()
+        elif line.strip().endswith(":"):
+            d[line.strip()[:-1].strip().lower()] = ""
+    return d
+
+
+def _text(lines):
+    return "\n".join(lines)
+
+
+def _split(v):
+    return [x.strip() for x in re.split(r"[;,]", v or "") if x.strip()]
+
+
+def parse(path):
+    doc = Document(path)
+    secs = _sections(doc)
+    if not any(h.lower() == "hypotheses" for _, h, _ in secs):
+        raise ValueError("This is not a LASDA Analysis Info file (no Hypotheses heading).")
+    cfg = {"plan": None}
+    plan = None
+    for level, head, lines in secs:
+        key = head.lower()
+        kv = _kv_of(lines)
+        if level == 1 and key == "analysis":
+            cfg["analysis_name"] = kv.get("analysis name", "")
+        elif level == 1 and key == "llm setup":
+            src = kv.get("model source", "")
+            cfg["provider"] = next((k for k, v in PROVIDERS.items() if v.lower() == src.lower() or k == src.lower()), "ollama")
+            cfg["mode"] = "local" if cfg["provider"] == "ollama" else "cloud"
+            cfg["model"] = kv.get("model", "")
+            lang = kv.get("analysis language", "Python")
+            cfg["language"] = next((k for k, v in LANGS.items() if v.lower() == lang.lower()), "python")
+            cfg["stata_path"] = kv.get("stata path", "")
+        elif level == 1 and key == "data":
+            cfg["folder"] = kv.get("data folder", "")
+            cfg["files"] = [f.strip() for f in kv.get("data files", "").split(";") if f.strip()]
+            cfg["include_samples"] = kv.get("example rows shared with the model", "no").lower().startswith("y")
+        elif level == 1 and key == "settings":
+            cfg["alpha"] = _num(kv.get("significance level"), 0.05)
+            cfg["seed"] = int(_num(kv.get("random seed"), 42))
+            cfg["max_attempts"] = int(_num(kv.get("repair attempts per section"), 4))
+        elif level == 1 and key == "hypotheses":
+            cfg["hypotheses"] = _text(lines)
+        elif level == 1 and key == "general instructions":
+            cfg["instructions"] = _text(lines)
+        elif level == 1 and key == "approved analysis plan":
+            plan = {"title": kv.get("report title", ""), "data_preparation": "", "descriptives": "", "figures": [],
+                    "hypotheses": []}
+            cfg["approved_at"] = kv.get("approved at") or None
+        elif level == 2 and plan is not None:
+            if key == "data preparation":
+                plan["data_preparation"] = _text(lines).strip("\n")
+            elif key == "descriptive statistics":
+                plan["descriptives"] = _text(lines).strip("\n")
+            elif key == "figures":
+                plan["figures"] = [x for x in lines if x.strip()]
+            elif key.startswith("hypothesis "):
+                direction = kv.get("expected direction", "difference").lower()
+                plan["hypotheses"].append({
+                    "id": head.split(" ", 1)[1].strip(), "statement": kv.get("statement", ""),
+                    "dependent_variable": kv.get("outcome", ""), "independent_variables": _split(kv.get("predictors")),
+                    "controls": _split(kv.get("controls")), "test": kv.get("test or model", ""),
+                    "expected_direction": direction if direction in DIRECTIONS else "difference",
+                    "key_quantity": kv.get("key quantity", ""), "assumption_checks": kv.get("assumption checks", ""),
+                    "rationale": ""})
+    if plan and plan["hypotheses"]:
+        cfg["plan"] = plan
+    return cfg
+
+
+def _num(v, default):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default

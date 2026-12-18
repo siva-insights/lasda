@@ -11,10 +11,10 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import engine, env_manager, llm, profiler
+from lasda_core import analysis_info, engine, env_manager, llm, profiler
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, start_job
 
@@ -255,6 +255,8 @@ class RunRequest(AnalysisSettings):
     plan: dict
     max_attempts: int = 4
     approved_at: str | None = None   # when the researcher approved the plan (ISO time, from the page)
+    analysis_name: str = ""
+    info: dict = {}                  # the page's inputs for the Analysis Info file (no API key)
 
 
 @app.post("/analysis/run", dependencies=guard)
@@ -271,10 +273,13 @@ def analysis_run(req: RunRequest):
     def run(job):
         brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "approved_at": req.approved_at,
                  "include_samples": req.include_samples}
+        info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses,
+                "instructions": req.instructions}
         result = engine.run_analysis(job, cfg, prof, plan, req.language, req.alpha, req.seed, req.instructions,
-                                     req.include_samples, req.stata_path, max(1, min(req.max_attempts, 8)), brief=brief)
+                                     req.include_samples, req.stata_path, max(1, min(req.max_attempts, 8)), brief=brief,
+                                     info_config=info)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
-                         result["script"]})
+                         result["script"], result["info"]})
         return result
 
     return {"job_id": start_job("run", run).id}
@@ -294,6 +299,51 @@ def job_stop(job_id: str):
     if job:
         job.stop()
     return {"stopping": bool(job)}
+
+
+# ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
+
+INFO_KEYS = {"analysis_name", "mode", "provider", "model", "language", "stata_path", "folder", "files", "include_samples",
+             "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
+
+
+def _clean_info(d):
+    return {k: v for k, v in (d or {}).items() if k in INFO_KEYS}   # drops anything else, such as an API key
+
+
+class InfoRequest(BaseModel):
+    config: dict
+
+
+@app.post("/analysis-info/build", dependencies=guard)
+def analysis_info_build(req: InfoRequest):
+    import tempfile
+    cfg = _clean_info(req.config)
+    name = analysis_info.file_names(cfg.get("analysis_name"))["info"]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / name
+        analysis_info.build(path, cfg)
+        data = path.read_bytes()
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Filename": name,
+                             "Access-Control-Expose-Headers": "X-Filename"})
+
+
+class ParseRequest(BaseModel):
+    content_base64: str
+
+
+@app.post("/analysis-info/parse", dependencies=guard)
+def analysis_info_parse(req: ParseRequest):
+    import base64
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "info.docx"
+            path.write_bytes(base64.b64decode(req.content_base64))
+            return analysis_info.parse(path)
+    except Exception as e:
+        _fail(f"Could not read this file ({e}). Choose a LASDA Analysis Info .docx file.")
 
 
 # ---------- Outputs ----------

@@ -1,0 +1,69 @@
+name: Helper download counts
+
+# Private-to-the-maintainer usage count: how often the LASDA Helper was downloaded, from GitHub's own release
+# counters (each build is kept as its own release, so counts never reset).
+# See the numbers: Actions tab -> "Helper download counts" -> latest run (summary table), or the daily history in
+# downloads.csv on the "stats" branch. Runs every day; can also be started from the Actions tab.
+on:
+  schedule:
+    - cron: "5 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-stats
+  cancel-in-progress: false
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Count downloads and append today's totals to downloads.csv (stats branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" stats
+          cd stats
+          if git ls-remote --exit-code --heads origin stats >/dev/null; then
+            git checkout --quiet stats
+          else
+            git checkout --quiet --orphan stats
+            git rm -rf --quiet . || true
+            echo "Daily LASDA Helper download totals, written by a workflow. Don't edit by hand." > README.md
+            echo "date,mac_total,windows_total,total" > downloads.csv
+          fi
+          python3 - <<'PY'
+          import datetime, json, os, urllib.request
+          rels, page = [], 1
+          while True:
+              req = urllib.request.Request(f"https://api.github.com/repos/{os.environ['REPO']}/releases?per_page=100&page={page}",
+                                           headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"})
+              batch = json.load(urllib.request.urlopen(req))
+              rels += batch
+              if len(batch) < 100:
+                  break
+              page += 1
+          def total(name):
+              return sum(a["download_count"] for r in rels for a in r["assets"] if a["name"] == name)
+          mac, win = total("LASDA-Helper-mac.zip"), total("LASDA-Helper.exe")
+          today = datetime.date.today().isoformat()
+          rows = [l for l in open("downloads.csv").read().splitlines() if l and not l.startswith(today + ",")]
+          rows.append(f"{today},{mac},{win},{mac + win}")
+          open("downloads.csv", "w").write("\n".join(rows) + "\n")
+          lines = ["## LASDA Helper downloads", "", f"**Total: {mac + win}** (Mac {mac}, Windows {win}) as of {today}", "",
+                   "| Release | Published | Mac | Windows |", "|---|---|---|---|"]
+          for r in rels:
+              c = {a["name"]: a["download_count"] for a in r["assets"]}
+              lines.append(f"| {r['tag_name']} | {r['published_at'][:10]} | {c.get('LASDA-Helper-mac.zip', 0)} | {c.get('LASDA-Helper.exe', 0)} |")
+          lines += ["", "Daily history: `downloads.csv` on the `stats` branch."]
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
+          PY
+          git add -A
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Download totals $(date -u +%F)"
+          git push --quiet origin stats

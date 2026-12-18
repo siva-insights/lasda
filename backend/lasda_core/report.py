@@ -195,7 +195,8 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     for r in title.runs:
         r.font.color.rgb = ACCENT
     sub = doc.add_paragraph()
-    sub.add_run(f"Prepared with LASDA (local LLM assisted systematic data analysis) · {meta['date']}").italic = True
+    label = f"Analysis: {meta['analysis_name']} · " if meta.get("analysis_name") else ""
+    sub.add_run(f"{label}Prepared with LASDA (local LLM assisted systematic data analysis) · {meta['date']}").italic = True
 
     note = doc.add_paragraph()
     note.add_run("How to read this report. ").bold = True

@@ -126,12 +126,6 @@
     .page-head h1 { font-size: var(--text-2xl); line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; }
     .head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
     .meta-pill { display: inline-flex; align-items: center; padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface); font-size: var(--text-xs); font-weight: 550; color: var(--text-3); font-variant-numeric: tabular-nums; }
-    dialog.cite { width: min(640px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: 0 24px 48px -12px rgba(16, 24, 40, 0.28); color: var(--text); }
-    dialog.cite::backdrop { background: rgba(16, 24, 40, 0.45); }
-    .cite-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
-    .cite-body { padding: 16px 20px 20px; }
-    .cite-block { margin: 6px 0 14px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--text-sm); white-space: pre-wrap; }
-    .cite-block.mono { font-family: var(--font-mono); font-size: 0.78125rem; }
     .updated { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface); font-size: var(--text-xs); font-weight: 550; color: var(--text-3); }
     .updated::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--success-solid); }
     .page-lead { margin: 12px 0 0; max-width: 680px; color: var(--text-3); font-size: 0.96875rem; line-height: 1.6; }
@@ -141,9 +135,12 @@
     .panel-head h2 { font-size: var(--text-lg); line-height: 1.35; font-weight: 650; letter-spacing: -0.012em; }
     .panel-desc { margin: 3px 0 0; font-size: var(--text-md); color: var(--text-3); max-width: 72ch; }
     .panel-body { padding: 20px 24px 24px; }
+    .panel-head-actions { flex: none; display: flex; align-items: center; gap: 6px; align-self: center; }
+    @media (max-width: 680px) { .panel-head { flex-wrap: wrap; } .panel-head-actions { width: 100%; } }
     .step-num { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent-border); font-size: var(--text-md); font-weight: 650; }
     .panel.is-done .step-num { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
     .panel.is-locked .panel-body > :not(.lock-note) { opacity: 0.45; pointer-events: none; user-select: none; }
+    #step2.is-locked .panel-body > div:first-of-type { opacity: 1; pointer-events: auto; user-select: auto; }
     .lock-note { display: none; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-3); font-size: var(--text-sm); }
     .panel.is-locked .lock-note { display: block; }
     .sub { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }
@@ -253,8 +250,60 @@
     .add-row button { width: 100%; min-height: 46px; margin-top: 12px; border: 1.5px dashed var(--border-strong); background: var(--surface-2); box-shadow: none; color: var(--accent-text); font-weight: 600; }
     .result-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
     .result-actions button { justify-content: flex-start; min-height: 48px; text-align: left; }
+    .cite-button-wrap { margin-top: 16px; }
+    .modal { display: none; position: fixed; inset: 0; z-index: 1000; overflow-y: auto; padding: 16px; background: rgba(16, 24, 40, 0.42); overscroll-behavior: contain; }
+    .modal.is-open { display: block; }
+    .modal-content { width: min(620px, 100%); margin: min(16vh, 140px) auto 24px; background: var(--surface); border-radius: var(--r-xl); box-shadow: 0 24px 48px -12px rgba(16, 24, 40, 0.28); border: 1px solid var(--border); }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 14px 22px; border-bottom: 1px solid var(--border); }
+    .modal-header h2 { font-size: var(--text-lg); font-weight: 650; letter-spacing: -0.012em; display: flex; align-items: center; gap: 10px; }
+    .modal-header h2 .icon { color: var(--text-4); }
+    .close { width: 36px; height: 36px; min-height: 36px; padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--text-3); border-radius: var(--r-sm); }
+    #citationContent { padding: 18px 22px 22px; }
+    .citation-row { display: grid; gap: 8px; margin: 0; line-height: 1.6; }
+    .citation-style { font-size: 0.71875rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-4); }
+    .citation-row > div:last-child { padding: 14px 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text); font-size: var(--text-base); overflow-wrap: anywhere; user-select: all; }
+
+    /* Community (as in SEDG) */
+    .step-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 9px; background: var(--surface-3); color: var(--text-3); border: 1px solid var(--border); }
+    .community-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .community-header.open { margin-bottom: 16px; }
+    .community-tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-3); border-radius: var(--r-md); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+    .community-tabs button { flex: none; min-height: 34px; padding: 6px 14px; border: 0; border-radius: var(--r-sm); box-shadow: none; background: transparent; color: var(--text-3); font-size: var(--text-md); font-weight: 550; white-space: nowrap; }
+    .community-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.04); }
+    @media (hover: hover) and (pointer: fine) { .community-tabs button:hover:not([aria-selected="true"]) { background: rgba(255, 255, 255, 0.6); color: var(--text); border: 0; } }
+    @media (max-width: 600px) { .community-tabs { display: flex; flex-wrap: wrap; width: 100%; } .community-tabs button { flex: 1 1 auto; } }
+    .community-minimize { margin-left: auto; }
+    .community-hint { margin: 10px 0 0; color: var(--text-3); font-size: var(--text-sm); }
+    .community-intro { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-md); max-width: 620px; }
+    .community-footnote { margin: 14px 0 0; color: var(--text-3); font-size: var(--text-sm); }
+    .community-actions { margin-bottom: 12px; }
+    .community-form { display: grid; gap: 10px; padding: 14px; margin-bottom: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg); }
+    .community-check { display: flex; gap: 10px; align-items: flex-start; margin: 0; font-size: var(--text-sm); font-weight: 400; color: var(--text-3); cursor: pointer; }
+    .community-check input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; }
+    #issueStatus { margin-top: 0; }
+    #conversationNotice { margin: 0 0 12px; }
+    .topic-list, .research-list { display: flex; flex-direction: column; gap: 8px; }
+    .topic-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+    .topic-card > button { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 12px 14px; background: transparent; border: 0; box-shadow: none; border-radius: var(--r-md); text-align: left; color: var(--text); }
+    .topic-card > button:active { transform: none; }
+    @media (hover: hover) and (pointer: fine) { .topic-card > button:hover { background: var(--surface-2); border: 0; } }
+    .topic-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--text); }
+    .topic-meta { flex: 0 1 auto; text-align: right; font-size: var(--text-xs); font-weight: 400; color: var(--text-3); }
+    .topic-thread { border-top: 1px solid var(--border); padding: 10px 14px 12px; }
+    .topic-thread .giscus { min-height: 120px; }
+    .topic-empty { color: var(--text-3); font-size: var(--text-sm); padding: 8px 2px; }
+    .topic-empty.is-warn { padding: 10px 12px; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: var(--r-md); }
+    .research-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 14px; }
+    .research-item a.research-title { font-weight: 600; color: var(--text); text-decoration: none; }
+    .research-meta { font-size: var(--text-sm); color: var(--text-3); margin-top: 4px; }
+    .research-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; font-size: var(--text-sm); color: var(--text-3); }
+    .comment-input-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    .comment-post-btn { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    @media (hover: hover) and (pointer: fine) { .comment-post-btn:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
   </style>
+  <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
+  <script data-goatcounter="https://lasda.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
   <nav class="nav" aria-label="Steps">
@@ -263,10 +312,11 @@
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2346c4"/><rect x="7" y="17" width="4" height="8" rx="1" fill="#fff"/><rect x="14" y="12" width="4" height="13" rx="1" fill="#fff"/><rect x="21" y="8" width="4" height="17" rx="1" fill="#b9cbf5"/></svg>LASDA
       </a>
       <div class="nav-links">
-        <a href="#step1" data-step="1"><span class="nav-step">1</span>Setup</a>
+        <a href="#step1" data-step="1"><span class="nav-step">1</span>LLM Setup</a>
         <a href="#step2" data-step="2"><span class="nav-step">2</span>Data</a>
         <a href="#step3" data-step="3"><span class="nav-step">3</span>Instructions &amp; plan</a>
         <a href="#step4" data-step="4"><span class="nav-step">4</span>Run &amp; report</a>
+        <a href="#community">Community</a>
       </div>
       <div id="helperPill" class="helper-pill" role="status" title="Whether this page can reach the LASDA Helper app on this computer"><span>Helper not running</span></div>
     </div>
@@ -276,12 +326,11 @@
     <header class="page-head">
       <p class="page-eyebrow">For researchers and analysts</p>
       <h1>Local LLM Assisted Systematic Data Analysis (LASDA)</h1>
-      <div class="head-meta">
-        <span class="updated" id="lastUpdated" hidden></span>
-        <span class="meta-pill" id="downloadStats" hidden title="Downloads of the LASDA Helper, counted by GitHub across all builds"></span>
-        <button type="button" class="btn-sm" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
-      </div>
+      <div class="head-meta"><span class="updated" id="lastUpdated" hidden></span></div>
       <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R or Stata. With a local model, your data never leaves your computer.</p>
+      <div class="cite-button-wrap">
+        <button type="button" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
+      </div>
     </header>
 
     <div class="callout" role="note">
@@ -294,14 +343,14 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">1</span>
         <div class="panel-head-text">
-          <h2 id="step1Title">Setup</h2>
+          <h2 id="step1Title">LLM Setup</h2>
           <p class="panel-desc">Install the helper app, choose where the model runs and which language the analysis is written in, then validate. One-time setup; LASDA remembers your choices.</p>
         </div>
       </div>
       <div class="panel-body">
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">1.1</span>Install the LASDA Helper</h3>
-          <p class="hint">The helper is a small app that runs on your computer. It reads your data folder, talks to the model, runs the analysis code and writes the report. Keep it open while you use LASDA.</p>
+          <p class="hint">A small app on your computer that reads your data, talks to the model, runs the code and writes the report.</p>
           <div class="download-grid">
             <a class="download-card" href="https://github.com/siva-insights/lasda/releases/latest/download/LASDA-Helper-mac.zip" download>
               <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
@@ -313,25 +362,11 @@
             </a>
           </div>
           <details class="setup-tip" id="openingTips">
-            <summary>LASDA Helper Mac/Windows opening tips</summary>
-            <p>The helper is not signed with an Apple or Microsoft developer certificate yet, so both systems warn the first time you open it. That is expected; these steps let it open.</p>
-            <p><strong>Mac</strong> (Apple silicon: M1 or newer)</p>
-            <ol>
-              <li>Double-click <strong>LASDA-Helper-mac.zip</strong> to unzip it, and keep <strong>LASDA Helper.app</strong> in your Downloads folder.</li>
-              <li>If macOS says <em>“Apple could not verify ‘LASDA Helper’ is free of malware”</em> or <em>“LASDA Helper is damaged and can’t be opened”</em>, click <strong>Done</strong> (not Move to Trash). Open <strong>Terminal</strong> (press ⌘ Space, type Terminal) and run:
-                <code class="block">xattr -dr com.apple.quarantine ~/Downloads/LASDA\ Helper.app</code>
-                If you moved the app somewhere else, type <code>xattr -dr com.apple.quarantine </code> (with the space at the end), drag the app onto the Terminal window, and press Return.</li>
-              <li>Or, without Terminal: open <strong>System Settings → Privacy &amp; Security</strong>, scroll down to <em>“LASDA Helper was blocked”</em>, click <strong>Open Anyway</strong> and enter your password.</li>
-              <li>Open <strong>LASDA Helper.app</strong>. The first start takes 10 to 20 seconds.</li>
-            </ol>
-            <p><strong>Windows</strong></p>
-            <ol>
-              <li>If the browser warns about the download, choose <strong>Keep</strong>.</li>
-              <li>If Windows shows <em>“Windows protected your PC”</em>, click <strong>More info</strong>, then <strong>Run anyway</strong>. The first start takes up to 30 seconds while it unpacks.</li>
-              <li>If antivirus software quarantines <strong>LASDA-Helper.exe</strong>, restore it and mark it as allowed.</li>
-            </ol>
-            <p><strong>Is it running?</strong> A small window says <strong>LASDA Helper is running</strong> and a browser tab opens at <strong>localhost:8765</strong>. You can also open <a href="http://localhost:8765/health" target="_blank" rel="noopener">localhost:8765/health</a>: if you see <code>{"helper_running": true, …}</code>, the helper is ready and the pill at the top right of this page turns green. Keep the helper window open while you use LASDA.</p>
-            <p><strong>Still red?</strong> Use Chrome, Edge or Firefox: Safari can block a web page from talking to an app on your own computer. Or skip the website entirely and use the copy of LASDA the helper serves at <a href="http://localhost:8765" target="_blank" rel="noopener">localhost:8765</a>. If port 8765 is taken, quit any other copy of the helper and open it again.</p>
+            <summary>LASDA Helper Mac/Windows opening tip</summary>
+            <p><strong>Windows:</strong> If Windows shows a security warning, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+            <p><strong>Mac</strong> (M1 or newer): After downloading, keep the extracted <strong>LASDA Helper.app</strong> in your Downloads folder. If macOS says “Apple could not verify LASDA Helper is free of malware,” click <strong>Done</strong>, then open Terminal and run:</p>
+            <code class="block">xattr -dr com.apple.quarantine ~/Downloads/LASDA\ Helper.app</code>
+            <p>Then open <strong>LASDA Helper.app</strong>. A browser tab should open at <strong>localhost:8765</strong>, and the pill at the top right turns green. Still blocked? Use Chrome, Edge or Firefox, or open <a href="http://localhost:8765" target="_blank" rel="noopener">localhost:8765</a> directly.</p>
           </details>
           <div id="helperNote" class="note"></div>
         </div>
@@ -444,11 +479,20 @@
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
           <h2 id="step2Title">Data</h2>
-          <p class="panel-desc">Choose the folder with your data. LASDA reads CSV, TSV, Excel (.xlsx), Stata (.dta), SPSS (.sav) and, for Python, Parquet files.</p>
+          <p class="panel-desc">Name the analysis and choose the folder with your data (CSV, TSV, Excel, Stata .dta, SPSS .sav; Parquet for Python).</p>
+        </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn-sm" id="loadConfigBtn" title="Restore every input from a Download Analysis Info (.docx) file">Load Analysis Config</button>
+          <input type="file" id="configFile" accept=".docx" hidden>
         </div>
       </div>
       <div class="panel-body">
-        <p class="lock-note">Validate the setup in Step 1 first.</p>
+        <p class="lock-note">Validate the LLM setup in Step 1 first. (Load Analysis Config works now.)</p>
+        <div style="margin-bottom:16px">
+          <label for="analysisName">Analysis name</label>
+          <input type="text" id="analysisName" maxlength="60" placeholder="e.g. Customer Loyalty Study">
+          <p class="hint" style="margin-top:6px">Names the outputs, e.g. <span id="namePreview">LASDA_Customer_Loyalty_Study_Analysis_2026-12-18_0930.docx</span>.</p>
+        </div>
         <label for="folder">Data folder</label>
         <div class="row">
           <input type="text" id="folder" class="grow" placeholder="/Users/you/Research/study1   or   C:\Users\you\Research\study1">
@@ -524,7 +568,10 @@
           </div>
         </div>
         <div class="step-footer">
-          <button type="button" id="recheckBtn" disabled>Check variable names</button>
+          <div class="row">
+            <button type="button" id="recheckBtn" disabled>Check variable names</button>
+            <button type="button" id="downloadInfoBtn" title="Save every input of this analysis as a Word file you can load again">Download Analysis Info</button>
+          </div>
           <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve plan &amp; continue</button>
         </div>
       </div>
@@ -556,17 +603,80 @@
       </div>
     </section>
 
-    <dialog class="cite" id="citeDialog" aria-labelledby="citeTitle">
-      <div class="cite-head"><h2 id="citeTitle" style="font-size:var(--text-lg)">Cite LASDA</h2><button type="button" class="btn-ghost btn-sm" id="citeClose">Close</button></div>
-      <div class="cite-body">
-        <p class="hint">If you use LASDA in your research, please cite it.</p>
-        <div class="row" style="justify-content:space-between"><b>APA</b><button type="button" class="btn-sm" data-copy="citeApa">Copy</button></div>
-        <div class="cite-block" id="citeApa"></div>
-        <div class="row" style="justify-content:space-between"><b>BibTeX</b><button type="button" class="btn-sm" data-copy="citeBib">Copy</button></div>
-        <div class="cite-block mono" id="citeBib"></div>
-        <p class="hint">GitHub also shows these under <a href="https://github.com/siva-insights/lasda" target="_blank" rel="noopener">“Cite this repository”</a> on the repository page.</p>
+    <div id="citationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="citationTitle">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 id="citationTitle"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite</h2>
+          <button type="button" class="close" id="citeClose" aria-label="Close"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <div id="citationContent">
+          <div class="citation-row">
+            <div class="citation-style">Cite</div>
+            <div>Mariappan, S. S. (2026). LASDA: Local LLM Assisted Systematic Data Analysis. https://github.com/siva-insights/lasda</div>
+          </div>
+        </div>
       </div>
-    </dialog>
+    </div>
+
+    <!-- Community: Raise an issue · Join the conversation · Research using LASDA (as in SEDG) -->
+    <section class="panel" id="community" aria-labelledby="communityTitle">
+      <div class="panel-head">
+        <span class="step-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.7A8 8 0 1 1 21 12z"/></svg></span>
+        <div class="panel-head-text">
+          <h2 id="communityTitle">Community</h2>
+          <p class="panel-desc">Report a problem, talk with other researchers, or find research that uses LASDA.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="community-header" id="communityHeader">
+          <div class="community-tabs" role="tablist" aria-label="Community">
+            <button type="button" role="tab" id="tabIssue" aria-controls="panelIssue" aria-selected="false" aria-expanded="false" onclick="showCommunityTab('issue')">Raise an issue</button>
+            <button type="button" role="tab" id="tabConversation" aria-controls="panelConversation" aria-selected="false" aria-expanded="false" tabindex="-1" onclick="showCommunityTab('conversation')">Join the conversation</button>
+            <button type="button" role="tab" id="tabResearch" aria-controls="panelResearch" aria-selected="false" aria-expanded="false" tabindex="-1" onclick="showCommunityTab('research')">Research using LASDA</button>
+          </div>
+          <button type="button" class="community-minimize btn-sm btn-ghost" id="communityMinimize" onclick="minimizeCommunity()" title="Minimise this section" hidden>Minimise</button>
+        </div>
+        <p class="community-hint" id="communityHint">Click a tab to report an issue, join the conversation, or see research that uses LASDA.</p>
+
+        <div id="panelIssue" role="tabpanel" aria-labelledby="tabIssue" hidden>
+          <p class="community-intro">Found a problem or have a suggestion? Describe it below. It's sent to the LASDA administrator as a GitHub issue, and we'll look into it shortly.</p>
+          <div class="community-form">
+            <input type="text" id="issueTitle" maxlength="120" placeholder="Short title (e.g. The R run stops at H2 with a local model)" aria-label="Issue title">
+            <textarea id="issueDescription" rows="5" maxlength="4000" placeholder="What happened? What did you expect? Steps to reproduce, if you can." aria-label="Issue description"></textarea>
+            <label class="community-check"><input type="checkbox" id="issueIncludeDetails" checked>
+              Add technical details (LASDA version, browser, selected model and language, error on screen). Never your API key, data or hypotheses.</label>
+            <div class="comment-input-actions"><button class="comment-post-btn" type="button" onclick="submitIssue()">Continue on GitHub to submit</button></div>
+            <div id="issueStatus" class="note" hidden></div>
+          </div>
+          <p class="community-footnote">Submitting needs a free GitHub account. Your issue is public on GitHub so others with the same problem can follow the fix.</p>
+        </div>
+
+        <div id="panelConversation" role="tabpanel" aria-labelledby="tabConversation" hidden>
+          <p class="community-intro">Discuss LLM-assisted data analysis with other researchers. Anyone can read; to post, reply or react, sign in with GitHub inside a topic. Conversations are stored in LASDA's <a href="https://github.com/siva-insights/lasda/discussions" target="_blank" rel="noopener">GitHub Discussions</a>.</p>
+          <div id="conversationNotice" class="note" hidden></div>
+          <div class="community-actions"><button type="button" class="comment-post-btn" id="newTopicBtn" onclick="toggleNewTopicForm(true)">+ Start a topic</button></div>
+          <div id="newTopicForm" class="community-form" hidden>
+            <input type="text" id="newTopicTitle" maxlength="120" placeholder="Topic title (e.g. Which local model works best?)" aria-label="Topic title">
+            <div class="comment-input-actions">
+              <button type="button" onclick="toggleNewTopicForm(false)">Cancel</button>
+              <button class="comment-post-btn" type="button" onclick="startNewTopic()">Open topic</button>
+            </div>
+          </div>
+          <div id="topicList" class="topic-list"></div>
+        </div>
+
+        <div id="panelResearch" role="tabpanel" aria-labelledby="tabResearch" hidden>
+          <p class="community-intro">Research papers that cite or use LASDA, found automatically through <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>.</p>
+          <div id="researchList" class="research-list"></div>
+          <div id="researchPager" class="research-pager" hidden>
+            <button type="button" id="researchPrev" onclick="changeResearchPage(-1)">&lsaquo; Previous</button>
+            <span id="researchPageInfo"></span>
+            <button type="button" id="researchNext" onclick="changeResearchPage(1)">Next &rsaquo;</button>
+          </div>
+          <p class="community-footnote">Missing a paper that uses LASDA? <a href="#community" onclick="event.preventDefault(); showCommunityTab('issue'); document.getElementById('issueTitle').focus();">Let us know under Raise an issue</a>.</p>
+        </div>
+      </div>
+    </section>
 
     <p class="footer">LASDA · Siva Shanmugam Mariappan · Licensed under the <a href="https://github.com/siva-insights/lasda/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/siva-insights/lasda">Source on GitHub</a></p>
   </main>
@@ -586,7 +696,7 @@
     const keep = {
       mode: radio("mode"), language: radio("language"), localModel: currentLocalModel() || saved.localModel,
       provider: $("#cloudProvider").value, cloudModel: $("#cloudModel").value || saved.cloudModel, stataPath: $("#stataPath").value,
-      folder: $("#folder").value, hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -632,8 +742,7 @@
     pill.classList.toggle("is-on", on);
     pill.querySelector("span").textContent = on ? "Helper connected" : "Helper not running";
     setNote($("#helperNote"), on ? "The LASDA Helper is running and connected." :
-      "The LASDA Helper is not running. Download it above, open it, and keep its window open. Trouble opening it? See the opening tips above.", on ? "success" : "warn");
-    if (!on && !S.tipsShown) { S.tipsShown = true; $("#openingTips").open = true; }
+      "The LASDA Helper is not running. Download it above, open it, and keep its window open (see the opening tip).", on ? "success" : "warn");
   }
   async function checkHelper() {
     try {
@@ -955,7 +1064,8 @@
     const t0 = Date.now();
     try {
       const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
-        approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions });
+        approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions,
+        analysis_name: $("#analysisName").value.trim(), info: collectInfo() });
       const { job_id } = await api("/analysis/run", body);
       S.runJob = job_id;
       const d = await pollJob(job_id, (j, lines) => {
@@ -995,6 +1105,7 @@
         <button type="button" class="btn-primary" data-open="${esc(r.report)}">Open the Word report</button>
         <button type="button" data-open="${esc(r.script)}">Open the replication code</button>
         <button type="button" data-reveal="${esc(r.run_dir)}">Show the output folder</button>
+        <button type="button" data-open="${esc(r.info)}">Open the Analysis Info</button>
         <button type="button" data-download="${esc(r.replication_zip)}">Download the replication package (.zip)</button>
       </div>`;
   }
@@ -1016,7 +1127,7 @@
     if (saved.mode) setRadio("mode", saved.mode);
     if (saved.language) setRadio("language", saved.language);
     if (saved.provider) $("#cloudProvider").value = saved.provider;
-    ["stataPath", "folder", "hypotheses", "instructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
+    ["analysisName", "stataPath", "folder", "hypotheses", "instructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
     if (saved.alpha) $("#alpha").value = saved.alpha;
     applyMode(); applyLanguage();
   }
@@ -1029,7 +1140,8 @@
   });
   document.addEventListener("input", (e) => {
     if (["localModelOther", "apiKey"].includes(e.target.id)) { invalidate(); if (e.target.id === "localModelOther") updateLocalModelInfo(); }
-    if (["hypotheses", "instructions", "folder", "seed", "maxAttempts"].includes(e.target.id)) persist();
+    if (["analysisName", "hypotheses", "instructions", "folder", "seed", "maxAttempts"].includes(e.target.id)) persist();
+    if (e.target.id === "analysisName") updateNamePreview();
     if (["hypotheses", "instructions"].includes(e.target.id)) checkBriefChanged();
   });
   document.addEventListener("click", (e) => {
@@ -1080,7 +1192,7 @@
       }
     } catch (e) { /* offline: no stamp */ }
     try {
-      // Every build is its own release, so GitHub keeps each file's download count; the newest one is "latest"
+      // The newest build's time on each download card (download counts stay on GitHub, for the maintainer)
       const r = await fetch(REPO_API + "/releases?per_page=100");
       if (r.ok) {
         const rels = (await r.json()).filter((x) => !x.draft);
@@ -1089,31 +1201,299 @@
           const a = newest.assets.find((x) => x.name === el.dataset.asset);
           if (a) el.textContent = "Built " + stamp(a.updated_at);
         });
-        const count = (name) => rels.reduce((n, rel) => n + rel.assets.filter((a) => a.name === name).reduce((m, a) => m + a.download_count, 0), 0);
-        const mac = count("LASDA-Helper-mac.zip"), win = count("LASDA-Helper.exe");
-        const el = $("#downloadStats");
-        el.textContent = `${(mac + win).toLocaleString()} helper downloads`;
-        el.title = `Downloads of the LASDA Helper counted by GitHub: Mac ${mac.toLocaleString()}, Windows ${win.toLocaleString()}`;
-        el.hidden = false;
       }
     } catch (e) { /* keep "Latest version" */ }
   }
 
-  // ---------- Cite this tool ----------
-  const CITE = { version: "0.1.0", year: "2026", url: "https://github.com/siva-insights/lasda" };
-  $("#citeApa").textContent = `Mariappan, S. S. (${CITE.year}). LASDA: Local LLM assisted systematic data analysis (Version ${CITE.version}) [Computer software]. ${CITE.url}`;
-  $("#citeBib").textContent = `@software{mariappan_lasda_${CITE.year},\n  author  = {Mariappan, Siva Shanmugam},\n  title   = {{LASDA}: Local {LLM} Assisted Systematic Data Analysis},\n  year    = {${CITE.year}},\n  version = {${CITE.version}},\n  url     = {${CITE.url}}\n}`;
-  $("#citeBtn").onclick = () => $("#citeDialog").showModal();
-  $("#citeClose").onclick = () => $("#citeDialog").close();
-  $("#citeDialog").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-  document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("#" + b.dataset.copy).textContent); b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); } catch (e) { /* clipboard blocked */ }
-  }));
+  // ---------- Analysis name, Download Analysis Info, Load Analysis Config ----------
+  const safeName = (n) => (String(n || "").trim().replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40)) || "Untitled";
+  function updateNamePreview() {
+    const d = new Date(), pad = (x) => String(x).padStart(2, "0");
+    const t = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    $("#namePreview").textContent = `LASDA_${safeName($("#analysisName").value || "Customer Loyalty Study")}_Analysis_${t}.docx`;
+  }
+  function collectInfo() {
+    const cfg = llmConfig();
+    const files = S.profile ? S.profile.datasets.filter((x) => !x.error).map((x) => x.file)
+      : [...document.querySelectorAll("#filesBody input:checked")].map((i) => i.value);
+    const editorPlan = !$("#planEditor").hidden ? readPlan() : S.plan;
+    return {
+      analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model,
+      language: radio("language"), stata_path: $("#stataPath").value, folder: $("#folder").value.trim(), files,
+      include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
+      max_attempts: parseInt($("#maxAttempts").value || "4", 10), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
+    };
+  }
+  async function downloadInfo() {
+    try {
+      const r = await fetch(HELPER + "/analysis-info/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ config: collectInfo() }) });
+      if (!r.ok) throw new Error("The helper could not build the file.");
+      const blob = await r.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = r.headers.get("X-Filename") || "LASDA_Analysis_Info.docx";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (e) { alert(e.message.includes("fetch") ? "Open the LASDA Helper first (Step 1.1)." : e.message); }
+  }
+  async function loadConfig(file) {
+    const btn = $("#loadConfigBtn");
+    btn.disabled = true; btn.textContent = "Loading…";
+    try {
+      const b64 = await new Promise((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = fail; fr.readAsDataURL(file); });
+      applyConfig(await api("/analysis-info/parse", { content_base64: b64 }), file.name);
+    } catch (e) { alert("Could not load the analysis config: " + e.message); }
+    btn.disabled = false; btn.textContent = "Load Analysis Config";
+  }
+  async function applyConfig(c, fileName) {
+    $("#analysisName").value = c.analysis_name || "";
+    setRadio("mode", c.mode || "local"); setRadio("language", c.language || "python");
+    applyMode(); applyLanguage();
+    if (c.mode === "cloud") {
+      $("#cloudProvider").value = c.provider;
+      const sel = $("#cloudModel");
+      if (c.model && ![...sel.options].some((o) => o.value === c.model)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(c.model)}">${esc(c.model)}</option>`);
+      sel.value = c.model || "";
+    } else if (c.model) {
+      const sel = $("#localModel");
+      if ([...sel.options].some((o) => o.value === c.model)) sel.value = c.model;
+      else { sel.value = "__other__"; $("#localModelOther").value = c.model; }
+      $("#localModelOther").hidden = sel.value !== "__other__";
+      updateLocalModelInfo();
+    }
+    $("#stataPath").value = c.stata_path || "";
+    ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
+    $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || "";
+    $("#folder").value = c.folder || "";
+    invalidate(); updateNamePreview(); persist();
+    if (c.folder && S.helper) {
+      await scan();
+      document.querySelectorAll("#filesBody input").forEach((i) => { if (!i.disabled) i.checked = (c.files || []).includes(i.value); });
+    }
+    $("#includeSamples").checked = !!c.include_samples;
+    if (c.plan) {
+      S.plan = c.plan; S.approvedAt = null;
+      S.brief = { hypotheses: c.hypotheses || "", instructions: c.instructions || "" };
+      renderPlan(c.plan, []);
+      setNote($("#planNote"), `The plan from ${fileName} is loaded below. Load the data preview, review the plan, then approve it again.`, "progress");
+    }
+    const missing = (c.files || []).filter((f) => ![...document.querySelectorAll("#filesBody input")].some((i) => i.value === f));
+    setNote($("#dataNote"), `Loaded ${fileName}. ${c.mode === "cloud" ? "Paste your API key in Step 1 (keys are never saved), then validate. " : "Validate the LLM setup in Step 1, "}then load the data preview.` +
+      (missing.length ? ` Not found in the folder: ${missing.join(", ")}.` : ""), missing.length ? "warn" : "success");
+  }
+  $("#loadConfigBtn").onclick = () => $("#configFile").click();
+  $("#configFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadConfig(f); };
+  $("#downloadInfoBtn").onclick = downloadInfo;
+
+  // ---------- Cite this tool (as in SEDG) ----------
+  const citeModal = $("#citationModal");
+  const closeCite = () => citeModal.classList.remove("is-open");
+  $("#citeBtn").onclick = () => citeModal.classList.add("is-open");
+  $("#citeClose").onclick = closeCite;
+  citeModal.addEventListener("click", (e) => { if (e.target === citeModal) closeCite(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCite(); });
 
   restore();
+  updateNamePreview();
   showUpdateStamps();
   checkHelper();
   setInterval(checkHelper, 5000);
+  </script>
+
+  <script id="lasda-community">
+  // Community tabs, as in SEDG:
+  // Raise an issue -> a pre-filled GitHub issue; Join the conversation -> GitHub Discussions shown with giscus
+  // (topic list exported hourly by .github/workflows/sync-discussion-topics.yml); Research -> OpenAlex.
+  const LASDA_REPO = "siva-insights/lasda";
+  const LASDA_VERSION = "0.1.0";
+  const GISCUS = { repo: LASDA_REPO, repoId: "R_kgDOWX_bqA", category: "Join the conversation", categoryId: "" };   // categoryId: from giscus.app once Discussions are on
+  const DISCUSSION_TOPICS_URL = `https://raw.githubusercontent.com/${LASDA_REPO}/community-data/topics.json`;
+  const COMMUNITY_TABS = { issue: ["tabIssue", "panelIssue"], conversation: ["tabConversation", "panelConversation"], research: ["tabResearch", "panelResearch"] };
+  const SEED_TOPICS = [
+    "Which local model works best for LASDA?",
+    "Can LLM-written analysis code be trusted?",
+    "Python, R or Stata: which do you use with LASDA?",
+    "What should LASDA do next?"
+  ];
+  const escapeHTML = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let _conversationLoaded = false, _researchLoaded = false, _researchItems = [], _researchPage = 0;
+
+  function showCommunityTab(name) {
+    for (const [key, [tabId, panelId]] of Object.entries(COMMUNITY_TABS)) {
+      const active = key === name, tab = document.getElementById(tabId);
+      tab.setAttribute("aria-selected", String(active)); tab.setAttribute("aria-expanded", String(active));
+      tab.tabIndex = active || (!name && key === "issue") ? 0 : -1;
+      document.getElementById(panelId).hidden = !active;
+    }
+    const open = !!name;
+    document.getElementById("communityHeader").classList.toggle("open", open);
+    document.getElementById("communityMinimize").hidden = !open;
+    document.getElementById("communityHint").hidden = open;
+    if (name === "conversation" && !_conversationLoaded) loadTopics();
+    if (name === "research" && !_researchLoaded) loadResearch();
+  }
+  function minimizeCommunity() {
+    const open = Object.keys(COMMUNITY_TABS).find((n) => document.getElementById(COMMUNITY_TABS[n][0]).getAttribute("aria-selected") === "true");
+    showCommunityTab(null);
+    if (open) document.getElementById(COMMUNITY_TABS[open][0]).focus();
+  }
+  document.querySelector(".community-tabs").addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const names = Object.keys(COMMUNITY_TABS);
+    const cur = Math.max(0, names.findIndex((n) => document.getElementById(COMMUNITY_TABS[n][0]).getAttribute("aria-selected") === "true"));
+    const next = names[(cur + (e.key === "ArrowRight" ? 1 : names.length - 1)) % names.length];
+    showCommunityTab(next); document.getElementById(COMMUNITY_TABS[next][0]).focus();
+  });
+
+  // ---- Raise an issue ----
+  function issueTechnicalDetails() {
+    const lines = [`- LASDA version: ${LASDA_VERSION}`, `- Page: ${location.host || "local file"}`, `- Browser: ${navigator.userAgent}`];
+    const mode = document.querySelector('input[name="mode"]:checked')?.value || "?";
+    const model = mode === "local" ? (document.getElementById("localModel").value === "__other__" ? document.getElementById("localModelOther").value : document.getElementById("localModel").value)
+      : `${document.getElementById("cloudProvider").value} / ${document.getElementById("cloudModel").value}`;
+    lines.push(`- LLM: ${mode} / ${model || "not selected"}`, `- Analysis language: ${document.querySelector('input[name="language"]:checked')?.value || "?"}`);
+    lines.push(`- Helper: ${document.getElementById("helperPill").classList.contains("is-on") ? "connected" : "not connected"}`);
+    const card = document.getElementById("runCard");
+    if (card && card.classList.contains("is-error")) lines.push(`- Error on screen: ${document.getElementById("runTitle").innerText} — ${document.getElementById("runResult").innerText.slice(0, 800)}`);
+    return lines.join("\n").replace(/sk-[A-Za-z0-9_-]{8,}/g, "[key removed]");
+  }
+  function submitIssue() {
+    const title = document.getElementById("issueTitle").value.trim(), description = document.getElementById("issueDescription").value.trim();
+    const status = document.getElementById("issueStatus");
+    status.hidden = false;
+    if (title.length < 5) { status.textContent = "Please add a short title (at least 5 characters)."; document.getElementById("issueTitle").focus(); return; }
+    if (description.length < 10) { status.textContent = "Please describe the issue (a sentence or two is enough)."; document.getElementById("issueDescription").focus(); return; }
+    let body = `**What happened**\n${description.slice(0, 4000)}\n`;
+    if (document.getElementById("issueIncludeDetails").checked) body += `\n---\n**Technical details** (added by LASDA)\n${issueTechnicalDetails()}\n`;
+    body += `\n_Submitted from LASDA's "Raise an issue" tab._`;
+    const url = `https://github.com/${LASDA_REPO}/issues/new?` + new URLSearchParams({ title: `[LASDA] ${title}`, body, labels: "user report" });
+    window.open(url, "_blank", "noopener");
+    status.innerHTML = `<strong>Almost done:</strong> GitHub opened in a new tab with your issue filled in. Click <strong>Create</strong> there.
+      <br><a href="${url.replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Didn't open? Continue on GitHub</a>`;
+  }
+
+  // ---- Join the conversation (GitHub Discussions via giscus) ----
+  const giscusReady = () => !!(GISCUS.repoId && GISCUS.categoryId);
+  async function fetchSyncedTopics() {
+    try { const r = await fetch(DISCUSSION_TOPICS_URL, { cache: "no-store" }); return r.ok ? ((await r.json()).topics || []) : []; } catch (_) { return []; }
+  }
+  async function loadTopics() {
+    const list = document.getElementById("topicList"), notice = document.getElementById("conversationNotice");
+    list.innerHTML = `<div class="topic-empty">Loading topics…</div>`;
+    const synced = await fetchSyncedTopics();
+    const byTitle = new Map(synced.map((t) => [t.title, t]));
+    const seeds = SEED_TOPICS.map((title) => byTitle.get(title) || { title, comments: 0 });
+    const others = synced.filter((t) => !SEED_TOPICS.includes(t.title)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    list.innerHTML = [...seeds, ...others].map(topicCardHtml).join("");
+    _conversationLoaded = true;
+    notice.hidden = giscusReady();
+    notice.textContent = "Discussions are being set up. You can see the starter topics now; reading and posting open soon.";
+    document.getElementById("newTopicBtn").disabled = !giscusReady();
+    openTopicFromHash();
+  }
+  function topicCardHtml(t) {
+    const n = Number(t.comments) || 0;
+    const meta = `${n} ${n === 1 ? "comment" : "comments"}${t.author ? ` · started by ${escapeHTML(t.author)}` : ""}`;
+    return `<div class="topic-card" data-topic-title="${escapeHTML(t.title)}">
+      <button type="button" aria-expanded="false" onclick="toggleTopic(this.parentElement)"><span class="topic-title">${escapeHTML(t.title)}</span><span class="topic-meta">${meta}</span></button>
+      <div class="topic-thread" hidden></div></div>`;
+  }
+  function mountGiscus(container, title) {
+    container.innerHTML = "";
+    if (!giscusReady()) { container.innerHTML = `<div class="topic-empty">Reading and posting open once discussions are set up.</div>`; return; }
+    const holder = document.createElement("div"); holder.className = "giscus"; container.appendChild(holder);
+    const script = document.createElement("script");
+    script.src = "https://giscus.app/client.js";
+    const attrs = { "data-repo": GISCUS.repo, "data-repo-id": GISCUS.repoId, "data-category": GISCUS.category, "data-category-id": GISCUS.categoryId,
+      "data-mapping": "specific", "data-term": title, "data-strict": "1", "data-reactions-enabled": "1", "data-emit-metadata": "0",
+      "data-input-position": "top", "data-theme": "light", "data-lang": "en", "data-loading": "lazy" };
+    for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
+    script.crossOrigin = "anonymous"; script.async = true;
+    container.appendChild(script);
+  }
+  function closeAllTopics() {
+    document.querySelectorAll(".topic-card .topic-thread").forEach((t) => { t.hidden = true; t.innerHTML = ""; t.previousElementSibling.setAttribute("aria-expanded", "false"); });
+  }
+  function toggleTopic(card) {
+    const thread = card.querySelector(".topic-thread"), opening = thread.hidden;
+    closeAllTopics();
+    if (!opening) { history.replaceState(null, "", location.pathname + location.search + "#conversation"); return; }
+    thread.hidden = false;
+    card.querySelector(":scope > button").setAttribute("aria-expanded", "true");
+    history.replaceState(null, "", location.pathname + location.search + "#topic=" + encodeURIComponent(card.dataset.topicTitle));
+    mountGiscus(thread, card.dataset.topicTitle);
+  }
+  function toggleNewTopicForm(open) { document.getElementById("newTopicForm").hidden = !open; if (open) document.getElementById("newTopicTitle").focus(); }
+  function startNewTopic() {
+    const el = document.getElementById("newTopicTitle"), title = el.value.trim().replace(/\s+/g, " "), notice = document.getElementById("conversationNotice");
+    if (title.length < 5) { notice.hidden = false; notice.textContent = "Please give your topic a title (at least 5 characters)."; el.focus(); return; }
+    const existing = [...document.querySelectorAll(".topic-card")].find((c) => c.dataset.topicTitle.toLowerCase() === title.toLowerCase());
+    let card = existing;
+    if (!card) { document.getElementById("topicList").insertAdjacentHTML("afterbegin", topicCardHtml({ title, comments: 0 })); card = document.querySelector(".topic-card"); }
+    el.value = ""; toggleNewTopicForm(false);
+    notice.hidden = false;
+    notice.textContent = existing ? "That topic already exists, so we opened it for you." : "Post the first comment to create your topic on GitHub. It appears in the list for everyone within about an hour.";
+    toggleTopic(card); card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function openTopicFromHash() {
+    const hash = decodeURIComponent(location.hash || "");
+    if (!hash.startsWith("#topic=")) return;
+    const title = hash.slice(7);
+    let card = [...document.querySelectorAll(".topic-card")].find((c) => c.dataset.topicTitle === title);
+    if (!card && title.length >= 5) { document.getElementById("topicList").insertAdjacentHTML("afterbegin", topicCardHtml({ title, comments: 0 })); card = document.querySelector(".topic-card"); }
+    if (card && card.querySelector(".topic-thread").hidden) toggleTopic(card);
+  }
+  window.addEventListener("load", () => {
+    const hash = location.hash || "";
+    if (hash === "#conversation" || hash.startsWith("#topic=")) { showCommunityTab("conversation"); document.getElementById("community").scrollIntoView({ block: "start" }); }
+  });
+
+  // ---- Research using LASDA (OpenAlex) ----
+  const LASDA_OPENALEX_ID = "";   // set to the LASDA paper's OpenAlex work id (e.g. "W123...") once it is indexed
+  const RESEARCH_PAGE_SIZE = 5;
+  async function fetchOpenAlexWorks(params) {
+    const fields = "id,display_name,publication_year,publication_date,doi,authorships,primary_location";
+    const r = await fetch(`https://api.openalex.org/works?${params}&per-page=200&select=${fields}`);
+    if (!r.ok) throw new Error(`OpenAlex HTTP ${r.status}`);
+    return (await r.json()).results || [];
+  }
+  async function loadResearch() {
+    const list = document.getElementById("researchList");
+    list.innerHTML = `<div class="topic-empty">Looking up papers…</div>`;
+    try {
+      const queries = [fetchOpenAlexWorks(`search=${encodeURIComponent('"Local LLM Assisted Systematic Data Analysis"')}`),
+                       fetchOpenAlexWorks(`search=${encodeURIComponent('"siva-insights.github.io/lasda"')}`)];
+      if (LASDA_OPENALEX_ID) queries.push(fetchOpenAlexWorks(`filter=cites:${LASDA_OPENALEX_ID}`));
+      const byId = new Map();
+      for (const w of (await Promise.all(queries)).flat()) if (w && w.id && !(LASDA_OPENALEX_ID && w.id.endsWith(LASDA_OPENALEX_ID))) byId.set(w.id, w);
+      _researchItems = [...byId.values()].sort((a, b) => String(b.publication_date || b.publication_year).localeCompare(String(a.publication_date || a.publication_year)));
+      _researchLoaded = true; _researchPage = 0;
+      renderResearch();
+    } catch (_) {
+      list.innerHTML = `<div class="topic-empty is-warn">Couldn't reach OpenAlex right now. Please try again later.</div>`;
+      document.getElementById("researchPager").hidden = true;
+    }
+  }
+  function renderResearch() {
+    const list = document.getElementById("researchList"), pager = document.getElementById("researchPager");
+    if (!_researchItems.length) { list.innerHTML = `<div class="topic-empty">No papers found yet.</div>`; pager.hidden = true; return; }
+    const pages = Math.ceil(_researchItems.length / RESEARCH_PAGE_SIZE);
+    _researchPage = Math.min(Math.max(_researchPage, 0), pages - 1);
+    list.innerHTML = _researchItems.slice(_researchPage * RESEARCH_PAGE_SIZE, (_researchPage + 1) * RESEARCH_PAGE_SIZE).map((w) => {
+      const authors = (w.authorships || []).map((a) => a.author && a.author.display_name).filter(Boolean);
+      const authorText = authors.length > 4 ? `${authors.slice(0, 4).join(", ")} et al.` : authors.join(", ");
+      const venue = (w.primary_location && w.primary_location.source && w.primary_location.source.display_name) || "";
+      const link = w.doi || (w.primary_location && w.primary_location.landing_page_url) || w.id;
+      return `<div class="research-item"><a class="research-title" href="${escapeHTML(link)}" target="_blank" rel="noopener">${escapeHTML(w.display_name || "Untitled")}</a>
+        <div class="research-meta">${escapeHTML(authorText)}${venue ? ` · ${escapeHTML(venue)}` : ""}${w.publication_year ? ` · ${w.publication_year}` : ""}</div></div>`;
+    }).join("");
+    pager.hidden = pages <= 1;
+    document.getElementById("researchPageInfo").textContent = `Page ${_researchPage + 1} of ${pages}`;
+    document.getElementById("researchPrev").disabled = _researchPage === 0;
+    document.getElementById("researchNext").disabled = _researchPage >= pages - 1;
+  }
+  function changeResearchPage(d) { _researchPage += d; renderResearch(); }
   </script>
 </body>
 </html>

@@ -24,6 +24,14 @@ Gemini, OpenRouter) can be used with your own API key.
    - `replication/`: the complete script, the approved plan, the outputs, every code attempt with its log, and every
      prompt and model reply. A `replication.zip` copy is made too.
 
+### Saving and reusing an analysis
+
+Give each analysis a name in Step 2. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,
+`LASDA_ABC_Analysis_Info_2026-12-18_0930.docx` and `LASDA_ABC_Replication_2026-12-18_0930.zip`.
+**Download Analysis Info** (Step 3, and saved with every run) writes every input to a Word file: the LLM setup
+(never the API key), data folder and files, settings, the hypotheses and instructions verbatim, and the approved
+plan. **Load Analysis Config** (Step 2) restores all of it, also after you edit the file in Word.
+
 ### Safeguards
 
 - LASDA writes the data-loading code and the result helpers (`record_result`, `save_table`, `save_figure`,
@@ -34,6 +42,16 @@ Gemini, OpenRouter) can be used with your own API key.
   it runs. So is code that swallows errors.
 - If one hypothesis cannot be coded, the report marks it as not analysed; the rest of the run still finishes.
 - The code is written by a language model and checked only by running it. Review it before relying on the results.
+
+## Community and usage
+
+- The **Community** section (Raise an issue, Join the conversation, Research using LASDA) works as in SEDG.
+  Conversations use GitHub Discussions through [giscus](https://giscus.app); the topic list is exported hourly by
+  `.github/workflows/sync-discussion-topics.yml` to the `community-data` branch.
+- **Visitors** (unique visitors per day, countries) are counted by [GoatCounter](https://www.goatcounter.com) without
+  cookies; the dashboard is at https://lasda.goatcounter.com.
+- **Helper downloads** are counted by GitHub. `.github/workflows/download-stats.yml` writes the totals to the run
+  summary and appends a daily row to `downloads.csv` on the `stats` branch.
 
 ## Run from source
 

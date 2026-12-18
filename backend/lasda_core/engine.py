@@ -7,7 +7,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import codegen, prompts
+from . import analysis_info, codegen, prompts
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from .env_manager import analysis_python, rscript_path, stata_path
 from .llm import LLMConfig, chat, chat_json
@@ -113,11 +113,10 @@ def make_plan(job, cfg: LLMConfig, prof, hypotheses, instructions, language, alp
 
 # ---------- Run ----------
 
-def _run_dir(folder):
-    ts = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+def _run_dir(folder, sub):
     for root in (Path(folder) / "LASDA_outputs", Path.home() / "Documents" / "LASDA" / Path(folder).name):
         try:
-            d = root / ts
+            d = root / sub
             (d / "replication" / "lasda_log").mkdir(parents=True)
             return d
         except OSError:
@@ -145,9 +144,11 @@ class _Conversation:
 
 
 def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instructions, include_samples,
-                 stata_user_path=None, max_attempts=4, timeout=1800, brief=None):
+                 stata_user_path=None, max_attempts=4, timeout=1800, brief=None, info_config=None):
     tool = _tool(language, stata_user_path)
-    run_dir = _run_dir(prof["folder"])
+    info_config = info_config or {}
+    names = analysis_info.file_names(info_config.get("analysis_name"))
+    run_dir = _run_dir(prof["folder"], names["folder"])
     brief = brief or {"hypotheses": "", "instructions": instructions, "approved_at": None}
     rep = run_dir / "replication"
     log_dir = rep / "lasda_log"
@@ -223,16 +224,21 @@ def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instruc
             "alpha": alpha, "seed": seed, "attempts": attempts, "lasda_version": LASDA_VERSION,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"), "folder": prof["folder"],
             "script": script.name, "local": cfg.is_local, "brief": brief, "include_samples": include_samples}
-    report_path = run_dir / "LASDA_Report.docx"
+    report_path = run_dir / names["report"]
+    meta["analysis_name"] = info_config.get("analysis_name") or ""
     unverified = build_report(report_path, plan, prof, decisions, tables, sorted((rep / "output" / "figures").glob("*.png")),
                               narrative, meta, allowed)
     _write_readme(rep, language, meta, decisions)
     if language == "python":
         _write_requirements(rep, tool)
-    zip_path = Path(shutil.make_archive(str(run_dir / "replication"), "zip", root_dir=rep))
+    # The Analysis Info file (all inputs, loadable again) goes next to the report and into the package
+    info_path = run_dir / names["info"]
+    analysis_info.build(info_path, {**info_config, "plan": plan, "approved_at": brief.get("approved_at")})
+    shutil.copy2(info_path, rep / names["info"])
+    zip_path = Path(shutil.make_archive(str(run_dir / names["zip"]), "zip", root_dir=rep))
     job.set_stage("Done", 1.0)
     return {
-        "run_dir": str(run_dir), "report": str(report_path), "replication_dir": str(rep),
+        "run_dir": str(run_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
         "replication_zip": str(zip_path), "script": str(script), "attempts": attempts,
         "decisions": decisions, "unverified_numbers": unverified, "failed": failed,
     }
@@ -467,6 +473,7 @@ def _write_readme(rep, language, meta, decisions):
         "## Files", "",
         f"- `{meta['script']}`: the complete analysis, exactly as LASDA ran it",
         "- `analysis_plan.json`: the analysis plan the researcher approved",
+        "- `LASDA_<name>_Analysis_Info_<date>.docx`: every input of this analysis; load it in LASDA to run it again",
         "- `researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered, and when the plan was approved",
         "- `output/`: results produced by the script",
         "- `lasda_log/`: every code attempt, its run log, and every prompt and model reply", "",

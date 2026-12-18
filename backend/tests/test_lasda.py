@@ -205,3 +205,25 @@ def test_report_quotes_brief_verbatim(tmp_path):
     assert hyp in texts and ins in texts
     assert any("approved the analysis plan on 2026-12-18 05:01 UTC" in t for t in texts)
     assert any(t.startswith("Appendix A: Analysis plan approved") for t in texts)
+
+
+def test_analysis_info_round_trip(tmp_path):
+    from lasda_core import analysis_info
+    cfg = {"analysis_name": "Customer Loyalty 2026!", "mode": "cloud", "provider": "anthropic", "model": "claude-opus-5-5",
+           "language": "r", "stata_path": "", "folder": "/data/study", "files": ["a.csv", "b c.xlsx"],
+           "include_samples": False, "alpha": 0.01, "seed": 7, "max_attempts": 5,
+           "hypotheses": "H1: x ↑ y\n\n  H2: \"quoted\"", "instructions": "Line one.\nLine two — dash.",
+           "plan": _plan(), "approved_at": "2026-12-18T05:01:00.000Z", "api_key": "sk-secret"}
+    path = tmp_path / "info.docx"
+    analysis_info.build(path, cfg)
+    got = analysis_info.parse(path)
+    for k in ("analysis_name", "provider", "model", "language", "folder", "files", "include_samples", "alpha", "seed",
+              "max_attempts", "hypotheses", "instructions", "approved_at"):
+        assert got[k] == cfg[k], k
+    assert got["mode"] == "cloud"
+    h = got["plan"]["hypotheses"][0]
+    assert h["id"] == "H1" and h["independent_variables"] == ["x", "z"] and h["expected_direction"] == "positive"
+    from docx import Document
+    assert "sk-secret" not in "\n".join(p.text for p in Document(path).paragraphs)
+    names = analysis_info.file_names("Customer Loyalty 2026!")
+    assert names["report"].startswith("LASDA_Customer_Loyalty_2026_Analysis_") and names["report"].endswith(".docx")
