@@ -78,7 +78,7 @@ def _model_tag(name):
 
 @app.get("/setup/status", dependencies=guard)
 def setup_status(language: str = "python", provider: str = "ollama", model: str = "", stata_path: str = ""):
-    checks = [{"id": "helper", "label": "LASDA Helper is running", "ok": True, "detail": f"Version {LASDA_VERSION}"}]
+    checks = [{"id": "helper", "label": "LASDA Helper is running", "ok": True, "detail": f"Version {LASDA_VERSION}" + (f", built {BUILD_DATE}" if BUILD_DATE else ", run from source")}]
     if provider == "ollama":
         running, installed = llm.ollama_status()
         checks.append({"id": "ollama", "label": "Ollama is running", "ok": running,

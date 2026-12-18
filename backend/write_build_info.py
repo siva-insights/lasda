@@ -7,6 +7,6 @@ from pathlib import Path
 
 commit = os.environ.get("GITHUB_SHA") or subprocess.run(
     ["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 Path(__file__).with_name("build_info.py").write_text(f'BUILD_COMMIT = "{commit}"\nBUILD_DATE = "{date}"\n')
 print(f"build_info.py: commit {commit[:12]}, built {date}")
