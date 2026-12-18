@@ -347,6 +347,8 @@ class AnalysisSettings(BaseModel):
     include_samples: bool = True
     stata_path: str | None = None
     template: str | None = None      # the analysis prompt as the researcher edited it (None: the default)
+    prep_instructions: str = ""      # Step 3: how to combine and clean the files, in the researcher's words
+    cleaning: list[str] = list(prompts.DEFAULT_CLEANING)
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
 
     def analysis_prompt(self):
@@ -356,9 +358,11 @@ class AnalysisSettings(BaseModel):
 
 @app.get("/analysis/template")
 def analysis_template():
-    """The default analysis prompt and the robustness checks the page offers."""
+    """The default analysis prompt, robustness checks and cleaning options the page offers."""
     return {"template": prompts.DEFAULT_TEMPLATE, "default_robustness": prompts.DEFAULT_ROBUSTNESS,
-            "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS.items()]}
+            "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS.items()],
+            "default_cleaning": prompts.DEFAULT_CLEANING,
+            "cleaning": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.CLEANING.items()]}
 
 
 class PromptPreview(BaseModel):
@@ -374,6 +378,54 @@ class PromptPreview(BaseModel):
 def preview_prompt(req: PromptPreview):
     return {"prompt": prompts.fill_template(req.template, req.hypotheses, req.instructions, req.robustness, req.alpha,
                                             req.language)}
+
+
+# ---------- Step 3: prepare the data ----------
+
+@app.post("/prep/plan", dependencies=guard)
+def prep_plan(req: AnalysisSettings):
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    prof = _profile(req.profile_id)
+    job = start_job("plan", engine.make_prep_plan, _writer(req, cfg), prof, req.hypotheses, req.instructions,
+                    req.prep_instructions, req.cleaning, req.seed, req.include_samples)
+    return {"job_id": job.id}
+
+
+class PrepRequest(BaseModel):
+    settings: dict
+    prep: dict
+    analysis_name: str = ""
+    info: dict = {}
+    max_attempts: int = 4
+
+
+@app.post("/prep/run", dependencies=guard)
+def prep_run(req: PrepRequest):
+    try:
+        st = AnalysisSettings(**req.settings)
+        cfg = llm.LLMConfig.from_dict(st.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    prof = _profile(st.profile_id)
+    interp = _writer(st, cfg)
+
+    def run(job):
+        brief = {"hypotheses": st.hypotheses, "instructions": st.instructions, "include_samples": st.include_samples}
+        info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": st.hypotheses,
+                "instructions": st.instructions}
+        result = engine.prepare_data(job, cfg, interp, prof, req.prep, st.language, st.alpha, st.seed, brief,
+                                     st.stata_path, max(1, min(req.max_attempts, 8)), info_config=info)
+        pid = uuid.uuid4().hex[:12]
+        PROFILES[pid] = result.pop("prepared")
+        result["prepared_profile_id"] = pid
+        result["prepared_profile"] = PROFILES[pid]
+        OPENABLE.update({result["run_dir"], result["report"], result["script"]})
+        return result
+
+    return {"job_id": start_job("run", run).id}
 
 
 def _profile(pid):
@@ -417,6 +469,9 @@ def check_plan(req: PlanCheckRequest):
 
 class RunRequest(AnalysisSettings):
     plan: dict
+    run_dir: str = ""                # the folder Step 3 prepared
+    raw_profile_id: str = ""         # the data files as loaded (the script header loads them)
+    data_approved_at: str | None = None
     max_attempts: int = 4
     approved_at: str | None = None   # when the researcher approved the plan (ISO time, from the page)
     analysis_name: str = ""
@@ -430,7 +485,9 @@ def analysis_generate(req: RunRequest):
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
         _fail(e)
-    prof = _profile(req.profile_id)
+    raw = _profile(req.raw_profile_id)
+    if not req.run_dir or not (Path(req.run_dir) / "replication" / "lasda_log" / "prepare.json").exists():
+        _fail("Prepare the data in Step 3 first.")
     plan = engine.normalize_plan(req.plan)
     if not plan["hypotheses"]:
         _fail("The plan has no hypotheses.")
@@ -438,12 +495,12 @@ def analysis_generate(req: RunRequest):
 
     def run(job):
         brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "approved_at": req.approved_at,
-                 "include_samples": req.include_samples}
+                 "include_samples": req.include_samples, "data_approved_at": req.data_approved_at}
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses,
                 "instructions": req.instructions, "robustness": req.robustness, "template": req.template or ""}
-        result = engine.generate_code(job, cfg, writer, prof, plan, req.language, req.alpha, req.seed, brief,
+        result = engine.generate_code(job, cfg, writer, raw, plan, req.language, req.alpha, req.seed, brief,
                                       req.analysis_prompt(), req.robustness, req.stata_path,
-                                      max(1, min(req.max_attempts, 8)), info_config=info)
+                                      max(1, min(req.max_attempts, 8)), info_config=info, run_dir=req.run_dir)
         OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})
         return result
 
@@ -491,7 +548,8 @@ def job_stop(job_id: str):
 
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
-INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "stata_path", "folder", "files", "include_samples",
+INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language",
+             "prep_instructions", "cleaning", "prep", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 
 

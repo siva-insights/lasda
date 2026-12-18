@@ -16,24 +16,29 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 
 ## How it works
 
-1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a code model (writes and fixes the
-   code) and a writing model (drafts the plan, checks the code against it, and interprets the results). Pick the
-   analysis language (Python, R or Stata), then click Validate.
-2. **Data & hypotheses.** Name the analysis, point LASDA at a folder and write the hypotheses. LASDA lists the files
-   it can read (CSV, TSV, Excel, Stata .dta, SPSS .sav, Parquet), all ticked, and previews every variable. The model
-   sees only this description and, if you allow it, five example rows; never the data files.
-3. **Instructions & plan.** Add general instructions and choose the robustness checks (with and without controls,
-   robust HC3 standard errors, a nonparametric alternative, without extreme values, Holm correction). Your inputs are
-   filled into the **analysis prompt**, which you can read and edit (placeholders such as `{{HYPOTHESES}}`, like
-   stimuli in SEDG). The writing model drafts a plan; you edit and approve it.
-4. **Generate code.** The code model writes the analysis one section at a time (data preparation, then each
-   hypothesis in parallel, then its robustness checks) and test-runs every section until it works. Each section
-   starts with a one-sentence summary of what it does, and the writing model checks it against the approved plan.
-   **Download code** gives a zip with a README to run it yourself.
-5. **Run analysis & report.** LASDA runs the finished code from a clean start, compares each robustness check with
-   the main test (and applies the Holm correction), and the writing model interprets the results in
-   `LASDA_<name>_Analysis_<date>.docx` with a replication package. **Interpret results I ran myself** writes the
-   same report from a folder where you ran the code yourself.
+1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
+   and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
+   never changes approved code, it only flags problems). Pick the analysis language, then click Validate.
+2. **Data & hypotheses.** Name the analysis, point LASDA at a folder, write the hypotheses and general instructions.
+   LASDA lists the files it can read (all ticked) and previews every variable. The model sees only this description
+   and, if you allow it, five example rows; never the data files.
+3. **Prepare the data.** The interpretation model proposes how to combine the files (merge on a key or stack) and
+   clean them (types, duplicates, missing values, outliers, labels, exclusions); you edit and approve the plan. The
+   code model writes and test-runs the preparation, which builds one dataset, `analysis_data`. LASDA then runs a
+   standard exploratory analysis it writes itself (summary statistics, missing values, category balance, extreme
+   values, correlations, histograms and bar charts); the code model adds the checks these hypotheses need; LASDA's
+   fixed data checks flag look-alike category labels, heavy missingness, skew and extreme values; and the
+   interpretation model notes what it sees and anything that does not follow your instructions. All of it becomes
+   **Part 1 of the Word report**, which you review before approving the prepared data.
+4. **Generate code for analysis.** Choose robustness checks and review the analysis prompt (your hypotheses are
+   filled in, like stimuli in SEDG). The interpretation model drafts the analysis plan from the prepared data; you
+   approve it. The code model writes and test-runs each hypothesis (in parallel), then its robustness checks
+   separately; each section starts with a one-sentence summary, and the interpretation model checks it against the
+   plan. **Download code** gives a zip with a README.
+5. **Run analysis & report.** LASDA runs the whole script from the raw files, compares the robustness checks (and
+   applies the Holm correction), runs its fixed result checks, and the interpretation model reviews the results
+   (flags only) and interprets them. The analysis is added as **Part 2** of the same Word report, with a replication
+   package. **Interpret results I ran myself** does the same from a folder where you ran the code.
 
 ### Saving and reusing an analysis
 

@@ -17,22 +17,26 @@ from .jobs import StopRequested
 PROVIDERS = {"ollama", "anthropic", "openai", "gemini", "openrouter"}
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 
-KEEP_ALIVE = "30m"   # keep a local model in memory between calls (loading it again costs 5-30 seconds)
+KEEP_ALIVE = "30m"
+# Longest reply a local model may write (tokens). Small models sometimes repeat themselves endlessly; without a cap a
+# single call can run for many minutes. A plan, a code section or the report text all fit well within this.
+MAX_REPLY_TOKENS = 6000   # keep a local model in memory between calls (loading it again costs 5-30 seconds)
 
-# Suggested local models by memory: a light, accurate code model and a model that writes well.
+# Suggested local models by memory: a light, accurate code model, and an interpretation model with good maths and
+# statistics reasoning (it plans, reviews results and writes the interpretation; it never changes code).
 # (name, download size). Users can install any Ollama model by name.
 MODEL_TIERS = [
-    (12, {"code": ("qwen2.5-coder:3b", "1.9 GB"), "writing": ("gemma3:4b", "3.3 GB"),
+    (12, {"code": ("qwen2.5-coder:3b", "1.9 GB"), "writing": ("qwen3:4b", "2.6 GB"),
           "note": "Small models: fine for simple designs; a cloud model gives better results on this computer."}),
-    (24, {"code": ("qwen2.5-coder:7b", "4.7 GB"), "writing": ("gemma3:12b", "8.1 GB"),
+    (24, {"code": ("qwen2.5-coder:7b", "4.7 GB"), "writing": ("qwen3:8b", "5.2 GB"),
           "note": "Good balance of speed and quality for 16 GB computers."}),
-    (48, {"code": ("qwen2.5-coder:14b", "9.0 GB"), "writing": ("gemma3:27b", "17 GB"),
-          "note": "Higher quality; the writing model loads only for the plan and the report text."}),
-    (10 ** 6, {"code": ("qwen3-coder:30b", "19 GB"), "writing": ("gemma3:27b", "17 GB"),
-               "note": "Best local quality; qwen3-coder is a mixture-of-experts model, so it is also fast."}),
+    (48, {"code": ("qwen2.5-coder:14b", "9.0 GB"), "writing": ("qwen3:14b", "9.3 GB"),
+          "note": "Higher quality; each model loads only for its own steps."}),
+    (10 ** 6, {"code": ("qwen3-coder:30b", "19 GB"), "writing": ("qwen3:30b", "19 GB"),
+               "note": "Best local quality; both are mixture-of-experts models, so they are also fast."}),
 ]
-OTHER_SUGGESTIONS = ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen3-coder:30b", "gemma3:12b", "gemma3:27b",
-                     "llama3.1:8b", "gpt-oss:20b"]
+OTHER_SUGGESTIONS = ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen3-coder:30b", "qwen3:8b", "qwen3:14b", "qwen3:30b",
+                     "gemma3:12b", "llama3.1:8b", "gpt-oss:20b"]
 
 
 def memory_gb():
@@ -154,7 +158,7 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
     body = {
         "model": cfg.model, "stream": True, "keep_alive": KEEP_ALIVE,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "options": {"temperature": 0.2, "num_ctx": cfg.num_ctx or _estimate_ctx(system, user)},
+        "options": {"temperature": 0.2, "num_ctx": cfg.num_ctx or _estimate_ctx(system, user), "num_predict": MAX_REPLY_TOKENS},
     }
     if seed is not None:
         body["options"]["seed"] = int(seed)

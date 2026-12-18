@@ -1,5 +1,6 @@
 """The Word report. Tables and figures come straight from the files the analysis code wrote; the model only writes
 prose, and any number in that prose that does not match a computed value is highlighted for the reader to check."""
+import math
 import re
 
 from docx import Document
@@ -19,6 +20,8 @@ def _fmt(x, p=False):
 
 
 def _close(x, v, dec):
+    if v is None or not math.isfinite(v):   # an infinite or missing value in a table matches nothing
+        return False
     for cand in (v, v * 100, abs(v), abs(v) * 100):
         if dec is None:
             if round(cand) == x:
@@ -182,6 +185,123 @@ def _approved_plan_appendix(doc, plan, meta):
         ]))
 
 
+def _is_data_part(name):
+    return name == "prep_log" or name.startswith("eda_") or name == "descriptives"
+
+
+def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flagged):
+    """Part 1: how the files became one dataset, what was cleaned, and what the exploratory analysis shows."""
+    from .engine import table_cell
+    _heading(doc, "Part 1: Data preparation and exploratory analysis")
+    if raw_prof and raw_prof.get("datasets"):
+        frows = [["Data file", "Rows", "Columns"]]
+        for d in raw_prof["datasets"]:
+            if not d.get("error"):
+                frows.append([d["file"], f"{d['rows']:,}", str(len(d["columns"]))])
+        doc.add_paragraph().add_run("Data files").bold = True
+        _table(doc, frows)
+    prep = state.get("prep") or {}
+    doc.add_paragraph().add_run("Data preparation plan (approved by the researcher)").bold = True
+    doc.add_paragraph(f"Combining the files: {prep.get('combine', '')}")
+    for title, key in (("Steps", "steps"), ("New variables", "new_variables"), ("Exclusions", "exclusions")):
+        items = prep.get(key) or []
+        if items:
+            doc.add_paragraph().add_run(title).italic = True
+            for x in items:
+                doc.add_paragraph(str(x), style="List Bullet")
+    if state.get("data_approved_at"):
+        doc.add_paragraph(f"The researcher approved the prepared data on {state['data_approved_at']}.").runs[0].italic = True
+    doc.add_paragraph(f"The prepared analysis dataset has {state.get('prepared_rows', 0):,} rows (see the data files "
+                      "above for the rows in each file).")
+    log = next((t for t in tables if t["name"] == "prep_log"), None)
+    if log:
+        doc.add_paragraph().add_run("Preparation log").bold = True
+        _table(doc, [log["rows"][0]] + [[table_cell(c) for c in r] for r in log["rows"][1:31]])
+    for sec in state.get("sections", []):
+        if sec.get("key") in ("prepare", "eda") and sec.get("summary"):
+            doc.add_paragraph(f"{sec['title']} code: {sec['summary']}", style="List Bullet")
+    if prepared and prepared.get("datasets"):
+        d = prepared["datasets"][0]
+        vrows = [["Variable", "Type", "Missing %", "Mean", "SD", "Min", "Max"]]
+        for c in d.get("columns", [])[:40]:
+            vrows.append([c["name"], c["kind"], f"{c['missing_pct']}", _fmt(c.get("mean")), _fmt(c.get("sd")),
+                          _fmt(c.get("min")), _fmt(c.get("max"))])
+        doc.add_paragraph().add_run("The prepared dataset (analysis_data)").bold = True
+        _table(doc, vrows)
+
+    _heading(doc, "Exploratory data analysis", level=2)
+    titles = {"descriptives": "Descriptive statistics", "eda_missing": "Missing values", "eda_categories": "Category balance",
+              "eda_outliers": "Extreme values", "eda_correlations": "Correlations"}
+    for t in sorted((t for t in tables if t["name"] == "descriptives" or t["name"].startswith("eda_")),
+                    key=lambda t: list(titles).index(t["name"]) if t["name"] in titles else 99):
+        doc.add_paragraph().add_run("Table: " + titles.get(t["name"], t["name"].replace("_", " "))).bold = True
+        _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:31]])
+    for f in figures:
+        if f.stem.startswith("eda_"):
+            doc.add_picture(str(f), width=Inches(5.2))
+            doc.add_paragraph(f"Figure: {f.stem[4:].replace('_', ' ')}").runs[0].italic = True
+    if state.get("data_flags"):
+        doc.add_paragraph().add_run("LASDA's data checks").bold = True
+        for f in state["data_flags"]:
+            p = doc.add_paragraph(style="List Bullet")
+            p.add_run(f).font.highlight_color = WD_COLOR_INDEX.YELLOW
+    notes = state.get("notes") or {}
+    if notes.get("observations"):
+        doc.add_paragraph().add_run("What the exploratory analysis shows").bold = True
+        for o in notes["observations"]:
+            _para(doc, o, allowed, flagged, style="List Bullet")
+    if notes.get("concerns"):
+        doc.add_paragraph().add_run("To consider before modelling").bold = True
+        for c in notes["concerns"]:
+            p = _para(doc, c, allowed, flagged, style="List Bullet")
+            for r in p.runs:
+                r.font.highlight_color = r.font.highlight_color or WD_COLOR_INDEX.YELLOW
+
+
+def _new_doc():
+    doc = Document()
+    st = doc.styles["Normal"]
+    st.font.name = "Calibri"
+    st.font.size = Pt(11)
+    return doc
+
+
+def build_data_report(path, raw_prof, prepared, tables, figures, state):
+    """The Word document after Step 3: the research brief and Part 1. Step 5 adds the analysis as Part 2."""
+    allowed = set()
+    for t in tables:
+        for row in t["rows"]:
+            for c in row:
+                try:
+                    allowed.add(float(c))
+                except (TypeError, ValueError):
+                    pass
+    for d in (raw_prof or {}).get("datasets", []) + (prepared or {}).get("datasets", []):
+        if not d.get("error"):
+            allowed.update({float(d.get("rows", 0)), float(len(d.get("columns", [])))})
+    doc = _new_doc()
+    flagged = set()
+    name = (state.get("info_config") or {}).get("analysis_name") or "Analysis"
+    title = doc.add_heading(f"{name}: data preparation and exploratory analysis", level=0)
+    for r in title.runs:
+        r.font.color.rgb = ACCENT
+    p = doc.add_paragraph()
+    p.add_run("Part 1 of the LASDA report. ").bold = True
+    p.add_run("Review it, then approve the prepared data in LASDA (Step 3). The analysis is added as Part 2 of this "
+              "document in Step 5. Tables and figures come from the preparation code's output; numbers in the model's "
+              "notes that do not match a computed value are highlighted.")
+    brief = state.get("brief") or {}
+    meta = {"brief": brief, "model": state.get("models", ""), "language": codegen_label(state.get("language")),
+            "alpha": state.get("alpha"), "seed": state.get("seed"), "include_samples": brief.get("include_samples")}
+    _research_brief(doc, meta)
+    _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flagged)
+    doc.save(path)
+
+
+def codegen_label(language):
+    return {"python": "Python", "r": "R", "stata": "Stata"}.get(language or "python", "Python")
+
+
 def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, allowed):
     from .engine import table_cell
     doc = Document()
@@ -208,6 +328,11 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         "code before relying on the findings.")
 
     _research_brief(doc, meta)
+
+    has_part1 = bool(meta.get("prep"))
+    if has_part1:
+        _data_chapter(doc, meta.get("raw_profile"), prof, tables, figures, meta["prep"], allowed, flagged)
+        _heading(doc, "Part 2: Analysis")
 
     _heading(doc, "1. Summary")
     if narrative.get("executive_summary"):
@@ -282,8 +407,11 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     _heading(doc, "4. Results")
     fig_by_name = {f.stem: f for f in figures}
     shown_tables, shown_figs = set(), set()
+    if has_part1:   # the data tables and charts are in Part 1
+        shown_tables.update(t["name"] for t in tables if _is_data_part(t["name"]))
+        shown_figs.update(n for n in fig_by_name if n.startswith("eda_"))
     desc = next((t for t in tables if t["name"] == "descriptives"), None)
-    if desc:
+    if desc and not has_part1:
         doc.add_paragraph().add_run("Table: Descriptive statistics").bold = True
         _table(doc, [desc["rows"][0]] + [[table_cell(c) for c in r] for r in desc["rows"][1:31]])
         shown_tables.add("descriptives")
@@ -328,6 +456,17 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         for f in rest_f:
             doc.add_picture(str(f), width=Inches(5.8))
             doc.add_paragraph(f"Figure: {f.stem.replace('_', ' ')}").runs[0].italic = True
+
+    _heading(doc, "Results review", level=2)
+    concerns = meta.get("concerns") or []
+    if concerns:
+        doc.add_paragraph("Flagged for the researcher (nothing in the approved code was changed):").runs[0].italic = True
+        for c in concerns:
+            p = doc.add_paragraph(style="List Bullet")
+            r = p.add_run(f"{c.get('hypothesis', 'general')}: {c.get('issue', '')} ({c.get('by', 'review')})")
+            r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    else:
+        doc.add_paragraph("No concerns were flagged by LASDA's checks or the reviewing model.")
 
     if narrative.get("discussion"):
         _heading(doc, "5. Discussion")

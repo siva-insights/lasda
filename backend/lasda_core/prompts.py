@@ -23,6 +23,7 @@ How to analyse:
 - Choose tests that fit the measurement level of the variables and the study design.
 - Check the assumptions of each test and report what you find.
 - Report effect sizes with confidence intervals, not only p-values.
+- Use the prepared dataset analysis_data; the data preparation and exploratory analysis are already done.
 - Use a significance level of {{ALPHA}}.
 
 Robustness checks for every hypothesis:
@@ -69,7 +70,7 @@ Only use variable names that appear in the data description. Reply with one JSON
 
 PLAN_SCHEMA = """{
   "title": "short report title",
-  "data_preparation": "numbered steps: which dataset(s) to use, merges, filters, recodes, missing-data handling",
+  "data_preparation": "only analysis-specific steps (e.g. a subset for one hypothesis); the data is already prepared as analysis_data",
   "descriptives": "which variables to summarise and how",
   "hypotheses": [
     {
@@ -92,7 +93,7 @@ PLAN_SCHEMA = """{
 def plan_prompt(data_text, analysis_prompt, language, alpha):
     return f"""Design an analysis plan.
 
-## Data (variable names are final; use them exactly)
+## The prepared dataset analysis_data (cleaned and combined in the data preparation step; variable names are final)
 {data_text}
 
 ## The researcher's analysis prompt
@@ -116,6 +117,7 @@ LANG_RULES = {
   effect_size=, effect_size_name=, note=)   # pass plain numbers
 - save_table(dataframe, "name")   and   save_figure(fig, "name")   (fig from plt.subplots())
 - Descriptives table: save_table(describe_vars(dataset, ["var1", "var2"]), "descriptives")
+- Prepared dataset: analysis_data = save_analysis_data(analysis_data)   # writes output/analysis_data.csv
 - Robustness check: record_robustness("H1", "Robust (HC3) standard errors", estimate=..., p_value=..., std_error=..., n=...)
 - Example: m = smf.ols("y ~ x + z", data=df).fit(); ci = m.conf_int().loc["x"]
   record_result("H1", "OLS regression", estimate=m.params["x"], std_error=m.bse["x"], statistic=m.tvalues["x"],
@@ -126,6 +128,7 @@ LANG_RULES = {
   effect_size=, effect_size_name=, note=)
 - save_table(data_frame, "name")   and   save_figure("name", function() { plot(...) })
 - Descriptives table: save_table(describe_vars(dataset, c("var1", "var2")), "descriptives")
+- Prepared dataset: analysis_data <- save_analysis_data(analysis_data)   # writes output/analysis_data.csv
 - Robustness check: record_robustness("H1", "Robust (HC3) standard errors", estimate = ..., p_value = ..., std_error = ..., n = ...)
 - Example: m <- lm(y ~ x + z, data = df); s <- summary(m)$coefficients; ci <- confint(m)["x", ]
   record_result("H1", "OLS regression", estimate = s["x", 1], std_error = s["x", 2], statistic = s["x", 3],
@@ -173,6 +176,8 @@ Reply with JSON: {{"matches": true or false, "issue": "one sentence describing t
 
 
 def section_task(section, alpha, robustness=()):
+    if section.get("kind") in ("prepare", "eda", "eda_extra"):
+        return prep_task(section["kind"], section.get("prep_text", ""))
     h = section.get("hyp")
     if section.get("robust_only"):
         return (f"The main test of {h['id']} ({h['statement']}; {h['test']}) is already done in the previous section, "
@@ -182,7 +187,7 @@ def section_task(section, alpha, robustness=()):
         return ("Carry out the plan's data preparation (create every analysis dataset and variable the hypothesis "
                 "tests will need) and the descriptive statistics. Save the table \"descriptives\" with the describe_vars "
                 "helper (one row per variable used in the plan). Do NOT test any hypothesis yet.")
-    return (f"Test hypothesis {h['id']} only: {h['statement']}\n"
+    return (f"Test hypothesis {h['id']} only, on the prepared dataset analysis_data: {h['statement']}\n"
             f"Planned test: {h['test']}; outcome {h['dependent_variable']}; predictors "
             f"{', '.join(h['independent_variables']) or 'none'}; controls {', '.join(h['controls']) or 'none'}; "
             f"key quantity: {h['key_quantity'] or 'the main estimate'}; assumption checks: {h['assumption_checks'] or 'none'}.\n"
@@ -208,6 +213,8 @@ def _robustness_task(h, robustness):
 
 def focused_plan(plan, section):
     """Only the part of the plan a section needs, so small models do not wander into other sections."""
+    if section.get("kind") in ("prepare", "eda", "eda_extra"):
+        return {"approved_data_preparation": section.get("prep_text", "")}
     base = {"data_preparation": plan.get("data_preparation", ""), "descriptives": plan.get("descriptives", "")}
     h = section.get("hyp")
     if not h:
@@ -326,3 +333,138 @@ Reply with JSON of exactly this shape (plain text values, no markdown):
   "limitations": "one paragraph"
 }}
 The keys inside "hypotheses" must be the hypothesis ids from the plan."""
+
+
+# ---------- Step 3: prepare the data (plan, preparation code, exploratory data analysis, notes) ----------
+
+# key: (label on the page, what the preparation does)
+CLEANING = {
+    "types": ("Fix variable types", "Convert numbers stored as text, parse dates, and code categories consistently."),
+    "duplicates": ("Remove exact duplicate rows", "Drop rows that are exact duplicates and report how many."),
+    "missing": ("Report missing values", "Report missing values per variable; do not impute unless the instructions ask for it."),
+    "outliers": ("Flag extreme values", "Flag values with |z| > 3 in a column named <variable>_outlier; do not drop them."),
+    "labels": ("Tidy category labels", "Trim spaces and unify the spelling and case of category labels."),
+}
+DEFAULT_CLEANING = ["types", "duplicates", "missing", "outliers", "labels"]
+
+PREP_PLAN_SYSTEM = """You are a careful data manager preparing research data for analysis. You combine data files
+correctly (merge on a shared key, or stack files with the same columns), and you clean data without changing what it
+means. Only use variable names that appear in the data description. Reply with one JSON object and nothing else."""
+
+PREP_PLAN_SCHEMA = """{
+  "combine": "how the files become one dataset: which file is the base, merges (file, key, type) or stacking; or 'one file, nothing to combine'",
+  "steps": ["one cleaning or preparation step per item, in order, naming the exact variables"],
+  "new_variables": ["variable name: how it is computed (e.g. scale means, recodes), or empty"],
+  "exclusions": ["rows to exclude and why, or empty"],
+  "checks": ["what to look at in the exploratory analysis that matters for these hypotheses"]
+}"""
+
+
+def prep_plan_prompt(data_text, hypotheses, instructions, prep_instructions, cleaning):
+    clean = "\n".join(f"- {CLEANING[k][0]}: {CLEANING[k][1]}" for k in cleaning if k in CLEANING) or "- (none)"
+    return f"""Plan how to prepare these data files as ONE analysis dataset for the hypotheses below.
+
+## Data files (variable names are final; use them exactly)
+{data_text}
+
+## Hypotheses
+{hypotheses.strip() or "(none given: exploratory analysis)"}
+
+## General instructions
+{instructions.strip() or "(none)"}
+
+## Data preparation instructions from the researcher
+{prep_instructions.strip() or "(none)"}
+
+## Standard cleaning to include
+{clean}
+
+Keep every variable the hypotheses need. Reply with JSON in exactly this shape:
+{PREP_PLAN_SCHEMA}"""
+
+
+def prep_plan_text(prep):
+    """The approved preparation plan as plain text for code prompts and the report."""
+    parts = [f"Combine: {prep.get('combine', '')}"]
+    for title, key in (("Steps", "steps"), ("New variables", "new_variables"), ("Exclusions", "exclusions"),
+                       ("Checks for the exploratory analysis", "checks")):
+        items = [str(x) for x in (prep.get(key) or []) if str(x).strip()]
+        if items:
+            parts.append(title + ":\n" + "\n".join(f"- {x}" for x in items))
+    return "\n".join(parts)
+
+
+def prep_task(kind, prep_text):
+    if kind == "eda_extra":
+        return ("The standard exploratory analysis (descriptives, missing values, category balance, extreme values, "
+                "correlations, histograms and bar charts) is already done by lasda_eda(). Add ONLY the extra checks this "
+                "study needs from the 'Checks for the exploratory analysis' below: e.g. a scatter plot of each main "
+                "predictor against its outcome, or the outcome by group. Name tables and figures eda_<something>, at most "
+                "4 figures. Do not test hypotheses.\n\n" + prep_text)
+    if kind == "prepare":
+        return ("Carry out this approved data preparation plan and build ONE analysis dataset named analysis_data "
+                "(in Stata: the dataset in memory). Keep variable names in snake_case (lowercase letters, digits and _). "
+                "Print the number of rows before and after each step. At the end save it with save_analysis_data(...) "
+                "(Stata: export delimited using \"output/analysis_data.csv\", replace). Also save a table named "
+                "\"prep_log\" with one row per step: step, rows_before, rows_after, note.\n\n" + prep_text)
+    return ("Run an exploratory data analysis of analysis_data before any formal model: summary statistics, missing "
+            "values, distributions, category balance, anomalies, possible bias and obvious patterns. Do not test hypotheses.\n"
+            "- save_table(describe_vars(analysis_data, [all analysis variables]), \"descriptives\")\n"
+            "- save a table \"eda_missing\" (variable, n_missing, pct_missing)\n"
+            "- for categorical variables a table \"eda_categories\" (variable, level, n, pct)\n"
+            "- a table \"eda_correlations\" of the numeric analysis variables\n"
+            "- a table \"eda_outliers\" (variable, n_beyond_3sd, min, max)\n"
+            "- figures: one histogram per key numeric variable (\"eda_hist_<variable>\"), bar charts of key categories "
+            "(\"eda_bar_<variable>\"), and scatter plots of the main predictor-outcome pairs (\"eda_scatter_<x>_<y>\")\n"
+            "Keep the number of figures below 12.\n\n" + prep_text)
+
+
+EDA_SYSTEM = """You are an experienced applied statistician reviewing an exploratory data analysis before modelling.
+Report what the numbers show; never invent numbers. Reply with one JSON object and nothing else."""
+
+
+def eda_notes_prompt(hypotheses, prep_text, prep_log, tables_text, prep_instructions=""):
+    return f"""Review this exploratory data analysis before the hypotheses are modelled.
+
+## Hypotheses
+{hypotheses.strip() or "(exploratory)"}
+
+## The researcher's data preparation instructions
+{prep_instructions.strip() or "(none)"}
+
+## Data preparation (approved)
+{prep_text}
+
+## Preparation log
+{prep_log}
+
+## Exploratory tables (first rows)
+{tables_text}
+
+Reply with JSON:
+{{"observations": ["3 to 6 short findings about distributions, missing data, balance and patterns, citing numbers exactly as given"],
+  "concerns": ["issues the researcher should consider before modelling (skew, outliers, imbalance, possible bias, too few cases), and anything in the prepared data that does not follow the researcher's preparation instructions (for example category labels or exclusions), or empty"]}}"""
+
+
+# ---------- Step 5: results review (interpretation model; flags only, never changes code) ----------
+
+REVIEW_SYSTEM = """You are a statistics reviewer. You check analysis results for errors and implausible values. You
+never change the code; you only flag concerns for the researcher. Reply with one JSON object and nothing else."""
+
+
+def results_review_prompt(results_text, code_summaries, eda_concerns):
+    return f"""Review these analysis results before they are reported.
+
+## What the code does
+{code_summaries}
+
+## Results (computed by the code)
+{results_text}
+
+## Concerns raised during the exploratory analysis
+{eda_concerns or "(none)"}
+
+Flag only real problems: a test that does not fit the design, estimates or sample sizes that look implausible, a
+confidence interval or p-value that does not fit its estimate, robustness checks that disagree, or an EDA concern that
+the analysis ignored. Reply with JSON: {{"concerns": [{{"hypothesis": "H1 or general", "issue": "one sentence"}}]}}
+(an empty list if nothing is wrong)."""

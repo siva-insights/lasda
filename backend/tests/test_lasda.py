@@ -254,3 +254,7 @@ def test_robustness_and_holm():
     assert (d1["robust_holds"], d1["robust_total"]) == (1, 3)
     assert abs(d1["holm_p"] - 0.02) < 1e-12 and abs(d2["holm_p"] - 0.04) < 1e-12   # Holm: 2*0.01, max(0.02, 1*0.04)
     assert d2["holm_decision"] == "Supported"
+
+
+def test_unverified_numbers_ignore_infinite_values():
+    assert unverified_numbers("The estimate was 0.27.", {float("inf"), float("nan"), 0.27}) == []

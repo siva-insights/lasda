@@ -87,11 +87,22 @@ def build(path, cfg):
     _kv(doc, "Repair attempts per section", cfg.get("max_attempts", 4))
     _kv(doc, "Robustness checks", "; ".join(cfg.get("robustness") or []))
 
+    _kv(doc, "Cleaning", "; ".join(cfg.get("cleaning") or []))
     _h(doc, "Hypotheses", 1)
     _lines(doc, cfg.get("hypotheses", ""))
     _h(doc, "General instructions", 1)
     _lines(doc, cfg.get("instructions", ""))
 
+    _h(doc, "Data preparation instructions", 1)
+    _lines(doc, cfg.get("prep_instructions", ""))
+    prep = cfg.get("prep")
+    if prep:
+        _h(doc, "Approved data preparation plan", 1)
+        _kv(doc, "Combine", prep.get("combine", ""))
+        for title, key in (("Preparation steps", "steps"), ("New variables", "new_variables"), ("Exclusions", "exclusions"),
+                           ("Exploratory checks", "checks")):
+            _h(doc, title, 2)
+            _lines(doc, "\n".join(prep.get(key) or []))
     if cfg.get("template"):
         _h(doc, "Analysis prompt template", 1)
         _lines(doc, cfg["template"])
@@ -188,6 +199,17 @@ def parse(path):
             cfg["seed"] = int(_num(kv.get("random seed"), 42))
             cfg["max_attempts"] = int(_num(kv.get("repair attempts per section"), 4))
             cfg["robustness"] = [x.strip() for x in kv.get("robustness checks", "").split(";") if x.strip()]
+            cfg["cleaning"] = [x.strip() for x in kv.get("cleaning", "").split(";") if x.strip()]
+        elif level == 1 and key == "data":
+            pass
+        elif level == 1 and key == "data preparation instructions":
+            cfg["prep_instructions"] = _text(lines)
+        elif level == 1 and key == "approved data preparation plan":
+            cfg["prep"] = {"combine": kv.get("combine", ""), "steps": [], "new_variables": [], "exclusions": [], "checks": []}
+        elif level == 2 and cfg.get("prep") is not None and plan is None and key in (
+                "preparation steps", "new variables", "exclusions", "exploratory checks"):
+            cfg["prep"][{"preparation steps": "steps", "new variables": "new_variables", "exclusions": "exclusions",
+                         "exploratory checks": "checks"}[key]] = [x for x in lines if x.strip()]
         elif level == 1 and key == "hypotheses":
             cfg["hypotheses"] = _text(lines)
         elif level == 1 and key == "general instructions":
