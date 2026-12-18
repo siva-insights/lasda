@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import analysis_info, codegen, prompts, selection
+from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
 from .env_manager import analysis_python, rscript_path, stata_path
@@ -471,7 +472,8 @@ def _prepared_profile(rep):
 
 
 def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, alpha, seed, brief, analysis_prompt,
-                  robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None):
+                  robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None,
+                  spss=False):
     """Step 4: write and test-run the analysis code on top of the approved data preparation (Step 3), check it
     against the plan, and package it. prof is the raw data profile (the script header loads the raw files)."""
     tool = _tool(language, stata_user_path)
@@ -621,8 +623,10 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
                       encoding="utf-8")
     if language == "python":
         _write_requirements(rep, tool)
-    _write_code_readme(rep, language, script.name)
-    state = {"language": language, "stata_path": stata_user_path, "alpha": alpha, "seed": seed, "models": models,
+    if spss:   # the same analyses as standard SPSS commands, written from the approved plan by rules
+        (rep / "analysis.sps").write_text(spss_syntax.syntax(plan, _prepared_profile_cached(rep), alpha, seed), encoding="utf-8")
+    _write_code_readme(rep, language, script.name, spss)
+    state = {"language": language, "spss": spss, "stata_path": stata_user_path, "alpha": alpha, "seed": seed, "models": models,
              "local": cfg.is_local, "attempts": attempts + prep_state.get("attempts", 0), "failed": failed,
              "robustness": robustness, "prep": prep_state,
              "sections": [{k: v for k, v in x.items() if k != "code"} for x in sections], "names": names,
@@ -639,7 +643,7 @@ def _prepared_profile_cached(rep):
     return _prepared_profile(rep)
 
 
-def _write_code_readme(rep, language, script_name):
+def _write_code_readme(rep, language, script_name, spss=False):
     run = {"python": "python " + script_name + "   (install the packages in requirements.txt first)",
            "r": "Rscript " + script_name + "   (needs the readxl and haven packages for Excel / SPSS / Stata files)",
            "stata": "do " + script_name + "   (Stata 16 or newer)"}[language]
@@ -652,10 +656,17 @@ def _write_code_readme(rep, language, script_name):
 4. For the LASDA Word report, open LASDA, go to Step 5 and choose **Interpret results I ran myself**, then pick this
    folder.
 
-`analysis_plan.json` is the approved plan, `analysis_prompt.txt` the analysis prompt the code was written from, and
+{SPSS_NOTE if spss else ""}`analysis_plan.json` is the approved plan, `analysis_prompt.txt` the analysis prompt the code was written from, and
 `data_profile.json` the data description the model saw. The code was written by a language model and checked only by
 running it. Review it before relying on the results.
 """, encoding="utf-8")
+
+
+SPSS_NOTE = """SPSS: `analysis.sps` runs the same analyses as standard SPSS commands (written by LASDA from the approved plan,
+not run by LASDA). It reads `output/analysis_data.csv`, the prepared dataset LASDA saved on your computer; run
+`analysis.py` once to create it if you only have this package. The numbers in the LASDA report come from `analysis.py`.
+
+"""
 
 
 def _zip_code(rep, dest_stem):
@@ -770,7 +781,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
     sections = state.get("sections", [])
     meta = {"model": state.get("models", brief_saved.get("model", "")) + (f"; report text by {writer.describe()}" if writer.describe() not in state.get("models", "") else ""),
-            "language": codegen.LANG_LABEL[language], "versions": codegen.runtime_versions(language, tool) if tool else "",
+            "language": codegen.LANG_LABEL[language] + (" (SPSS chosen: LASDA's Python library; SPSS syntax in analysis.sps)"
+                                                         if state.get("spss") else ""), "versions": codegen.runtime_versions(language, tool) if tool else "",
             "alpha": alpha, "seed": seed, "attempts": state.get("attempts", 0), "lasda_version": LASDA_VERSION,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"), "folder": prof.get("folder", ""), "script": script.name,
             "local": state.get("local", writer.is_local), "brief": brief, "include_samples": brief.get("include_samples"),

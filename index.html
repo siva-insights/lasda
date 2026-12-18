@@ -208,6 +208,7 @@
     .option-card input[type="radio"]:checked { border: 5px solid var(--accent); }
     .option-title { display: block; color: var(--text); font-weight: 600; line-height: 1.4; }
     .option-desc { display: block; margin-top: 3px; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
+    .helper-open { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .download-card { display: flex; align-items: center; gap: 12px; padding: 13px 16px; text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); }
     @media (hover: hover) and (pointer: fine) { .download-card:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); } }
@@ -416,9 +417,13 @@
       </div>
       <div class="panel-body">
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">1.1</span>Install the LASDA Helper</h3>
-          <p class="hint">A small app on your computer that reads your data, talks to the model, runs the code and writes the report. It installs what it needs (its own Python, about 290 MB, once) and manages your local models.</p>
-          <div class="download-grid">
+          <h3 class="sub-title"><span class="sub-tag">1.1</span><span id="helperTitle">Install the LASDA Helper</span></h3>
+          <p class="hint">A small app on your computer that reads your data, talks to the model, runs the code and writes the report. It also manages your local models.</p>
+          <div id="helperOpen" class="helper-open" hidden>
+            <button type="button" class="btn-sm" id="openHelperBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>Open LASDA Helper</button>
+            <span class="hint" style="margin:0">Installs components and LLM models, and shows what is running.</span>
+          </div>
+          <div class="download-grid" id="helperDownloads">
             <a class="download-card" href="https://github.com/siva-insights/lasda/releases/latest/download/LASDA-Helper-mac.zip" download>
               <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
               <span><div class="download-title">LASDA Helper for Mac</div><div class="download-subtitle" data-asset="LASDA-Helper-mac.zip">Latest version (.zip)</div></span>
@@ -428,7 +433,7 @@
               <span><div class="download-title">LASDA Helper for Windows</div><div class="download-subtitle" data-asset="LASDA-Helper.exe">Latest version (.exe)</div></span>
             </a>
           </div>
-          <details class="setup-tip" id="openingTips">
+          <details class="setup-tip" id="openingTips" style="margin-top:12px">
             <summary>LASDA Helper Mac/Windows opening tip</summary>
             <p><strong>Windows:</strong> If Windows shows a security warning, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
             <p><strong>Mac</strong> (M1 or newer): After downloading, keep the extracted <strong>LASDA Helper.app</strong> in your Downloads folder. If macOS says “Apple could not verify LASDA Helper is free of malware,” click <strong>Done</strong>, then open Terminal and run:</p>
@@ -498,15 +503,14 @@
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">1.3</span>Choose the analysis language</h3>
           <p class="hint">The replication code is written in this language and LASDA runs it to produce every number in the report.</p>
-          <div class="option-cards" style="--cols:3" role="radiogroup" aria-label="Analysis language">
-            <label class="option-card"><input type="radio" name="language" value="python" checked>
-              <span><span class="option-title">Python</span><span class="option-desc">pandas, statsmodels, scipy. Installed by LASDA, nothing to do.</span></span></label>
-            <label class="option-card"><input type="radio" name="language" value="r">
-              <span><span class="option-title">R</span><span class="option-desc">Base R statistics. Needs R installed; LASDA adds readxl and haven.</span></span></label>
-            <label class="option-card"><input type="radio" name="language" value="stata">
-              <span><span class="option-title">Stata</span><span class="option-desc">Needs a licensed Stata 16 or newer on this computer.</span></span></label>
+          <div class="option-cards" style="--cols:4" role="radiogroup" aria-label="Analysis language">
+            <label class="option-card"><input type="radio" name="language" value="python" checked><span><span class="option-title">Python</span></span></label>
+            <label class="option-card"><input type="radio" name="language" value="r"><span><span class="option-title">R</span></span></label>
+            <label class="option-card"><input type="radio" name="language" value="spss"><span><span class="option-title">SPSS</span></span></label>
+            <label class="option-card"><input type="radio" name="language" value="stata"><span><span class="option-title">Stata</span></span></label>
           </div>
-          <div id="rBox" class="note" hidden>R is free: install it from <a href="https://cloud.r-project.org" target="_blank" rel="noopener">cloud.r-project.org</a>, then click Validate setup. The LASDA Helper adds the readxl and haven packages (Components).</div>
+          <div id="rBox" class="note" hidden>Install R from the LASDA Helper (Components), then click Validate setup.</div>
+          <div id="spssBox" class="note" hidden>LASDA runs the analysis with its tested Python library and adds an SPSS syntax file (analysis.sps) with the same analyses, to run in SPSS.</div>
           <div id="stataBox" style="margin-top:12px" hidden>
             <label for="stataPath">Stata program path (only if LASDA does not find Stata itself)</label>
             <input type="text" id="stataPath" placeholder="/Applications/Stata/StataMP.app/Contents/MacOS/stata-mp   or   C:\Program Files\Stata18\StataMP-64.exe">
@@ -744,7 +748,7 @@
         <span class="step-num" aria-hidden="true">5</span>
         <div class="panel-head-text">
           <h2 id="step5Title">Run analysis &amp; report</h2>
-          <p class="panel-desc">LASDA runs the finished code from a clean start, compares the robustness checks, and the writing model interprets the results in a Word report with the replication package.</p>
+          <p class="panel-desc">LASDA runs the finished code from a clean start, compares the robustness checks, and the interpretation model interprets the results in a Word report with the replication package.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="ownResultsBtn">Interpret results I ran myself</button>
@@ -910,11 +914,14 @@
     el.className = "note" + (kind ? " is-" + kind : "");
     el.textContent = text || "";
   }
+  $("#openHelperBtn").onclick = () => api("/helper/focus", {}).catch(() => {});
   function setHelper(on) {
     S.helper = on;
     const pill = $("#helperPill");
     pill.classList.toggle("is-on", on);
     pill.querySelector("span").textContent = on ? "Helper connected" : "Helper not running";
+    $("#helperDownloads").hidden = on; $("#openingTips").hidden = on; $("#helperOpen").hidden = !on;
+    $("#helperTitle").textContent = on ? "LASDA Helper" : "Install the LASDA Helper";
     setNote($("#helperNote"), on ? "The LASDA Helper is running and connected." :
       "The LASDA Helper is not running. Download it above, open it, and keep its window open (see the opening tip).", on ? "success" : "warn");
   }
@@ -973,8 +980,8 @@
       fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
       const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
       info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
-        : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (Models). " + pair + refresh
-        : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (Models). ` + pair + refresh);
+        : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (LLM Models). " + pair + refresh
+        : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (LLM Models). ` + pair + refresh);
       if (fromLink) invalidate();
       sizeWarning();
       persist();
@@ -1017,7 +1024,7 @@
     ul.innerHTML = checks.map((c) => {
       const mark = c.ok === null ? '<span class="check-mark wait">…</span>' : c.ok ? '<span class="check-mark ok">✓</span>' : '<span class="check-mark bad">✕</span>';
       const fixes = { ollama: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
-        pull: '<span class="hint" style="margin:0">In the LASDA Helper: Models</span>',
+        pull: '<span class="hint" style="margin:0">In the LASDA Helper: LLM Models</span>',
         python: '<span class="hint" style="margin:0">The LASDA Helper installs it</span>',
         r_packages: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
         r: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
@@ -1034,7 +1041,7 @@
       const q = new URLSearchParams({ language: radio("language"), provider: cfg.provider, model: cfg.model || "", model2: wcfg.model || "", stata_path: $("#stataPath").value });
       const d = await api("/setup/status?" + q);
       const checks = d.checks;
-      const tests = [[cfg, "The code model answers"]].concat(wcfg.model !== cfg.model ? [[wcfg, "The writing model answers"]] : [])
+      const tests = [[cfg, "The code model answers"]].concat(wcfg.model !== cfg.model ? [[wcfg, "The interpretation model answers"]] : [])
         .map(([c, label]) => ({ c, check: { id: "test", label, ok: null, detail: "Sending a one-word test prompt…" } }));
       if (d.all_ok) tests.forEach((t) => checks.push(t.check));
       renderChecks(checks);
@@ -1248,7 +1255,7 @@
   }
   function showWarnings(w) {
     const lang = (document.querySelector('input[name="language"]:checked') || {}).value;
-    if (lang && lang !== "python" && $("#predCards").children.length)
+    if (lang && !["python", "spss"].includes(lang) && $("#predCards").children.length)
       w = w.concat(["Predictive items run in Python for now: choose Python in Step 1.3, or they are skipped."]);
     const el = $("#planWarnings");
     el.hidden = !w.length;
@@ -1524,7 +1531,7 @@
   }
   function applyLanguage() {
     const l = radio("language");
-    $("#rBox").hidden = l !== "r"; $("#stataBox").hidden = l !== "stata";
+    $("#rBox").hidden = l !== "r"; $("#stataBox").hidden = l !== "stata"; $("#spssBox").hidden = l !== "spss";
   }
   function restore() {
     if (saved.mode) setRadio("mode", saved.mode);

@@ -156,6 +156,31 @@ def helper_open_url(req: UrlBody):
     return {"opened": True}
 
 
+WINDOW = {}   # the native helper window, when there is one
+
+
+@app.post("/helper/focus", dependencies=guard)
+def helper_focus():
+    """The page's "Open LASDA Helper" button: bring the helper window to the front (or open its page)."""
+    w = WINDOW.get("native")
+    if not w:
+        webbrowser.open(f"http://localhost:{PORT}/helper")
+        return {"focused": False}
+    try:
+        w.restore()
+        w.show()
+        if IS_MAC:
+            from AppKit import NSApplication   # pyobjc ships with pywebview on macOS
+            from PyObjCTools import AppHelper
+            AppHelper.callAfter(lambda: NSApplication.sharedApplication().activateIgnoringOtherApps_(True))   # main thread
+        else:
+            w.on_top = True
+            w.on_top = False
+    except Exception:
+        pass
+    return {"focused": True}
+
+
 @app.post("/helper/start-ollama", dependencies=guard)
 def helper_start_ollama():
     return {"started": components.start_ollama()}
@@ -204,6 +229,7 @@ def _model_tag(name):
 
 @app.get("/setup/status", dependencies=guard)
 def setup_status(language: str = "python", provider: str = "ollama", model: str = "", model2: str = "", stata_path: str = ""):
+    language = "python" if language == "spss" else language   # SPSS analyses run in LASDA's Python
     checks = [{"id": "helper", "label": "LASDA Helper is running", "ok": True, "detail": f"Version {LASDA_VERSION}" + (f", built {BUILD_DATE}" if BUILD_DATE else ", run from source")}]
     if provider == "ollama":
         running, installed = llm.ollama_status()
@@ -368,9 +394,13 @@ class AnalysisSettings(BaseModel):
     insights: list[str] = ["descriptive", "diagnostic"]   # which kinds of insight the researcher asked for
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
 
+    def run_language(self):
+        """SPSS: the analysis runs in LASDA's Python library and LASDA adds an SPSS syntax file (analysis.sps)."""
+        return "python" if self.language == "spss" else self.language
+
     def analysis_prompt(self):
         return prompts.fill_template(self.template, self.hypotheses, self.instructions, self.robustness, self.alpha,
-                                     self.language)
+                                     self.run_language())
 
 
 @app.get("/analysis/template")
@@ -394,7 +424,7 @@ class PromptPreview(BaseModel):
 @app.post("/analysis/preview-prompt", dependencies=guard)
 def preview_prompt(req: PromptPreview):
     return {"prompt": prompts.fill_template(req.template, req.hypotheses, req.instructions, req.robustness, req.alpha,
-                                            req.language)}
+                                            "python" if req.language == "spss" else req.language)}
 
 
 # ---------- Step 3: prepare the data ----------
@@ -433,7 +463,7 @@ def prep_run(req: PrepRequest):
         brief = {"hypotheses": st.hypotheses, "instructions": st.instructions, "include_samples": st.include_samples}
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": st.hypotheses,
                 "instructions": st.instructions}
-        result = engine.prepare_data(job, cfg, interp, prof, req.prep, st.language, st.alpha, st.seed, brief,
+        result = engine.prepare_data(job, cfg, interp, prof, req.prep, st.run_language(), st.alpha, st.seed, brief,
                                      st.stata_path, max(1, min(req.max_attempts, 8)), info_config=info)
         pid = uuid.uuid4().hex[:12]
         PROFILES[pid] = result.pop("prepared")
@@ -468,7 +498,7 @@ def analysis_plan(req: AnalysisSettings):
         _fail(e)
     prof = _profile(req.profile_id)
     writer = _writer(req, cfg)
-    job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.language, req.alpha, req.seed,
+    job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                     req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights)
     return {"job_id": job.id}
 
@@ -518,9 +548,10 @@ def analysis_generate(req: RunRequest):
                  "include_samples": req.include_samples, "data_approved_at": req.data_approved_at}
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses,
                 "instructions": req.instructions, "robustness": req.robustness, "template": req.template or ""}
-        result = engine.generate_code(job, cfg, writer, raw, plan, req.language, req.alpha, req.seed, brief,
+        result = engine.generate_code(job, cfg, writer, raw, plan, req.run_language(), req.alpha, req.seed, brief,
                                       req.analysis_prompt(), req.robustness, req.stata_path,
-                                      max(1, min(req.max_attempts, 8)), info_config=info, run_dir=req.run_dir)
+                                      max(1, min(req.max_attempts, 8)), info_config=info, run_dir=req.run_dir,
+                                      spss=req.language == "spss")
         OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})
         return result
 
@@ -698,6 +729,7 @@ def _window():
     try:
         window = webview.create_window("LASDA Helper", url, width=560, height=780, min_size=(480, 600),
                                        background_color="#f4f5f7")
+        WINDOW["native"] = window
         window.events.closing += on_closing
         webview.start()
     except Exception:   # e.g. no system web view (Windows without WebView2): use the simple window instead

@@ -83,7 +83,7 @@ def ollama_version():
 
 
 def spss_status():
-    """IBM SPSS Statistics is only detected: LASDA reads .sav files itself and does not run SPSS syntax yet."""
+    """IBM SPSS Statistics is only detected: LASDA reads .sav files itself and writes SPSS syntax; it does not run SPSS."""
     if IS_MAC:
         hits = sorted(glob.glob("/Applications/IBM SPSS Statistics*") + glob.glob("/Applications/SPSS*"))
     elif IS_WINDOWS:
@@ -96,7 +96,7 @@ def spss_status():
     name = re.sub(r"[\\/]+$", "", hits[-1]).replace("\\", "/").split("/")[-1].replace(".app", "")
     if name.isdigit():
         name = f"IBM SPSS Statistics {name}"
-    return {"ok": True, "detail": f"{name} found. LASDA reads .sav files itself; analyses run in Python, R or Stata.",
+    return {"ok": True, "detail": f"{name} found. Choose SPSS in LASDA to get SPSS syntax (analysis.sps) for your analyses.",
             "path": hits[-1]}
 
 

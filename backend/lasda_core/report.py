@@ -530,7 +530,9 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
 
     _heading(doc, "Appendix B: Reproducibility")
     for line in [
-        f"Replication script: replication/{meta['script']} (complete, as run).",
+        f"Replication script: replication/{meta['script']} (complete, as run)."
+        + (" SPSS syntax for the same analyses: replication/analysis.sps (written from the approved plan, not run by LASDA)."
+           if "SPSS" in str(meta.get("language")) else ""),
         "Approved plan: replication/analysis_plan.json. Prompts and model replies: replication/lasda_log/.",
         f"Model: {meta['model']}{' (ran on this computer)' if meta['local'] else ''}.",
         f"Software: {meta['versions'] or meta['language']}. LASDA version {meta['lasda_version']}.",

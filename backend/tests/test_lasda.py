@@ -341,3 +341,31 @@ def test_predictive_default_item():
     p = plan["predictive"][0]
     assert p["outcome"] == "spend" and set(p["variables"]) == {"age", "visits"}   # IDs left out
     assert "lasda_predict(\"P1\", analysis_data, 'spend', ['age', 'visits'], time_var=None)" in engine._item_body("predictive", p, "python")
+
+
+def test_spss_syntax():
+    from lasda_core import spss
+    prof = {"datasets": [{"columns": [
+        {"name": "spend", "kind": "numeric"}, {"name": "sat", "kind": "numeric"}, {"name": "visits", "kind": "numeric"},
+        {"name": "gender", "kind": "categorical", "top_values": {"Female": 60, "Male": 40}},
+        {"name": "region", "kind": "categorical", "top_values": {"north": 30, "south": 30}},
+        {"name": "store", "kind": "categorical"}]}]}
+    hyp = lambda i, m, y, x, **k: {"id": i, "statement": "s", "model": m, "dependent_variable": y,  # noqa: E731
+                                   "independent_variables": x, "controls": k.get("c", []), **k}
+    plan = {"descriptive": [{"id": "D1", "question": "q", "variables": ["spend", "gender"], "group_by": "region"}],
+            "hypotheses": [hyp("H1", "ols", "spend", ["sat"], c=["gender"], moderator="region"),
+                           hyp("H2", "ttest", "spend", ["gender"]), hyp("H3", "poisson", "visits", ["sat"]),
+                           hyp("H4", "mixed", "spend", ["sat"], cluster_variable="store"),
+                           hyp("H5", "mediation", "spend", ["gender"], mediator="sat"),
+                           hyp("H6", "logit", "gender", ["spend"], enabled=False)],
+            "predictive": [{"id": "P1", "outcome": "spend", "variables": ["sat"]}]}
+    sps = spss.syntax(plan, prof)
+    assert "GET DATA /TYPE=TXT" in sps and "    gender A255" in sps and "    spend F12.4" in sps
+    assert "UNIANOVA spend BY gender region WITH sat" in sps and "/DESIGN=sat gender region sat*region." in sps
+    assert "T-TEST GROUPS=gender('Female' 'Male')" in sps
+    assert "DISTRIBUTION=POISSON LINK=LOG" in sps
+    assert "/RANDOM=INTERCEPT | SUBJECT(store)" in sps
+    assert "PROCESS y=spend /x=gender /m=sat" in sps
+    assert "LOGISTIC REGRESSION" not in sps                          # H6 is not included
+    assert "MEANS TABLES=spend BY region" in sps
+    assert "P1: exploratory and predictive" in sps
