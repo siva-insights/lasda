@@ -247,11 +247,14 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
 
 # ---------- Run ----------
 
+PREP_DIR, ANALYSIS_DIR = "data_preparation", "analysis"   # the two code packages of a LASDA analysis folder
+
+
 def _run_dir(folder, sub):
     for root in (Path(folder) / "LASDA_outputs", Path.home() / "Documents" / "LASDA" / Path(folder).name):
         try:
             d = root / sub
-            (d / "replication" / "lasda_log").mkdir(parents=True)
+            (d / PREP_DIR / "lasda_log").mkdir(parents=True)
             return d
         except OSError:
             continue
@@ -259,9 +262,17 @@ def _run_dir(folder, sub):
 
 
 def _tool(language, stata_user_path):
+    if language == "spss":
+        tool = codegen.spss_python()
+        if not tool:
+            raise RuntimeError("SPSS Statistics was not found on this computer, so LASDA cannot run SPSS syntax. Run "
+                               "prepare_data.sps in SPSS yourself, then choose 'My data is already clean' with the file "
+                               "it saved (output/analysis_data.csv).")
+        return tool
     tool = {"python": analysis_python, "r": rscript_path}.get(language, lambda: stata_path(stata_user_path))()
     if not tool:
-        raise RuntimeError(f"{codegen.LANG_LABEL[language]} is not set up. Go back to Step 1 and validate.")
+        raise RuntimeError(f"{codegen.LANG_LABEL[language]} is not set up on this computer. Install it from the LASDA "
+                           "Helper (Components), or choose another language.")
     return tool
 
 
@@ -287,158 +298,225 @@ def _profile_without_rows(prof):
     return {"folder": prof["folder"], "datasets": [{k: v for k, v in d.items() if k != "sample_rows"} for d in prof["datasets"]]}
 
 
+def _load_state(path):
+    path = Path(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _save_state(path, state):
+    Path(path).write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def _sha(text):
+    import hashlib
+    return hashlib.sha1((text or "").encode("utf-8")).hexdigest()
+
+
+def _now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
 def normalize_prep(prep):
     def lst(v):
         if isinstance(v, str):
             return [x.strip(" -") for x in v.splitlines() if x.strip(" -")]
         return [str(x).strip() for x in (v or []) if str(x).strip()]
     return {"combine": _join(prep.get("combine")) or "One file, nothing to combine.", "steps": lst(prep.get("steps")),
-            "new_variables": lst(prep.get("new_variables")), "exclusions": lst(prep.get("exclusions")),
-            "checks": lst(prep.get("checks"))}
+            "new_variables": lst(prep.get("new_variables")), "exclusions": lst(prep.get("exclusions"))}
 
 
-def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, instructions, prep_instructions, cleaning, seed, include_samples):
-    """The interpretation model proposes how to combine and clean the files."""
-    job.define_steps([("plan", f"Drafting the data preparation plan with {interp.describe()}")])
-    job.step("plan", "running", "waiting for the model")
-    raw, _ = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
-                       prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses, instructions,
-                                                prep_instructions, cleaning),
-                       seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
-    job.step("plan", "done", "")
-    return {"prep": normalize_prep(raw)}
-
-
-def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, alpha, seed, brief,
-                 stata_user_path=None, max_attempts=4, timeout=1800, info_config=None):
-    """Step 3: write and test-run the data preparation and the exploratory data analysis, let the interpretation
-    model note what it sees, and start the Word document for the researcher to review."""
-    tool = _tool(language, stata_user_path)
+def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, prep_instructions, cleaning, hypotheses,
+                       seed, include_samples=False, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None):
+    """Step 3a: the interpretation model plans the preparation from the researcher's words; the code model writes the
+    preparation code, and LASDA test-runs and repairs it until it builds the cleaned dataset. Nothing is analysed."""
     info_config = info_config or {}
+    tool = codegen.spss_python() if language == "spss" else _tool(language, stata_user_path)   # SPSS: None = untested
     names = analysis_info.file_names(info_config.get("analysis_name"))
     run_dir = _run_dir(prof["folder"], names["folder"])
-    rep = run_dir / "replication"
-    log_dir = rep / "lasda_log"
+    prep_dir = run_dir / PREP_DIR
+    log_dir = prep_dir / "lasda_log"
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
-    prep = normalize_prep(prep)
-    prep_text = prompts.prep_plan_text(prep)
     models = _models(cfg, interp)
-    (rep / "data_preparation_plan.json").write_text(json.dumps(prep, indent=2), encoding="utf-8")
-    (rep / "data_profile_raw.json").write_text(json.dumps(_profile_without_rows(prof), indent=1), encoding="utf-8")
     job.say(f"Output folder: {run_dir}")
-    job.define_steps([("prepare_model", f"Loading {cfg.describe()}"), ("prepare", "Preparing the data"),
-                      ("eda", "Exploratory data analysis"), ("final", "Running the preparation from a clean start"),
-                      ("notes", f"Reviewing the exploratory analysis ({interp.describe()})"),
-                      ("doc", "Writing the data chapter of the Word report")])
+    job.define_steps([("plan", f"Planning the preparation ({interp.describe()})"), ("prepare_model", f"Loading {cfg.describe()}"),
+                      ("prepare", "Writing and test-running the preparation code" if tool else
+                       "Writing the SPSS syntax (not tested: SPSS was not found on this computer)"),
+                      ("save", "Saving the code")])
+    job.step("plan", "running", "waiting for the model")
+    raw, reply = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
+                           prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses,
+                                                    prep_instructions, cleaning),
+                           seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
+    convo.add("prep_plan", prompts.PREP_PLAN_SYSTEM, "data preparation plan", reply)
+    prep = normalize_prep(raw)
+    prep_text = prompts.prep_plan_text(prep)
+    (prep_dir / "data_preparation_plan.json").write_text(json.dumps(prep, indent=2), encoding="utf-8")
+    (prep_dir / "data_profile_raw.json").write_text(json.dumps(_profile_without_rows(prof), indent=1), encoding="utf-8")
+    job.step("plan", "done")
+
     job.step("prepare_model", "running")
     if cfg.provider == "ollama":
         chat(cfg, "Reply with OK.", "OK", job=job)
-    if interp.describe() != cfg.describe():
-        warm(interp)
     job.step("prepare_model", "done")
-
-    head = codegen.header(language, prof, models, seed, alpha)
-    ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": alpha, "seed": seed,
+    head = codegen.header(language, prof, models, seed, 0.05)
+    ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": 0.05, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
            "analysis_prompt": "", "robustness": ()}
     raw_cols = sorted({c["name"] for d in prof["datasets"] if not d.get("error") for c in d["columns"]})
-    prep_code, ok, problem, attempts = _section(ctx, {"key": "prepare", "title": "Data preparation", "kind": "prepare",
-                                                      "prep_text": prep_text, "raw_cols": raw_cols}, "")
-    if not ok:
-        raise RuntimeError(f"The data preparation code failed after {attempts} attempts: {problem}\nEvery attempt and "
-                           f"its log are in {log_dir}. Simplify the preparation plan, or try a stronger code model.")
-    if language in ("python", "r"):
-        # The standard EDA is the same for every dataset, so LASDA writes it (tested code); the model only adds the
-        # checks this study needs, and if those fail the standard EDA still stands
-        mark = prompts.SUMMARY_MARK[language]
-        eda_code = (f"\n{mark} ---- Exploratory data analysis ----\n{mark} Summary: Standard exploratory analysis by LASDA: "
-                    f"descriptive statistics, missing values, category balance, extreme values, correlations and quick charts.\n"
-                    "lasda_eda(analysis_data)\n")
-        job.step("eda", "running", "standard exploratory analysis, plus the checks for these hypotheses")
-        extra, extra_ok, eda_problem, tries = _section(ctx, {"key": "eda_extra", "step": "eda", "kind": "eda_extra",
-                                                             "title": "Exploratory checks for these hypotheses",
-                                                             "prep_text": prep_text}, prep_code + eda_code)
-        attempts += tries
-        eda_ok = True
-        if extra_ok:
-            eda_code += extra
-        job.step("eda", "done", "" if extra_ok else "standard analysis done; the extra checks could not be run")
+    sec = {"key": "prepare", "title": "Data preparation", "kind": "prepare", "prep_text": prep_text, "raw_cols": raw_cols}
+    if tool:
+        code, ok, problem, attempts = _section(ctx, sec, "")
+        if not ok:
+            raise RuntimeError(f"The data preparation code failed after {attempts} attempts: {problem}\nEvery attempt and "
+                               f"its log are in {log_dir}. Simplify the instructions, or try a stronger code model.")
     else:
-        eda_code, eda_ok, eda_problem, tries = _section(ctx, {"key": "eda", "title": "Exploratory data analysis",
-                                                              "kind": "eda", "prep_text": prep_text}, prep_code)
-        attempts += tries
-        if not eda_ok:
-            eda_code = ""
-            job.step("eda", "failed", "the exploratory analysis could not be run; the data is still prepared")
+        code, attempts = _untested_section(ctx, sec), 1
 
-    # The preparation and EDA from a clean start, in the analysis folder
-    job.step("final", "running")
-    script = rep / f"analysis.{codegen.EXT[language]}"
-    codegen.install_library(rep, language)
-    script.write_text(head + prep_code + eda_code, encoding="utf-8")
-    shutil.rmtree(rep / "output", ignore_errors=True)
+    job.step("save", "running")
+    script = prep_dir / f"prepare_data.{codegen.EXT[language]}"
+    text = head + code
+    script.write_text(text, encoding="utf-8")
+    codegen.install_library(prep_dir, language)
+    _save_state(log_dir / "prepare.json", {
+        "language": language, "stata_path": stata_user_path, "seed": seed, "models": models, "local": cfg.is_local,
+        "attempts": attempts, "prep": prep, "prep_text": prep_text, "names": names, "info_config": info_config,
+        "tested": bool(tool), "prep_instructions": prep_instructions, "cleaning": cleaning, "skipped": False,
+        "summary": codegen.extract_summary(code), "generated_sha": _sha(text), "generated_at": _now()})
+    job.step("save", "done")
+    return {"run_dir": str(run_dir), "script": str(script), "code": text, "prep": prep, "language": language,
+            "tested": bool(tool), "attempts": attempts}
+
+
+def _untested_section(ctx, sec):
+    """SPSS without SPSS on this computer: the syntax is written once and cannot be run here."""
+    job, lang = ctx["job"], ctx["language"]
+    job.step("prepare", "running", "writing the syntax")
+    user = prompts.section_prompt(lang, ctx["head"], "", {}, sec, ctx["alpha"], "", ())
+    reply = chat(ctx["cfg"], prompts.CODE_SYSTEM, user, seed=ctx["seed"], job=job,
+                 on_progress=lambda n: job.step("prepare", detail=f"writing the syntax ({n} tokens)"))
+    ctx["convo"].add("prepare_code", prompts.CODE_SYSTEM, user, reply)
+    body = _with_dataset_guard(_clean_body(codegen.extract_code(reply), lang), lang)
+    bad = codegen.forbidden_calls(lang, body)
+    if bad:
+        body = "\n".join(("* LASDA removed: " + x) if any(b in x for b in bad) else x for x in body.splitlines()) + "\n"
+    job.step("prepare", "done", "not tested: SPSS was not found on this computer")
+    return _banner(lang, sec["title"]) + _with_summary(body, sec, lang)
+
+
+def use_data_as_is(job, prof, file, seed=42, info_config=None):
+    """Step 3, skipped: the chosen file is the cleaned dataset. LASDA writes the (fixed) code that saves it with
+    clean column names, so the analysis reads it like any prepared dataset."""
+    info_config = info_config or {}
+    d = next((x for x in prof["datasets"] if x["file"] == file and not x.get("error")), None)
+    if d is None:
+        raise RuntimeError(f"{file} is not one of the loaded data files.")
+    names = analysis_info.file_names(info_config.get("analysis_name"))
+    run_dir = _run_dir(prof["folder"], names["folder"])
+    prep_dir = run_dir / PREP_DIR
+    one = {"folder": prof["folder"], "datasets": [d]}
+    (prep_dir / "data_profile_raw.json").write_text(json.dumps(_profile_without_rows(one), indent=1), encoding="utf-8")
+    text = (codegen.header("python", one, "no model (fixed code)", seed, 0.05)
+            + f"\n# ---- Data preparation ----\n# Summary: Uses {file} as it is; only the column names are cleaned.\n"
+            + f"analysis_data = {d['dataset']}\nanalysis_data = save_analysis_data(analysis_data)\n")
+    (prep_dir / "prepare_data.py").write_text(text, encoding="utf-8")
+    prep = {"combine": f"{file} was used as it is; LASDA only gave the columns clean names.", "steps": [],
+            "new_variables": [], "exclusions": []}
+    _save_state(prep_dir / "lasda_log" / "prepare.json", {
+        "language": "python", "seed": seed, "models": "", "local": True, "attempts": 0, "prep": prep,
+        "prep_text": prompts.prep_plan_text(prep), "names": names, "info_config": info_config, "tested": True,
+        "skipped": True, "source_file": file, "summary": f"Uses {file} as it is.", "generated_sha": _sha(text)})
+    return apply_prep_code(job, run_dir, None)
+
+
+def apply_prep_code(job, run_dir, code=None, timeout=1800):
+    """Step 3b: run the preparation code (as generated, or as the researcher edited it) from a clean start and save
+    the cleaned dataset. LASDA checks it with fixed rules; nothing is analysed."""
+    run_dir = Path(run_dir)
+    prep_dir = run_dir / PREP_DIR
+    log_dir = prep_dir / "lasda_log"
+    state = _load_state(log_dir / "prepare.json")
+    if not state:
+        raise RuntimeError("Generate the preparation code first.")
+    language = state["language"]
+    tool = _tool(language, state.get("stata_path"))
+    job.define_steps([("run", "Running the preparation code from a clean start"), ("check", "Checking the cleaned data")])
+    script = prep_dir / f"prepare_data.{codegen.EXT[language]}"
+    if code is not None:
+        script.write_text(code.replace("\r\n", "\n"), encoding="utf-8")
+    text = script.read_text(encoding="utf-8")
+    bad = codegen.script_forbidden_calls(language, text)
+    if bad:
+        raise RuntimeError("The code uses calls LASDA does not run: " + ", ".join(bad) + ".")
+    codegen.install_library(prep_dir, language)
+    shutil.rmtree(prep_dir / "output", ignore_errors=True)
+    job.step("run", "running")
     ran, log_text = codegen.run_script(job, language, script, tool, timeout)
-    (log_dir / "prepare_run_log.txt").write_text(log_text, encoding="utf-8")
-    if not ran:
-        job.step("final", "failed")
-        raise RuntimeError("The preparation failed on its clean run. See " + str(log_dir / "prepare_run_log.txt"))
-    job.step("final", "done")
-    (log_dir / "prepare_code.txt").write_text(prep_code, encoding="utf-8")
-    (log_dir / "eda_code.txt").write_text(eda_code, encoding="utf-8")
-    # The preparation on its own: Step 5 adds the analysis to analysis.<ext>, this copy stays for anyone who only
-    # needs the cleaned, reshaped data
-    prep_script = rep / f"prepare_data.{codegen.EXT[language]}"
-    prep_script.write_text(head + prep_code + eda_code, encoding="utf-8")
-    prepared = _prepared_profile(rep)
+    (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
+    problems = _prepared_problems(prep_dir) if ran else ["The preparation code stopped with an error."]
+    if problems:
+        job.step("run", "failed")
+        raise RuntimeError(" ".join(problems) + "\n\nEnd of the run log:\n" + _tail(log_text, 25))
+    job.step("run", "done")
 
-    # The interpretation model notes what the EDA shows (it changes nothing)
-    job.step("notes", "running")
-    tables = _read_tables(rep)
-    prep_log = next((_table_text(t["rows"][:30]) for t in tables if t["name"] == "prep_log"), "(no log table)")
-    eda_tables = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:20]) for t in tables
-                               if t["name"] == "descriptives" or t["name"].startswith("eda_"))
-    data_flags = _collapsed_flags(prof, prepared) + _data_flags(tables)
-    if data_flags:
-        eda_tables += "\n\nLASDA's data checks:\n" + "\n".join(f"- {f}" for f in data_flags)
-    notes = {"observations": [], "concerns": []}
-    try:
-        notes, reply = chat_json(interp, prompts.EDA_SYSTEM, prompts.eda_notes_prompt(brief.get("hypotheses", ""), prep_text,
-                                                                                      prep_log, eda_tables,
-                                                                                      info_config.get("prep_instructions", "")),
-                                 seed=seed, job=job, on_progress=lambda n: job.step("notes", detail=f"{n} tokens written"),
-                                 schema=prompts.EDA_SCHEMA)
-        convo.add("eda_notes", prompts.EDA_SYSTEM, "eda", reply)
-        notes = {"observations": [str(x) for x in notes.get("observations") or []],
-                 "concerns": [str(x) for x in notes.get("concerns") or []]}
-        job.step("notes", "done")
-    except StopRequested:
-        raise
-    except Exception as e:
-        job.step("notes", "failed", str(e)[:120])
+    job.step("check", "running")
+    raw = _load_state(prep_dir / "data_profile_raw.json")
+    prepared = _prepared_profile(prep_dir)
+    flags = _collapsed_flags(raw, prepared)
+    flags += _profile_flags(prepared, skip={f.split(":", 1)[0] for f in flags})
+    prep_log = next((t["rows"] for t in _read_tables(prep_dir) if t["name"] == "prep_log"), [])
+    state.update(prepared_rows=prepared["datasets"][0]["rows"] if prepared["datasets"] else 0,
+                 raw_rows=sum(d.get("rows", 0) for d in raw.get("datasets", []) if not d.get("error")),
+                 data_flags=flags, prep_log=prep_log[:41], applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"))
+    _save_state(log_dir / "prepare.json", state)
+    job.step("check", "done", f"{len(flags)} thing(s) to look at" if flags else "nothing to fix")
+    data_file = prep_dir / "output" / "analysis_data.csv"
+    return {"run_dir": str(run_dir), "script": str(script), "code": text, "data": str(data_file),
+            "preview": _csv_preview(data_file), "data_flags": flags, "prep_log": prep_log, "prepared": prepared,
+            "prepared_rows": state["prepared_rows"], "raw_rows": state["raw_rows"], "language": language,
+            "skipped": state.get("skipped", False), "code_edited": state["code_edited"]}
 
-    sections = [{"key": "prepare", "title": "Data preparation", "summary": codegen.extract_summary(prep_code), "status": "ok",
-                 "code": prep_code},
-                {"key": "eda", "title": "Exploratory data analysis", "summary": codegen.extract_summary(eda_code),
-                 "status": "ok" if eda_ok else "failed", "code": eda_code, "problem": eda_problem if not eda_ok else ""}]
-    state = {"language": language, "stata_path": stata_user_path, "alpha": alpha, "seed": seed, "models": models,
-             "local": cfg.is_local, "attempts": attempts, "prep": prep, "prep_text": prep_text, "notes": notes,
-             "data_flags": data_flags,
-             "names": names, "info_config": info_config, "brief": brief, "raw_rows": sum(d.get("rows", 0) for d in prof["datasets"] if not d.get("error")),
-             "prepared_rows": prepared["datasets"][0]["rows"] if prepared["datasets"] else 0,
-             "sections": [{k: v for k, v in x.items() if k != "code"} for x in sections]}
-    (log_dir / "prepare.json").write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
 
-    job.step("doc", "running")
-    report_path = run_dir / names["report"]
-    figures = sorted((rep / "output" / "figures").glob("*.png"))
-    from .report import build_data_report
-    build_data_report(report_path, prof, prepared, tables, figures, state)
-    job.step("doc", "done")
-    data_file = rep / "output" / "analysis_data.csv"
-    return {"run_dir": str(run_dir), "report": str(report_path), "script": str(prep_script), "sections": sections,
-            "data": str(data_file), "preview": _csv_preview(data_file), "notes": notes, "data_flags": data_flags, "prep_log": next((t["rows"] for t in tables if t["name"] == "prep_log"), []),
-            "raw_rows": state["raw_rows"], "prepared_rows": state["prepared_rows"], "prepared": prepared,
-            "figures": len(figures)}
+def repair_code(job, cfg: LLMConfig, run_dir, stage, code, problem, max_attempts=4, timeout=1800):
+    """'Fix it with the model': the code model repairs the whole script (preparation or analysis) until it runs."""
+    run_dir = Path(run_dir)
+    folder = run_dir / (PREP_DIR if stage == "prep" else ANALYSIS_DIR)
+    state = _load_state(folder / "lasda_log" / ("prepare.json" if stage == "prep" else "generation.json"))
+    if not state:
+        raise RuntimeError("Generate the code first.")
+    language = state["language"]
+    tool = _tool(language, state.get("stata_path"))
+    convo = _Conversation(folder / "lasda_log" / "prompts_and_replies.jsonl")
+    work = folder / "lasda_log" / "work" / "repair"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    codegen.install_library(work, language)
+    script = work / f"{'prepare_data' if stage == 'prep' else 'analysis'}.{codegen.EXT[language]}"
+    job.define_steps([("fix", f"Fixing the code ({cfg.describe()})")])
+    job.step("fix", "running")
+    purpose = ("It prepares the data: it must end with the cleaned dataset saved as output/analysis_data.csv."
+               if stage == "prep" else "It runs the approved analysis and writes the results to output/.")
+    for attempt in range(1, max_attempts + 1):
+        job.check_stop()
+        user = prompts.script_repair_prompt(language, code, problem, purpose)
+        reply = chat(cfg, prompts.REPAIR_SYSTEM, user, seed=state.get("seed", 42) + attempt, job=job,
+                     on_progress=lambda n: job.step("fix", detail=f"attempt {attempt}: {n} tokens"))
+        convo.add(f"{stage}_fix_{attempt}", prompts.REPAIR_SYSTEM, user, reply)
+        new = codegen.extract_code(reply).replace("\r\n", "\n").strip("\n") + "\n"
+        bad = codegen.script_forbidden_calls(language, new)
+        if bad:
+            problem = "The code uses calls LASDA does not run: " + ", ".join(bad) + ". Remove them."
+            continue
+        script.write_text(new, encoding="utf-8")
+        shutil.rmtree(work / "output", ignore_errors=True)
+        job.step("fix", detail=f"running attempt {attempt} of {max_attempts}")
+        ran, log_text = codegen.run_script(job, language, script, tool, timeout)
+        problems = (_prepared_problems(work) if stage == "prep" else []) if ran else ["It stopped with an error."]
+        if not problems:
+            job.step("fix", "done", f"{attempt} attempt(s)")
+            return {"code": new, "attempts": attempt}
+        code, problem = new, " ".join(problems) + "\n\nEnd of the run log:\n" + _tail(log_text, 25)
+    job.step("fix", "failed")
+    raise RuntimeError(f"The model could not fix the code in {max_attempts} attempts. Last problem: {problem}")
 
 
 def _csv_preview(path, n=20):
@@ -474,42 +552,31 @@ def _collapsed_flags(raw, prepared):
     return out
 
 
-def _data_flags(tables):
-    """Fixed checks of the EDA tables (no model involved): things to fix or consider before modelling."""
-    t = {x["name"]: x["rows"] for x in tables}
+def _profile_flags(prepared, skip=()):
+    """Fixed checks of the cleaned dataset (no model, no extra code): things to look at before the analysis."""
     flags = []
-
-    def recs(name):
-        rows = t.get(name) or []
-        return [dict(zip(rows[0], r)) for r in rows[1:]] if rows else []
-
-    levels = {}
-    for r in recs("eda_categories"):
-        levels.setdefault(r.get("variable", ""), []).append((str(r.get("level", "")), _num(r.get("pct"))))
-    for var, lv in levels.items():
-        names = [x for x, _ in lv if x.lower() not in ("nan", "none", "")]
-        norm = {}
-        for x in names:
-            norm.setdefault(x.strip().lower(), []).append(x)
-        dup = [v for v in norm.values() if len(v) > 1]
-        short = [(a, b) for a in names for b in names if a != b and len(a.strip()) <= 2 and b.strip().lower().startswith(a.strip().lower())]
-        if dup or short:
-            pairs = ["/".join(v) for v in dup] + [f"{a}/{b}" for a, b in short]
-            flags.append(f"{var}: labels that look like the same category ({', '.join(pairs[:4])}). Unify them in the "
-                         "data preparation.")
-        small = [x for x, pct in lv if pct is not None and pct < 5 and x.lower() not in ("nan", "none")]
-        if small and len(lv) > 2:
-            flags.append(f"{var}: small categories under 5% of cases ({', '.join(small[:4])}).")
-    for r in recs("eda_missing"):
-        pct = _num(r.get("pct_missing"))
-        if pct is not None and pct > 20:
-            flags.append(f"{r.get('variable')}: {pct}% missing.")
-    for r in recs("eda_outliers"):
-        sk, n3 = _num(r.get("skewness")), _num(r.get("n_beyond_3sd"))
-        if sk is not None and abs(sk) > 2:
-            flags.append(f"{r.get('variable')}: strongly skewed (skewness {sk}); consider a transformation or a robust test.")
-        if n3:
-            flags.append(f"{r.get('variable')}: {int(n3)} value(s) beyond 3 standard deviations.")
+    for d in prepared.get("datasets", []):
+        n = d.get("rows", 0)
+        for c in d.get("columns", []):
+            name = c["name"]
+            if name in skip or name.endswith("_outlier"):
+                continue
+            if c.get("n_unique") == 1 and n > 1:
+                flags.append(f"{name}: has one value for every row.")
+            if (c.get("missing_pct") or 0) > 20:
+                flags.append(f"{name}: {c['missing_pct']}% missing.")
+            tops = [str(k) for k in (c.get("top_values") or {})]
+            norm = {}
+            for x in tops:
+                norm.setdefault(x.strip().lower(), []).append(x)
+            dup = ["/".join(v) for v in norm.values() if len(v) > 1]
+            if dup:
+                flags.append(f"{name}: labels that look like the same category ({', '.join(dup[:4])}).")
+            mean, sd, lo, hi = (_num(c.get(k)) for k in ("mean", "sd", "min", "max"))
+            if None not in (mean, sd, lo, hi) and sd > 0 and (c.get("n_unique") or 0) > 10:
+                far = max((hi - mean) / sd, (mean - lo) / sd)
+                if far > 4:
+                    flags.append(f"{name}: extreme values ({far:.1f} standard deviations from the mean).")
     return flags
 
 
@@ -527,31 +594,36 @@ def _prepared_profile(rep):
     return prepared
 
 
-def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, alpha, seed, brief, analysis_prompt,
+def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha, seed, brief, analysis_prompt,
                   robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None,
                   spss=False):
-    """Step 4: write and test-run the analysis code on top of the approved data preparation (Step 3), check it
-    against the plan, and package it. prof is the raw data profile (the script header loads the raw files)."""
+    """Step 4a: write and test-run the analysis code. It reads the cleaned dataset Step 3 saved, so the analysis
+    language can differ from the preparation language."""
     tool = _tool(language, stata_user_path)
     run_dir = Path(run_dir)
-    rep = run_dir / "replication"
+    prep_dir = run_dir / PREP_DIR
+    prep_state = _load_state(prep_dir / "lasda_log" / "prepare.json")
+    if not prep_state.get("applied_at"):
+        raise RuntimeError("Apply the data preparation in Step 3 first (or use the data as it is).")
+    rep = run_dir / ANALYSIS_DIR
     log_dir = rep / "lasda_log"
-    prep_state = json.loads((log_dir / "prepare.json").read_text(encoding="utf-8"))
+    shutil.rmtree(log_dir / "work", ignore_errors=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
     info_config = {**(prep_state.get("info_config") or {}), **(info_config or {})}
-    prep_state["data_approved_at"] = brief.get("data_approved_at")
     names = prep_state["names"]
-    prep_code = (log_dir / "prepare_code.txt").read_text(encoding="utf-8")
-    eda_code = (log_dir / "eda_code.txt").read_text(encoding="utf-8")
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     models = _models(cfg, writer)
+    prepared = _prepared_profile(prep_dir)
     (rep / "analysis_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     (rep / "analysis_prompt.txt").write_text(analysis_prompt, encoding="utf-8")
-    (rep / "data_profile.json").write_text(json.dumps(_profile_without_rows(_prepared_profile_cached(rep)), indent=1), encoding="utf-8")
+    (rep / "data_profile.json").write_text(json.dumps(_profile_without_rows(prepared), indent=1), encoding="utf-8")
+    if (prep_dir / "data_profile_raw.json").exists():
+        shutil.copy2(prep_dir / "data_profile_raw.json", rep / "data_profile_raw.json")
     # The researcher's own words, exactly as entered, with the approval time: they go into the report verbatim
     (rep / "researcher_brief.json").write_text(json.dumps({
         "hypotheses_as_entered": brief.get("hypotheses", ""), "general_instructions_as_entered": brief.get("instructions", ""),
-        "plan_approved_at": brief.get("approved_at"), "data_approved_at": brief.get("data_approved_at"), "model": models,
-        "analysis_language": codegen.LANG_LABEL[language], "significance_level": alpha, "seed": seed,
+        "plan_approved_at": brief.get("approved_at"), "model": models,
+        "analysis_language": codegen.LANG_LABEL["spss" if spss else language], "significance_level": alpha, "seed": seed,
         "example_rows_shared_with_model": bool(brief.get("include_samples")),
     }, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -569,20 +641,16 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
         warm(writer)
     job.step("prepare", "done")
 
-    head = codegen.header(language, prof, models, seed, alpha)
+    head = codegen.header(language, prepared, models, seed, alpha)   # loads the cleaned dataset as analysis_data
     script = rep / f"analysis.{codegen.EXT[language]}"
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": alpha, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
            "analysis_prompt": analysis_prompt, "robustness": robustness}
-
-    # Every hypothesis builds on the approved data preparation (Step 3)
-    setup_code, attempts = prep_code, 0
-    sections = [x for x in prep_state.get("sections", [])]
+    setup_code, attempts, sections = "", 0, []
 
     # Hypotheses: independent of each other, so they are written, run and repaired in parallel
     workers = 1 if language == "stata" else (2 if cfg.is_local else 4)
     accepted, failed = {}, {}
-
     robust_failed = {}
 
     def one(h):
@@ -674,92 +742,232 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
 
     # The finished script, a README for running it yourself, and a zip
     job.step("package", "running")
-    script.write_text(head + prep_code + eda_code + item_code + "".join(accepted[h["id"]] for h in hyps if h["id"] in accepted),
-                      encoding="utf-8")
+    text = head + item_code + "".join(accepted[h["id"]] for h in hyps if h["id"] in accepted)
+    script.write_text(text, encoding="utf-8")
+    codegen.install_library(rep, language)
     if language == "python":
         _write_requirements(rep, tool)
     if spss:   # the same analyses as standard SPSS commands, written from the approved plan by rules
-        (rep / "analysis.sps").write_text(spss_syntax.syntax(plan, _prepared_profile_cached(rep), alpha, seed), encoding="utf-8")
-    _write_code_readme(rep, language, script.name, spss)
+        (rep / "analysis.sps").write_text(spss_syntax.syntax(plan, prepared, alpha, seed,
+                                                             data_path=str(prep_dir / "output" / "analysis_data.csv")),
+                                          encoding="utf-8")
+    _write_code_readme(run_dir, prep_state, language, script.name, spss)
     state = {"language": language, "spss": spss, "stata_path": stata_user_path, "alpha": alpha, "seed": seed, "models": models,
-             "local": cfg.is_local, "attempts": attempts + prep_state.get("attempts", 0), "failed": failed,
-             "robustness": robustness, "prep": prep_state,
+             "local": cfg.is_local, "attempts": attempts, "failed": failed, "robustness": robustness,
              "sections": [{k: v for k, v in x.items() if k != "code"} for x in sections], "names": names,
-             "info_config": info_config, "brief": brief}
-    (log_dir / "generation.json").write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
-    code_zip = _zip_code(rep, run_dir / names["zip"].replace("_Replication_", "_Code_"))
-    sections = [x for x in sections if x["key"] not in ("prepare", "eda")]   # Step 4 shows its own sections
+             "info_config": info_config, "brief": brief, "generated_sha": _sha(text), "generated_at": _now()}
+    _save_state(log_dir / "generation.json", state)
+    code_zip = _zip_code(run_dir, run_dir / names["zip"].replace("_Replication_", "_Code_"))
     job.step("package", "done")
     return {"run_dir": str(run_dir), "replication_dir": str(rep), "script": str(script), "code_zip": str(code_zip),
-            "sections": sections, "failed": failed, "attempts": attempts, "language": language}
+            "code": text, "sections": sections, "failed": failed, "attempts": attempts, "language": language}
 
 
-def _prepared_profile_cached(rep):
-    return _prepared_profile(rep)
-
-
-def _write_code_readme(rep, language, script_name, spss=False):
+def _write_code_readme(run_dir, prep_state, language, script_name, spss=False):
     run = {"python": "python " + script_name + "   (install the packages in requirements.txt first)",
-           "r": "Rscript " + script_name + "   (needs the readxl and haven packages for Excel / SPSS / Stata files; glmnet and ranger for predictive items)",
+           "r": "Rscript " + script_name + "   (needs the readxl and haven packages; glmnet and ranger for predictive items)",
            "stata": "do " + script_name + "   (Stata 16 or newer)"}[language]
-    (rep / "README.md").write_text(f"""# LASDA analysis code
+    plang = prep_state.get("language", "python")
+    prun = {"python": "python prepare_data.py", "r": "Rscript prepare_data.R", "stata": "do prepare_data.do",
+            "spss": "open prepare_data.sps in SPSS Statistics and Run All"}[plang]
+    (Path(run_dir) / "README.md").write_text(f"""# LASDA analysis code
 
-1. Put the original data files in one folder and set `DATA_DIR` at the top of `{script_name}` to it
-   (or set the environment variable `LASDA_DATA_DIR`).
-2. From this folder run: `{run}`
-3. The results are written to `output/` (hypothesis_results.csv, tables/, figures/).
-4. For the LASDA Word report, open LASDA, go to Step 6 and choose **Interpret results I ran myself**, then pick this
-   folder.
+Two steps, each in its own folder; the cleaned dataset links them, so each can be in a different language.
 
-{SPSS_NOTE if spss else ""}`analysis_plan.json` is the approved plan, `analysis_prompt.txt` the analysis prompt the code was written from, and
-`data_profile.json` the data description the model saw. The code was written by a language model and checked only by
-running it. Review it before relying on the results.
+1. `data_preparation/`: set `DATA_DIR` at the top of the script to the folder with the original data files (or set
+   the environment variable `LASDA_DATA_DIR`), then from that folder run: `{prun}`.
+   It writes the cleaned dataset `data_preparation/output/analysis_data.csv`.
+2. `analysis/`: set `DATA_DIR` at the top of `{script_name}` to `data_preparation/output`, then from that folder run:
+   `{run}`. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/).
+3. For the LASDA Word report, open LASDA, go to Step 5 and choose **Use a results folder**, then pick this folder.
+
+{SPSS_NOTE if spss else ""}`analysis/analysis_plan.json` is the approved plan, `analysis/analysis_prompt.txt` the analysis prompt the code was
+written from, and `analysis/data_profile.json` the data description the model saw. The code was written by a language
+model and checked only by running it. Review it before relying on the results.
 """, encoding="utf-8")
 
 
-SPSS_NOTE = """SPSS: `analysis.sps` runs the same analyses as standard SPSS commands (written by LASDA from the approved plan,
-not run by LASDA). It reads `output/analysis_data.csv`, the prepared dataset LASDA saved on your computer; run
-`analysis.py` once to create it if you only have this package. The numbers in the LASDA report come from `analysis.py`.
+SPSS_NOTE = """SPSS: `analysis/analysis.sps` runs the same analyses as standard SPSS commands (written by LASDA from the approved
+plan, not run by LASDA). It reads the cleaned dataset `data_preparation/output/analysis_data.csv`. The numbers in the
+LASDA report come from `analysis.py`.
 
 """
 
 
-def _zip_code(rep, dest_stem):
+def _package_files(run_dir):
+    """The code package: both folders and the README, without the data, run outputs or LASDA's scratch folders."""
+    run_dir = Path(run_dir)
+    out = [run_dir / "README.md"] if (run_dir / "README.md").exists() else []
+    for sub in (PREP_DIR, ANALYSIS_DIR):
+        for f in sorted((run_dir / sub).rglob("*")):
+            rel = f.relative_to(run_dir).as_posix()
+            if f.is_file() and "/lasda_log/work/" not in rel and f.name != "analysis_data.csv" and f.suffix != ".zip":
+                out.append(f)
+    return out
+
+
+def _zip_code(run_dir, dest_stem, with_outputs=False):
     import zipfile
+    run_dir = Path(run_dir)
     dest = Path(str(dest_stem) + ".zip")
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(rep.rglob("*")):
-            rel = f.relative_to(rep).as_posix()
-            if f.is_file() and not rel.startswith(("lasda_log/work/", "output/")):
+        for f in _package_files(run_dir):
+            rel = f.relative_to(run_dir).as_posix()
+            if with_outputs or "/output/" not in rel:
                 z.write(f, rel)
     return dest
 
 
 def _find_rep(folder):
+    """The analysis folder inside a LASDA analysis folder (also: the analysis folder itself, or an older layout)."""
     p = Path(folder).expanduser()
-    for cand in (p, p / "replication"):
+    for cand in (p / ANALYSIS_DIR, p, p / "replication"):
         if (cand / "analysis_plan.json").exists():
             return cand
     raise RuntimeError("This folder is not a LASDA analysis folder (analysis_plan.json is missing). Choose the folder "
-                       "you unzipped the LASDA code into, or a LASDA_outputs folder.")
+                       "LASDA made in LASDA_outputs, or the one you unzipped the LASDA code into.")
 
 
-def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=1800, instructions=None):
-    """Step 5: run the finished script from a clean start (or read results the user produced by running it
-    themselves), compare the robustness checks, write the text and build the Word report and replication package."""
-    rep = _find_rep(folder)
-    out_dir = rep.parent if rep.name == "replication" else rep
+def apply_analysis(job, run_dir, code=None, timeout=1800):
+    """Step 4b: run the analysis code (as generated, or as the researcher edited it) from a clean start, compare the
+    robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Step 5 reads),
+    results_summary.csv and results.xlsx."""
+    run_dir = Path(run_dir)
+    rep = run_dir / ANALYSIS_DIR
     log_dir = rep / "lasda_log"
-    log_dir.mkdir(exist_ok=True)
-    gen_file = log_dir / "generation.json"
-    state = json.loads(gen_file.read_text(encoding="utf-8")) if gen_file.exists() else {}
+    state = _load_state(log_dir / "generation.json")
+    if not state:
+        raise RuntimeError("Generate the analysis code first.")
+    language = state["language"]
+    tool = _tool(language, state.get("stata_path"))
+    job.define_steps([("run", "Running the analysis code from a clean start"), ("results", "Collecting the results")])
+    script = rep / f"analysis.{codegen.EXT[language]}"
+    if code is not None:
+        script.write_text(code.replace("\r\n", "\n"), encoding="utf-8")
+    text = script.read_text(encoding="utf-8")
+    bad = codegen.script_forbidden_calls(language, text)
+    if bad:
+        raise RuntimeError("The code uses calls LASDA does not run: " + ", ".join(bad) + ".")
+    codegen.install_library(rep, language)
+    shutil.rmtree(rep / "output", ignore_errors=True)
+    job.step("run", "running")
+    ran, log_text = codegen.run_script(job, language, script, tool, timeout)
+    (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
+    if not ran:
+        job.step("run", "failed")
+        raise RuntimeError("The analysis code stopped with an error.\n\nEnd of the run log:\n" + _tail(log_text, 25))
+    job.step("run", "done")
+    job.step("results", "running")
+    state.update(applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"))
+    _save_state(log_dir / "generation.json", state)
+    out = _collect_results(run_dir, rep, state)
+    job.step("results", "done", f"{len(out['items'])} analyses, {len(out['tables'])} tables, {len(out['figures'])} figures")
+    return {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **out}
+
+
+def _collect_results(run_dir, rep, state):
+    """Read what the code wrote, decide each hypothesis, run LASDA's fixed checks and write the results index."""
     plan = normalize_plan(json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8")))
     for k in ("hypotheses",) + ITEM_KEYS:
         plan[k] = [x for x in plan.get(k, []) if x.get("enabled", True)]
-    brief_saved = json.loads((rep / "researcher_brief.json").read_text(encoding="utf-8")) if (rep / "researcher_brief.json").exists() else {}
-    prof = json.loads((rep / "data_profile.json").read_text(encoding="utf-8")) if (rep / "data_profile.json").exists() else {"folder": "", "datasets": []}
+    failed = state.get("failed", {})
+    results = codegen.read_results(rep)
+    if results is None and plan["hypotheses"] and not {h["id"] for h in plan["hypotheses"]} <= set(failed):
+        raise RuntimeError("No results found: output/hypothesis_results.csv is missing. The code must call record_result.")
+    results = results or []
+    tables = _read_tables(rep)
+    figures = sorted((rep / "output" / "figures").glob("*.png"))
+    alpha = state.get("alpha", 0.05)
+    decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in state.get("robustness", []))
+    prep_state = _load_state(Path(run_dir) / PREP_DIR / "lasda_log" / "prepare.json") or state.get("prep") or {}
+    concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(tables, decisions, plan.get("predictive", []))
+    tnames, fnames = [t["name"] for t in tables], [f.stem for f in figures]
+
+    def own(i):
+        p = i.lower() + "_"
+        return [n for n in tnames if n.startswith(p)], [f for f in fnames if f.startswith(p)]
+
+    items = []
+    for d in decisions:
+        t, f = own(d["id"])
+        items.append({"id": d["id"], "kind": "Hypothesis", "question": d["statement"], "test": d["test"],
+                      "estimate": d["estimate"], "ci_lower": d["ci_lower"], "ci_upper": d["ci_upper"],
+                      "p_value": d["p_value"], "n": d["n"], "decision": d["decision"],
+                      "robustness": f"{d['robust_holds']} of {d['robust_total']} hold" if d["robust_total"] else "",
+                      "tables": t, "figures": f,
+                      "concerns": [c["issue"] for c in concerns if c.get("hypothesis") == d["id"]]})
+    for k in ITEM_KEYS:
+        for x in plan.get(k, []):
+            t, f = own(x["id"])
+            status = "Not run (failed)" if x["id"] in failed else ("Done" if t or f else "No output")
+            items.append({"id": x["id"], "kind": ITEM_LABEL[k] if k != "predictive" or x.get("kind") != "forecast" else "Forecast",
+                          "question": x.get("question", ""), "test": "", "estimate": None, "ci_lower": None,
+                          "ci_upper": None, "p_value": None, "n": None, "decision": status, "robustness": "",
+                          "tables": t, "figures": f,
+                          "concerns": [c["issue"] for c in concerns if c.get("hypothesis") == x["id"]]})
+    index = {"lasda_version": LASDA_VERSION, "created": _now(), "language": state.get("language"),
+             "significance_level": alpha, "prepared_rows": prep_state.get("prepared_rows"),
+             "items": items, "tables": [f"tables/{n}.csv" for n in tnames], "figures": [f"figures/{n}.png" for n in fnames],
+             "concerns": concerns, "hypothesis_results": "hypothesis_results.csv" if results else None}
+    out_dir = rep / "output"
+    out_dir.mkdir(exist_ok=True)
+    (out_dir / "results.json").write_text(json.dumps(index, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    import csv
+    with open(out_dir / "results_summary.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "kind", "question", "test", "estimate", "ci_lower", "ci_upper", "p_value", "n", "decision",
+                    "robustness", "tables", "figures"])
+        for x in items:
+            w.writerow([x["id"], x["kind"], x["question"], x["test"], x["estimate"], x["ci_lower"], x["ci_upper"],
+                        x["p_value"], x["n"], x["decision"], x["robustness"], "; ".join(x["tables"]), "; ".join(x["figures"])])
+    xlsx = _results_xlsx(out_dir)
+    return {"items": items, "decisions": decisions, "concerns": concerns, "tables": tnames, "figures": fnames,
+            "results_json": str(out_dir / "results.json"), "results_xlsx": str(xlsx) if xlsx else ""}
+
+
+def _results_xlsx(out_dir):
+    """All result tables in one workbook (summary first), written with LASDA's Python (pandas + openpyxl)."""
+    py = analysis_python()
+    if not py:
+        return None
+    code = (
+        "import sys, pandas as pd\nfrom pathlib import Path\n"
+        "out = Path(sys.argv[1])\nused = set()\n"
+        "with pd.ExcelWriter(out / 'results.xlsx') as w:\n"
+        "    for f in [out / 'results_summary.csv'] + sorted((out / 'tables').glob('*.csv')):\n"
+        "        name = ('summary' if f.stem == 'results_summary' else f.stem)[:31]\n"
+        "        i = 2\n"
+        "        while name.lower() in used:\n"
+        "            name = f'{name[:28]}_{i}'; i += 1\n"
+        "        used.add(name.lower())\n"
+        "        try:\n"
+        "            pd.read_csv(f).to_excel(w, sheet_name=name, index=False)\n"
+        "        except pd.errors.EmptyDataError:\n"
+        "            pd.DataFrame().to_excel(w, sheet_name=name, index=False)\n")
+    try:
+        r = subprocess.run([py, "-I", "-c", code, str(out_dir)], capture_output=True, text=True, timeout=300)
+        return out_dir / "results.xlsx" if r.returncode == 0 and (out_dir / "results.xlsx").exists() else None
+    except Exception:
+        return None
+
+
+def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None):
+    """Step 5: the interpretation model reads the results Step 4 produced (or results the researcher produced by
+    running the code themselves), flags concerns, interprets them, and LASDA builds the Word report and the
+    replication package. run_code=True first runs the analysis script from a clean start."""
+    rep = _find_rep(folder)
+    out_dir = rep.parent if rep.name in (ANALYSIS_DIR, "replication") else rep
+    log_dir = rep / "lasda_log"
+    log_dir.mkdir(exist_ok=True)
+    state = _load_state(log_dir / "generation.json")
+    plan = normalize_plan(json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8")))
+    for k in ("hypotheses",) + ITEM_KEYS:
+        plan[k] = [x for x in plan.get(k, []) if x.get("enabled", True)]
+    brief_saved = _load_state(rep / "researcher_brief.json")
+    prof = _load_state(rep / "data_profile.json") or {"folder": "", "datasets": []}
     analysis_prompt = (rep / "analysis_prompt.txt").read_text(encoding="utf-8") if (rep / "analysis_prompt.txt").exists() else ""
     language = state.get("language") or {"Python": "python", "R": "r", "Stata": "stata"}.get(brief_saved.get("analysis_language"), "python")
+    state.setdefault("language", language)
     alpha = state.get("alpha", brief_saved.get("significance_level", 0.05))
     seed = state.get("seed", brief_saved.get("seed", 42))
     robustness = state.get("robustness", [])
@@ -769,18 +977,18 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
                                    "instructions": brief_saved.get("general_instructions_as_entered", ""),
                                    "approved_at": brief_saved.get("plan_approved_at"),
                                    "include_samples": brief_saved.get("example_rows_shared_with_model")}
-    if instructions is not None:   # report instructions given in Step 6, for the interpretation model
+    if instructions is not None:   # report instructions given in Step 5, for the interpretation model
         brief = {**brief, "instructions": instructions}
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     script = next((rep / f"analysis.{e}" for e in ("py", "R", "do") if (rep / f"analysis.{e}").exists()), None)
     if script is None:
         raise RuntimeError("No analysis script (analysis.py, analysis.R or analysis.do) was found in this folder.")
+    prep_state = _load_state(out_dir / PREP_DIR / "lasda_log" / "prepare.json") or state.get("prep") or {}
 
-    job.define_steps([("run", "Running the finished script from a clean start" if run_code else "Reading your results"),
-                      ("robust", "Comparing the robustness checks"),
+    job.define_steps([("run", "Running the analysis code from a clean start" if run_code else "Reading the results"),
                       ("review", f"Reviewing the results ({writer.describe()}; it flags, never changes code)"),
                       ("text", f"Interpreting the results ({writer.describe()})"),
-                      ("report", "Adding the analysis to the Word report and building the replication package")])
+                      ("report", "Writing the Word report and the replication package")])
     tool = None
     job.step("run", "running")
     if run_code:
@@ -793,29 +1001,25 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
         if not ran:
             job.step("run", "failed")
             raise RuntimeError("The script failed on its clean run. See " + str(log_dir / "final_run_log.txt"))
-    results = codegen.read_results(rep)
-    if results is None and {h["id"] for h in plan["hypotheses"]} <= set(failed):
-        results = []   # no hypothesis results (none asked for, or none could run): the item tables are the results
-    if results is None:
+    elif writer.provider == "ollama":
+        warm(writer)
+    if not (rep / "output").exists():
         job.step("run", "failed")
-        raise RuntimeError("No results found: output/hypothesis_results.csv is missing. Run the script first.")
-    job.step("run", "done")
-
-    job.step("robust", "running")
+        raise RuntimeError("No results in this folder yet (the output folder is missing). Apply the analysis code in "
+                           "Step 4, or run the code yourself first.")
+    collected = _collect_results(out_dir, rep, state)
+    decisions, concerns = collected["decisions"], list(collected["concerns"])
+    results = codegen.read_results(rep) or []
     tables = _read_tables(rep)
-    decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in robustness)
-    n_checks = sum(len(d["robustness"]) for d in decisions)
-    job.step("robust", "done", f"{n_checks} check(s) compared" if n_checks else "no robustness checks recorded")
+    job.step("run", "done", f"{len(collected['items'])} analyses")
 
-    # Results review: fixed checks by LASDA, then the interpretation model; both only flag, nothing is changed
+    # Results review: fixed checks by LASDA (above), then the interpretation model; both only flag, nothing is changed
     job.step("review", "running")
-    prep_state = state.get("prep") or {}
-    concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(tables, decisions, plan.get("predictive", []))
     summaries = "\n".join(f"- {x['title']}: {x.get('summary', '')}" for x in state.get("sections", []) if x.get("summary"))
     try:
         review, reply = chat_json(writer, prompts.REVIEW_SYSTEM,
                                   prompts.results_review_prompt(_results_text(plan, decisions), summaries,
-                                                                "\n".join((prep_state.get("notes") or {}).get("concerns", []))),
+                                                                "\n".join(prep_state.get("data_flags") or [])),
                                   seed=seed, job=job, schema=prompts.REVIEW_SCHEMA)
         convo.add("results_review", prompts.REVIEW_SYSTEM, "review", reply)
         for c in review.get("concerns") or []:
@@ -837,31 +1041,36 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     job.step("report", "running")
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
     sections = state.get("sections", [])
-    meta = {"model": state.get("models", brief_saved.get("model", "")) + (f"; report text by {writer.describe()}" if writer.describe() not in state.get("models", "") else ""),
-            "language": codegen.LANG_LABEL[language] + (" (SPSS chosen: LASDA's Python library; SPSS syntax in analysis.sps)"
-                                                         if state.get("spss") else ""), "versions": codegen.runtime_versions(language, tool) if tool else "",
-            "alpha": alpha, "seed": seed, "attempts": state.get("attempts", 0), "lasda_version": LASDA_VERSION,
+    models = state.get("models", brief_saved.get("model", ""))
+    lang_label = codegen.LANG_LABEL[language] + (" (SPSS chosen: LASDA's Python library; SPSS syntax in analysis.sps)"
+                                                 if state.get("spss") else "")
+    if prep_state.get("language") and prep_state.get("language") != language and not prep_state.get("skipped"):
+        lang_label += f"; data prepared in {codegen.LANG_LABEL[prep_state['language']]}"
+    meta = {"model": models + (f"; report text by {writer.describe()}" if writer.describe() not in models else ""),
+            "language": lang_label, "versions": codegen.runtime_versions(language, tool) if tool else "",
+            "alpha": alpha, "seed": seed, "attempts": state.get("attempts", 0) + prep_state.get("attempts", 0),
+            "lasda_version": LASDA_VERSION,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"), "folder": prof.get("folder", ""), "script": script.name,
+            "prep_script": next((p.name for p in sorted((out_dir / PREP_DIR).glob("prepare_data.*"))), ""),
             "local": state.get("local", writer.is_local), "brief": brief, "include_samples": brief.get("include_samples"),
             "analysis_name": (state.get("info_config") or {}).get("analysis_name", ""), "analysis_prompt": analysis_prompt,
-            "sections": sections, "robustness": robustness, "ran_by_user": not run_code, "prep": prep_state,
+            "sections": sections, "robustness": robustness, "ran_by_user": not state.get("applied_at"), "prep": prep_state,
             "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
-            "predictive": plan.get("predictive", []),
-            "concerns": concerns,
-            "raw_profile": json.loads((rep / "data_profile_raw.json").read_text(encoding="utf-8")) if (rep / "data_profile_raw.json").exists() else None}
+            "predictive": plan.get("predictive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
+            "raw_profile": _load_state(rep / "data_profile_raw.json") or None}
     report_path = out_dir / names["report"]
     unverified = build_report(report_path, plan, prof, decisions, tables, sorted((rep / "output" / "figures").glob("*.png")),
                               narrative, meta, allowed)
-    _write_readme(rep, language, meta, decisions)
+    _write_readme(out_dir, language, meta, decisions)
     info_path = out_dir / names["info"]
     analysis_info.build(info_path, {**(state.get("info_config") or {}), "plan": plan, "approved_at": brief.get("approved_at"),
-                                    "robustness": robustness, "template": analysis_prompt})
-    if out_dir != rep:
-        shutil.copy2(info_path, rep / names["info"])
-    zip_path = _zip_replication(rep, out_dir / names["zip"])
+                                    "robustness": robustness, "template": analysis_prompt,
+                                    "prep_language": prep_state.get("language", ""),
+                                    "language": "spss" if state.get("spss") else language})
+    zip_path = _zip_replication(out_dir, out_dir / names["zip"], info_path)
     job.step("report", "done")
     return {"run_dir": str(out_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
-            "replication_zip": str(zip_path), "script": str(script), "attempts": state.get("attempts", 0),
+            "replication_zip": str(zip_path), "script": str(script), "attempts": meta["attempts"],
             "decisions": decisions, "unverified_numbers": unverified, "failed": failed, "concerns": concerns}
 
 
@@ -926,7 +1135,8 @@ def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_t
                     narrative["hypotheses"][hid] = str(out["interpretation"])
             else:
                 narrative.update({k: str(v) for k, v in out.items() if v})
-    missing = len(parts) - (len([k for k in ("executive_summary", "discussion") if narrative.get(k)]) + len(narrative["hypotheses"]))
+    missing = len(parts) - (len([k for k in ("executive_summary", "discussion") if narrative.get(k)])
+                            + len(narrative["hypotheses"]) + len(narrative["items"]))
     job.step("text", "done" if narrative.get("executive_summary") or narrative["hypotheses"] else "failed",
              "" if missing <= 0 else "some paragraphs could not be written; the tables are complete")
     return narrative
@@ -957,16 +1167,13 @@ def _sanity_flags(decisions, prepared_rows):
     return out
 
 
-def _zip_replication(rep, dest_stem):
+def _zip_replication(run_dir, dest_stem, info_path=None):
+    """Both code folders with their results (never the data), the README and the Analysis Info file."""
     import zipfile
-    dest = Path(str(dest_stem) + ".zip")
-    files = [f for f in sorted(rep.rglob("*")) if f.is_file() and f.suffix != ".zip"   # never the zip itself
-             and f.name != "analysis_data.csv"]                                          # nor the user's data
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in files:
-            rel = f.relative_to(rep).as_posix()
-            if not rel.startswith("lasda_log/work/"):
-                z.write(f, rel)
+    dest = _zip_code(run_dir, dest_stem, with_outputs=True)
+    if info_path and Path(info_path).exists():
+        with zipfile.ZipFile(dest, "a", zipfile.ZIP_DEFLATED) as z:
+            z.write(info_path, Path(info_path).name)
     return dest
 
 
@@ -975,15 +1182,18 @@ def _tail(text, n=60):
 
 
 def _banner(language, title):
-    mark = "*" if language == "stata" else "#"
-    return f"\n{mark} ---- {title} ----\n"
+    mark = prompts.SUMMARY_MARK[language]
+    return f"\n{mark} ---- {title} ----{'.' if language == 'spss' else ''}\n"
 
 
 def _clean_body(body, language):
     """Small models often repeat the header; keep only what follows its last marker."""
-    marker = "* ---- Analysis ----" if language == "stata" else "# ---- Analysis ----"
+    marker = {"stata": "* ---- Analysis ----", "spss": "* ---- Data preparation ----."}.get(language, "# ---- Analysis ----")
     if marker in body:
         body = body.rsplit(marker, 1)[1]
+    if language == "spss":   # an SPSS comment runs on to the next period: end every comment line with one
+        body = "\n".join(x + "." if x.lstrip().startswith("*") and not x.rstrip().endswith(".") else x
+                         for x in body.splitlines())
     return body.strip("\n") + "\n"
 
 
@@ -1001,18 +1211,27 @@ def _locate_error(log_text, offset, body, language):
     return ""
 
 
+def _prepared_problems(folder):
+    """The cleaned dataset exists, has rows, and has clean column names."""
+    f = Path(folder) / "output" / "analysis_data.csv"
+    if not f.exists():
+        return ["The cleaned dataset was not saved: call save_analysis_data(analysis_data) (Stata: export delimited "
+                "using \"output/analysis_data.csv\", replace; SPSS: the dataset must be named analysis_data)."]
+    rows = codegen.read_csv_rows(f, max_rows=2)
+    if len(rows) < 2:
+        return ["The cleaned dataset analysis_data has no rows: a filter or merge removed everything."]
+    bad = [c for c in rows[0] if not re.fullmatch(r"[a-z][a-z0-9_]*", c)]
+    if bad:
+        return ["Rename these columns of analysis_data to snake_case (lowercase letters, digits, _): " + ", ".join(bad[:8])]
+    return []
+
+
 def _section_problems(rep, sec):
     if sec.get("kind") == "prepare":
-        f = rep / "output" / "analysis_data.csv"
-        if not f.exists():
-            return ["The prepared dataset was not saved: call save_analysis_data(analysis_data) (Stata: export delimited "
-                    "using \"output/analysis_data.csv\", replace)."]
-        rows = codegen.read_csv_rows(f, max_rows=2)
-        if len(rows) < 2:
-            return ["The prepared dataset analysis_data has no rows: a filter or merge removed everything."]
-        bad = [c for c in rows[0] if not re.fullmatch(r"[a-z][a-z0-9_]*", c)]
-        if bad:
-            return ["Rename these columns of analysis_data to snake_case (lowercase letters, digits, _): " + ", ".join(bad[:8])]
+        first = _prepared_problems(rep)
+        if first:
+            return first
+        rows = codegen.read_csv_rows(rep / "output" / "analysis_data.csv", max_rows=2)
         plan_text = sec.get("prep_text", "").lower()
         dropped = [c for c in sec.get("raw_cols", []) if c not in rows[0] and not any(
             c in line and re.search(r"\b(drop|remove|exclude|delete)", line) for line in plan_text.splitlines())]
@@ -1127,6 +1346,7 @@ def _section(ctx, sec, prior):
 GUARDS = {
     "python": 'assert "analysis_data" in globals(), "The prepared dataset must be a data frame named analysis_data"',
     "r": 'if (!exists("analysis_data")) stop("The prepared dataset must be a data frame named analysis_data")',
+    "spss": codegen.SPSS_SAVE.strip("\n"),
 }
 
 
@@ -1390,27 +1610,31 @@ def _allowed_numbers(results, tables, prof, alpha, seed):
     return vals
 
 
-def _write_readme(rep, language, meta, decisions):
+def _write_readme(run_dir, language, meta, decisions):
     run = {"python": "python analysis.py   (install the packages in requirements.txt first)",
-           "r": "Rscript analysis.R   (needs the readxl and haven packages for Excel / SPSS / Stata files; glmnet and ranger for predictive items)",
+           "r": "Rscript analysis.R   (needs the readxl and haven packages; glmnet and ranger for predictive items)",
            "stata": "do analysis.do   (Stata 16 or newer)"}[language]
+    prep = meta.get("prep_script") or "prepare_data.py"
+    prun = {"py": f"python {prep}", "R": f"Rscript {prep}", "do": f"do {prep}",
+            "sps": f"open {prep} in SPSS Statistics and Run All"}.get(prep.rsplit(".", 1)[-1], prep)
     lines = [
         "# Replication package", "",
         f"Created by LASDA {meta['lasda_version']} on {meta['date']} with {meta['model']}.", "",
         "## How to rerun", "",
-        f"1. Put the original data files in one folder and set `DATA_DIR` at the top of `{meta['script']}` to it",
-        "   (or set the environment variable `LASDA_DATA_DIR`).",
-        f"2. From this folder run: `{run}`",
-        "3. The results are written to `output/` (hypothesis_results.csv, tables/, figures/).", "",
+        "1. In `data_preparation/`, set `DATA_DIR` at the top of the script to the folder with the original data files",
+        f"   (or set the environment variable `LASDA_DATA_DIR`), then from that folder run: `{prun}`.",
+        "   It writes the cleaned dataset `data_preparation/output/analysis_data.csv`.",
+        f"2. In `analysis/`, set `DATA_DIR` at the top of `{meta['script']}` to `data_preparation/output`, then run: `{run}`",
+        "3. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/, results.json, results.xlsx).", "",
         f"Random seed: {meta['seed']}. Significance level: {meta['alpha']}. Software: {meta['versions'] or meta['language']}.", "",
         "## Files", "",
-        f"- `{meta['script']}`: the complete analysis, exactly as LASDA ran it",
-        "- `prepare_data.*`: only the data preparation and exploratory analysis; it writes `output/analysis_data.csv`",
-        "- `analysis_plan.json`: the analysis plan the researcher approved",
+        f"- `data_preparation/{prep}`: the data preparation, exactly as LASDA ran it (the cleaned data itself is not included)",
+        f"- `analysis/{meta['script']}`: the complete analysis, exactly as LASDA ran it",
+        "- `analysis/analysis_plan.json`: the analysis plan the researcher approved",
         "- `LASDA_<name>_Analysis_Info_<date>.docx`: every input of this analysis; load it in LASDA to run it again",
-        "- `researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered, and when the plan was approved",
-        "- `output/`: results produced by the script",
-        "- `lasda_log/`: every code attempt, its run log, and every prompt and model reply", "",
+        "- `analysis/researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered",
+        "- `analysis/output/`: results produced by the script; `results.json` lists every analysis with its tables and figures",
+        "- `lasda_log/` (in each folder): every code attempt, its run log, and every prompt and model reply", "",
         "## Results", "",
         "| Hypothesis | Test | Estimate | p | Decision |", "|---|---|---|---|---|",
     ]
@@ -1418,7 +1642,7 @@ def _write_readme(rep, language, meta, decisions):
         lines.append(f"| {d['id']} | {d['test']} | {fmt(d['estimate'])} | {fmt(d['p_value'], p=True)} | {d['decision']} |")
     lines += ["", "The code was written by a language model and checked only by running it. Review it before relying "
               "on the results."]
-    (rep / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (Path(run_dir) / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _write_requirements(rep, py):

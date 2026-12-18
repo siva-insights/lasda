@@ -1211,3 +1211,210 @@ def lasda_forecast(item_id, data, outcome, time_var, horizon=None, agg="sum", fr
     ax.legend(fontsize=7); ax.set_title(f"{outcome}: forecast for the next {h} {unit}s")
     save_figure(fig, f"{key}_forecast")
     return fdf
+
+
+# ---------- Prescriptive: what-if scenarios and budget allocation from a fitted model ----------
+
+def _change(spec):
+    """'+10%' or '-10%' (relative), '+5' or '-5' (add), '=5' (set)."""
+    s = str(spec).strip().replace(" ", "")
+    if s.startswith("="):
+        return "set", float(s[1:])
+    if s.endswith("%"):
+        return "pct", float(s[:-1])
+    return "add", float(s)
+
+
+def _apply_changes(d, changes):
+    out = d.copy()
+    for lever, spec in changes.items():
+        op, v = _change(spec)
+        x = out[lever].astype(float)
+        out[lever] = x * (1 + v / 100) if op == "pct" else x + v if op == "add" else _pd.Series(v, index=x.index, dtype=float)
+    return out
+
+
+def _presc_fit(d, outcome, levers, controls, binary, curved=False):
+    terms = [f"I({l} ** 2) + {l}" if curved else l for l in levers] + [_term(d, c) for c in controls]
+    f = f"{outcome} ~ " + " + ".join(terms)
+    return (_smf.logit(f, d).fit(disp=0) if binary else _smf.ols(f, d).fit())
+
+
+def _greedy(fit, d, levers, costs, bounds, budget, goal, steps=20):
+    """Spend the budget step by step on the lever change that improves the predicted outcome most per unit of cost."""
+    sign = 1 if goal == "max" else -1
+    alloc = {l: max(0.0, bounds[l][0]) for l in levers}
+    spent = sum(costs[l] * alloc[l] for l in levers)
+    cur = float(fit.predict(_apply_changes(d, {l: alloc[l] for l in levers})).mean())
+    step = {l: (bounds[l][1] - max(0.0, bounds[l][0])) / steps for l in levers}
+    for _ in range(steps * len(levers)):
+        best, best_ratio, best_val = None, 0.0, None
+        for l in levers:
+            if step[l] <= 0 or alloc[l] + step[l] > bounds[l][1] + 1e-12 or spent + costs[l] * step[l] > budget + 1e-9:
+                continue
+            trial = {**alloc, l: alloc[l] + step[l]}
+            val = float(fit.predict(_apply_changes(d, trial)).mean())
+            gain = sign * (val - cur)
+            ratio = gain / (costs[l] * step[l]) if costs[l] > 0 else (_np.inf if gain > 0 else 0)
+            if gain > 1e-12 and ratio > best_ratio:
+                best, best_ratio, best_val = l, ratio, val
+        if best is None:
+            break
+        alloc[best] += step[best]
+        spent += costs[best] * step[best]
+        cur = best_val
+    return alloc, spent, cur
+
+
+def lasda_prescribe(item_id, data, outcome, levers, controls=(), scenarios=None, costs=None, bounds=None, budget=None,
+                    goal="max", assumption_accepted=False, n_boot=300):
+    """What would happen if we changed what we can change? Fits a regression of the outcome on the levers (numbers the
+    organisation can change) and the controls (other causes of the outcome), then:
+    - scenarios {name: {lever: '+10%' | '-5' | '=3'}}: the average predicted outcome for every case with the levers
+      changed, minus the status quo, with bootstrap 95% CIs (refitting the model each time);
+    - budget with costs {lever: cost per unit} and bounds {lever: [min change, max change]}: spends the budget step by
+      step on the lever change that improves the predicted outcome most per unit of cost (goal 'max' or 'min').
+    Checks: the causal assumption the researcher accepted, controls given, each lever's effect clear of zero,
+    scenarios within the observed range, the same answer with curved effects, and how often the bootstrap picks the
+    same allocation. These are causal statements only if the assumption holds. Saves tables <id>_model,
+    <id>_scenarios, <id>_optimum, <id>_checks and figures <id>_scenarios, <id>_optimum."""
+    key = str(item_id).lower()
+    seed = int(globals().get("SEED", 42))
+    alpha = float(globals().get("ALPHA", 0.05))
+    rng = _np.random.default_rng(seed)
+    levers = [l for l in dict.fromkeys(levers or []) if l]
+    controls = [c for c in dict.fromkeys(controls or []) if c and c not in levers and c != outcome]
+    if not levers:
+        raise ValueError("Name at least one lever: a variable the organisation can change.")
+    d = _clean(data, [outcome] + levers + controls)
+    not_num = [l for l in levers if not _numeric(d[l])]
+    if not_num:
+        raise ValueError(f"Levers must be numbers that can be changed (e.g. price, staff hours): {', '.join(not_num)} "
+                         "are categories. Use them as controls, or recode them as numbers in the data preparation.")
+    binary = d[outcome].nunique() == 2
+    if binary:
+        d[outcome], _lev = _as_binary(d[outcome])
+    elif not _numeric(d[outcome]):
+        raise ValueError(f"{outcome} must be a number or a yes/no outcome.")
+    if len(d) < 30:
+        raise ValueError(f"Only {len(d)} complete cases: too few to fit the model.")
+    fit = _presc_fit(d, outcome, levers, controls, binary)
+    what = f"P({outcome} = {_lev})" if binary else f"mean {outcome}"
+    base = float(fit.predict(d).mean())
+    save_table(_coef_table(fit), f"{key}_model")
+    lo, hi = d[levers].min(), d[levers].max()
+
+    def outside(changed):
+        return float(((changed[levers] < lo - 1e-9) | (changed[levers] > hi + 1e-9)).any(axis=1).mean())
+
+    scenarios = {str(k): {l: v for l, v in (ch or {}).items() if l in levers} for k, ch in (scenarios or {}).items()}
+    scenarios = {k: v for k, v in scenarios.items() if v}
+    do_opt = budget is not None and costs
+    if do_opt:
+        costs = {l: float(costs[l]) for l in levers if l in (costs or {})}
+        olev = list(costs)
+        bounds = {l: [float(x) for x in (bounds or {}).get(l, [0, float(d[l].std())])] for l in olev}
+        budget = float(budget)
+
+    # Bootstrap: refit on resampled cases; the same scenarios, and the allocation found on the full data
+    sc_vals = {k: float(fit.predict(_apply_changes(d, ch)).mean()) for k, ch in scenarios.items()}
+    if do_opt:
+        alloc, spent, opt_val = _greedy(fit, d, olev, costs, bounds, budget, goal)
+        top = max(alloc, key=lambda l: alloc[l] * max(costs[l], 1e-9)) if any(alloc.values()) else None
+    boot = {k: [] for k in scenarios}
+    boot_opt, same_top = [], []
+    for b in range(int(n_boot)):
+        db = d.iloc[rng.integers(0, len(d), len(d))]
+        try:
+            fb = _presc_fit(db, outcome, levers, controls, binary)
+        except Exception:
+            continue
+        bb = float(fb.predict(d).mean())
+        for k, ch in scenarios.items():
+            boot[k].append(float(fb.predict(_apply_changes(d, ch)).mean()) - bb)
+        if do_opt:
+            boot_opt.append(float(fb.predict(_apply_changes(d, alloc)).mean()) - bb)
+            if b < 100 and top:
+                a_b, _, _ = _greedy(fb, d, olev, costs, bounds, budget, goal, steps=10)
+                same_top.append(max(a_b, key=lambda l: a_b[l] * max(costs[l], 1e-9)) == top if any(a_b.values()) else False)
+    ci = lambda xs: (float(_np.percentile(xs, 2.5)), float(_np.percentile(xs, 97.5))) if len(xs) >= 20 else (None, None)  # noqa: E731
+
+    checks = [
+        _row("Causal assumption accepted by the researcher", None, None, bool(assumption_accepted),
+             "Not accepted: read every result here as 'cases with higher X had higher Y', not as what a change would cause."),
+        _row("Other causes of the outcome adjusted for (controls)", len(controls), None, bool(controls),
+             "No controls: anything that drives both a lever and the outcome is counted as the lever's effect."),
+    ]
+    for l in levers:
+        p = float(fit.pvalues.get(l, _np.nan))
+        checks.append(_row(f"Effect of {l} clearly different from zero", float(fit.params.get(l, _np.nan)), p, p < alpha,
+                           f"The data cannot tell the effect of {l} from zero: a recommendation that rests on it is uncertain."))
+    try:
+        curved = _presc_fit(d, outcome, levers, controls, binary, curved=True)
+    except Exception:
+        curved = None
+
+    rows = []
+    for k, ch in scenarios.items():
+        changed = _apply_changes(d, ch)
+        diff = sc_vals[k] - base
+        lo_ci, hi_ci = ci(boot[k])
+        out_share = outside(changed)
+        c_diff = float(curved.predict(changed).mean() - curved.predict(d).mean()) if curved is not None else None
+        rows.append({"scenario": k, "changes": ", ".join(f"{l} {v}" for l, v in ch.items()), "predicted_now": round(base, 4),
+                     "predicted_after": round(sc_vals[k], 4), "difference": round(diff, 4),
+                     "ci_lower": None if lo_ci is None else round(lo_ci, 4), "ci_upper": None if hi_ci is None else round(hi_ci, 4),
+                     "difference_curved_model": None if c_diff is None else round(c_diff, 4),
+                     "share_outside_observed_range": round(out_share, 3)})
+        checks.append(_row(f"Scenario '{k}' stays within the observed values", out_share, None, out_share <= 0.05,
+                           f"{out_share:.0%} of the cases get lever values never seen in the data: the model extrapolates."))
+        if c_diff is not None:
+            same = (_np.sign(c_diff) == _np.sign(diff)) and abs(c_diff - diff) <= 0.5 * max(abs(diff), 1e-9)
+            checks.append(_row(f"Scenario '{k}': same answer with curved effects", c_diff, None, bool(same),
+                               "Allowing the lever effects to curve (diminishing returns) changes this answer a lot: "
+                               "the straight-line effect is not reliable this far out."))
+    if rows:
+        sc = _pd.DataFrame(rows)
+        sc.insert(2, "outcome", what)
+        save_table(sc, f"{key}_scenarios")
+        fig, ax = plt.subplots(figsize=(6.5, 0.6 + 0.5 * len(rows)))
+        err = [[r["difference"] - (r["ci_lower"] if r["ci_lower"] is not None else r["difference"]) for r in rows],
+               [(r["ci_upper"] if r["ci_upper"] is not None else r["difference"]) - r["difference"] for r in rows]]
+        ax.barh([r["scenario"] for r in rows], [r["difference"] for r in rows], xerr=err, color="#2346c4", capsize=3)
+        ax.axvline(0, color="#667085", lw=0.8)
+        ax.set_xlabel(f"Change in {what} vs now (95% CI)"); ax.invert_yaxis()
+        ax.set_title("What-if scenarios")
+        save_figure(fig, f"{key}_scenarios")
+
+    if do_opt:
+        changed = _apply_changes(d, alloc)
+        gain = opt_val - base
+        lo_ci, hi_ci = ci(boot_opt)
+        orows = [{"lever": l, "change": round(alloc[l], 4), "cost": round(costs[l] * alloc[l], 2),
+                  "mean_now": round(float(d[l].mean()), 4), "mean_after": round(float(changed[l].mean()), 4),
+                  "allowed_change": f"{bounds[l][0]:g} to {bounds[l][1]:g}"} for l in olev]
+        orows.append({"lever": "TOTAL", "change": None, "cost": round(spent, 2), "mean_now": round(base, 4),
+                      "mean_after": round(opt_val, 4), "allowed_change": f"budget {budget:g}"})
+        ot = _pd.DataFrame(orows)
+        ot["goal"] = f"{'raise' if goal == 'max' else 'lower'} {what}"
+        ot["predicted_change"] = round(gain, 4)
+        ot["ci_lower"] = None if lo_ci is None else round(lo_ci, 4)
+        ot["ci_upper"] = None if hi_ci is None else round(hi_ci, 4)
+        save_table(ot, f"{key}_optimum")
+        out_share = outside(changed)
+        checks.append(_row("The best allocation stays within the observed values", out_share, None, out_share <= 0.05,
+                           f"{out_share:.0%} of the cases get lever values never seen in the data: the allocation relies on extrapolation."))
+        if same_top:
+            share = float(_np.mean(same_top))
+            checks.append(_row("Resampled data pick the same main lever", share, None, share >= 0.7,
+                               f"Only {share:.0%} of resamples put most of the budget on {top}: the choice between levers is uncertain."))
+        improves = lo_ci is not None and ((lo_ci > 0) if goal == "max" else (hi_ci < 0))
+        checks.append(_row("The allocation clearly improves the outcome", gain, None, bool(improves),
+                           "The 95% CI of the improvement includes no change: the budget may not move the outcome."))
+        fig, ax = plt.subplots(figsize=(6.5, 0.6 + 0.5 * len(olev)))
+        ax.barh(olev, [costs[l] * alloc[l] for l in olev], color="#2346c4")
+        ax.set_xlabel(f"Budget spent (of {budget:g})"); ax.invert_yaxis()
+        ax.set_title(f"Best use of the budget: {what} {gain:+.3g}")
+        save_figure(fig, f"{key}_optimum")
+    save_table(_pd.DataFrame(checks), f"{key}_checks")
+    return fit

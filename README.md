@@ -18,34 +18,35 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 
 1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
    and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
-   never changes approved code, it only flags problems). Pick the analysis language, then click Validate.
-2. **Data & hypotheses.** Tick the insights you need (Descriptive, Diagnostic, Explore patterns; Predictive and
-   Prescriptive are next). Name the analysis, point LASDA at a folder, write the hypotheses and general instructions.
-   LASDA lists the files it can read (all ticked) and previews every variable. The model sees only this description
-   and, if you allow it, five example rows; never the data files.
-3. **Prepare the data.** The interpretation model proposes how to combine the files (merge on a key or stack) and
-   clean them (types, duplicates, missing values, outliers, labels, exclusions); you edit and approve the plan. The
-   code model writes and test-runs the preparation, which builds one dataset, `analysis_data`. LASDA then runs a
-   standard exploratory analysis it writes itself (summary statistics, missing values, category balance, extreme
-   values, correlations, histograms and bar charts); the code model adds the checks these hypotheses need; LASDA's
-   fixed data checks flag look-alike category labels, heavy missingness, skew and extreme values; and the
-   interpretation model notes what it sees and anything that does not follow your instructions. All of it becomes
-   **Part 1 of the Word report**, which you review before approving the prepared data.
-4. **Generate code for analysis.** Choose robustness checks and review the analysis prompt (your hypotheses are
-   filled in, like stimuli in SEDG). The interpretation model drafts the analysis plan from the prepared data; you
-   approve it. The code model writes and test-runs each hypothesis (in parallel), then its robustness checks
-   separately; each section starts with a one-sentence summary, and the interpretation model checks it against the
-   plan. **Download code** gives a zip with a README.
-5. **Run analysis & report.** LASDA runs the whole script from the raw files, compares the robustness checks (and
-   applies the Holm correction), runs its fixed result checks, and the interpretation model reviews the results
-   (flags only) and interprets them. The analysis is added as **Part 2** of the same Word report, with a replication
-   package. **Interpret results I ran myself** does the same from a folder where you ran the code.
+   never changes approved code, it only flags problems). Click Validate setup.
+2. **Data & hypotheses.** Tick the insights you need (Explore patterns, Descriptive, Diagnostic, Predictive;
+   Prescriptive is next). Name the analysis, point LASDA at a folder and write the hypotheses or questions. LASDA
+   lists the files it can read and previews every variable. The model sees only this description and, if you allow
+   it, five example rows; never the data files.
+3. **Prepare the data** (optional). Choose the preparation language (Python, R, Stata or SPSS) and say in plain words
+   how to combine, clean or reshape the files. **Generate** plans the preparation from your words and writes the code;
+   LASDA test-runs and repairs it. The code appears in an editor: change it if you like, then **Apply** runs it from a
+   clean start and saves the cleaned dataset (preview, download as CSV). LASDA's fixed checks flag values that
+   collapsed to one, heavy missingness, look-alike labels and extreme values. If an edit breaks the code, **Fix it with
+   the model** repairs it. Data already clean? **Skip: use this file as it is**. Only needed clean data? Stop here.
+4. **Analysis.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preparation language:
+   the cleaned dataset links the two). The local model drafts the plan from the cleaned variables; untick, add or
+   edit analyses and **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's
+   tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
+   you like, then **Apply the code & produce results**: every table and figure, `results.json` (an index of every
+   analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.
+5. **Report.** Add report instructions (audience, tone, length). The interpretation model reads the results, flags
+   doubtful ones, and interprets them in one Word report (data preparation, results, discussion), with a replication
+   package. **Use a results folder** writes the report from results made earlier or by code you ran yourself.
+
+Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the preparation code and the cleaned data),
+`analysis/` (the analysis code, `output/` with the results), the Word report, the Analysis Info and the zips.
 
 ### Saving and reusing an analysis
 
 Give each analysis a name in Step 2. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,
 `LASDA_ABC_Analysis_Info_2026-12-18_0930.docx` and `LASDA_ABC_Replication_2026-12-18_0930.zip`.
-**Download Analysis Info** (Step 3, and saved with every run) writes every input to a Word file: the LLM setup
+**Download Analysis Info** (Step 4, and saved with every run) writes every input to a Word file: the LLM setup
 (never the API key), data folder and files, settings, the hypotheses and instructions verbatim, and the approved
 plan. **Load Analysis Config** (Step 2) restores all of it, also after you edit the file in Word.
 

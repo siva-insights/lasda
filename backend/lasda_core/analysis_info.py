@@ -11,7 +11,7 @@ from docx.shared import Pt, RGBColor
 
 from .config import LASDA_VERSION
 
-LANGS = {"python": "Python", "r": "R", "stata": "Stata"}
+LANGS = {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}
 PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
              "openrouter": "OpenRouter"}
 DIRECTIONS = ("positive", "negative", "difference", "none")
@@ -71,6 +71,7 @@ def build(path, cfg):
     _kv(doc, "Model source", PROVIDERS.get(provider, provider))
     _kv(doc, "Code model", cfg.get("model", ""))
     _kv(doc, "Writing model", cfg.get("writing_model") or cfg.get("model", ""))
+    _kv(doc, "Preparation language", LANGS.get(cfg.get("prep_language") or "python", cfg.get("prep_language", "")))
     _kv(doc, "Analysis language", LANGS.get(cfg.get("language", "python"), cfg.get("language", "")))
     if cfg.get("stata_path"):
         _kv(doc, "Stata path", cfg["stata_path"])
@@ -91,7 +92,7 @@ def build(path, cfg):
     _kv(doc, "Cleaning", "; ".join(cfg.get("cleaning") or []))
     _h(doc, "Hypotheses", 1)
     _lines(doc, cfg.get("hypotheses", ""))
-    _h(doc, "General instructions", 1)
+    _h(doc, "Report instructions", 1)
     _lines(doc, cfg.get("instructions", ""))
 
     _h(doc, "Data preparation instructions", 1)
@@ -216,6 +217,8 @@ def parse(path):
             cfg["writing_model"] = kv.get("writing model") or cfg["model"]
             lang = kv.get("analysis language", "Python")
             cfg["language"] = next((k for k, v in LANGS.items() if v.lower() == lang.lower()), "python")
+            plang = kv.get("preparation language", "Python")
+            cfg["prep_language"] = next((k for k, v in LANGS.items() if v.lower() == plang.lower()), "python")
             cfg["stata_path"] = kv.get("stata path", "")
         elif level == 1 and key == "data":
             cfg["folder"] = kv.get("data folder", "")
@@ -240,7 +243,7 @@ def parse(path):
                          "exploratory checks": "checks"}[key]] = [x for x in lines if x.strip()]
         elif level == 1 and key == "hypotheses":
             cfg["hypotheses"] = _text(lines)
-        elif level == 1 and key == "general instructions":
+        elif level == 1 and key in ("general instructions", "report instructions"):
             cfg["instructions"] = _text(lines)
         elif level == 1 and key == "analysis prompt template":
             cfg["template"] = _text(lines)

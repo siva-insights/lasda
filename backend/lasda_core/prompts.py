@@ -183,6 +183,12 @@ LANG_RULES = {
 - Robustness check: lasda_result, id(H1) test("Robustness: Robust (HC3) standard errors") estimate(..) p(..) se(..) n(..)
 - Save tables with preserve / build a small dataset / export delimited using "output/tables/name.csv", replace / restore
 - Save figures with graph export "output/figures/name.png", replace width(1600)""",
+    "spss": """- IBM SPSS Statistics syntax only; every command ends with a period. No HOST, ERASE, SCRIPT or BEGIN PROGRAM.
+- Each data file is an open dataset named after it (DATASET ACTIVATE <name>. before working on it).
+- Merge with MATCH FILES (sort both datasets by the key first: SORT CASES BY key.), stack with ADD FILES, aggregate
+  with AGGREGATE; recode with RECODE / COMPUTE / IF; filter with SELECT IF; EXECUTE. after transformations.
+- The final dataset must be the active dataset named analysis_data (DATASET NAME analysis_data.); LASDA adds the
+  lines that save it as output/analysis_data.csv.""",
 }
 
 CODE_SYSTEM = """You are an expert statistical programmer. You write correct, plain, well-commented analysis code that
@@ -191,7 +197,7 @@ internet, never delete or move files, and never install packages. Reply with the
 
 
 REPAIR_SYSTEM = CODE_SYSTEM
-SUMMARY_MARK = {"python": "#", "r": "#", "stata": "*"}
+SUMMARY_MARK = {"python": "#", "r": "#", "stata": "*", "spss": "*"}
 
 
 # ---------- Plan check: does the code do what the approved plan says? (writing model) ----------
@@ -340,6 +346,25 @@ section only, in one fenced code block.
 {LANG_RULES[language]}"""
 
 
+def script_repair_prompt(language, code, problem, purpose):
+    """'Fix it with the model': the whole script (possibly edited by the researcher) and why it failed."""
+    return f"""This {LANG_LABEL[language]} script failed. Fix it. {purpose}
+
+## The script (the researcher may have edited it; keep their changes unless they cause the error)
+```
+{code}
+```
+
+## What went wrong
+{problem}
+
+Find the cause and fix it with the smallest change. Keep LASDA's header (data loading and helpers) unchanged.
+Reply with the COMPLETE corrected script in one fenced code block.
+
+## Rules
+{LANG_RULES[language]}"""
+
+
 def schema(**fields):
     """A JSON schema for an object of the given fields: "text", "texts" (list of strings) or "bool"."""
     types = {"text": {"type": "string"}, "texts": {"type": "array", "items": {"type": "string"}}, "bool": {"type": "boolean"}}
@@ -444,12 +469,11 @@ PREP_PLAN_SCHEMA = """{
   "combine": "how the files become one dataset: which file is the base, merges (file, key, type) or stacking; or 'one file, nothing to combine'",
   "steps": ["one cleaning or preparation step per item, in order, naming the exact variables"],
   "new_variables": ["variable name: how it is computed (e.g. scale means, recodes), or empty"],
-  "exclusions": ["rows to exclude and why, or empty"],
-  "checks": ["what to look at in the exploratory analysis that matters for these hypotheses"]
+  "exclusions": ["rows to exclude and why, or empty"]
 }"""
 
 
-def prep_plan_prompt(data_text, hypotheses, instructions, prep_instructions, cleaning):
+def prep_plan_prompt(data_text, hypotheses, prep_instructions, cleaning):
     clean = "\n".join(f"- {CLEANING[k][0]}: {CLEANING[k][1]}" for k in cleaning if k in CLEANING) or "- (none)"
     return f"""Plan how to prepare these data files as ONE analysis dataset for the hypotheses below.
 
@@ -459,16 +483,14 @@ def prep_plan_prompt(data_text, hypotheses, instructions, prep_instructions, cle
 ## Hypotheses
 {hypotheses.strip() or "(none given: exploratory analysis)"}
 
-## General instructions
-{instructions.strip() or "(none)"}
-
 ## Data preparation instructions from the researcher
 {prep_instructions.strip() or "(none)"}
 
 ## Standard cleaning to include
 {clean}
 
-Keep every variable the hypotheses need. Reply with JSON in exactly this shape:
+Follow the researcher's instructions exactly (they may ask to reshape the data, e.g. long to wide). Keep every
+variable the hypotheses need. Reply with JSON in exactly this shape:
 {PREP_PLAN_SCHEMA}"""
 
 
@@ -491,11 +513,13 @@ def prep_task(kind, prep_text):
                 "predictor against its outcome, or the outcome by group. Name tables and figures eda_<something>, at most "
                 "4 figures. Do not test hypotheses and do NOT call record_result: tables and figures only.\n\n" + prep_text)
     if kind == "prepare":
-        return ("Carry out this approved data preparation plan and build ONE analysis dataset named analysis_data "
-                "(in Stata: the dataset in memory). Keep variable names in snake_case (lowercase letters, digits and _). "
-                "Print the number of rows before and after each step. At the end save it with save_analysis_data(...) "
-                "(Stata: export delimited using \"output/analysis_data.csv\", replace). Also save a table named "
-                "\"prep_log\" with one row per step: step, rows_before, rows_after, note.\n\n" + prep_text)
+        return ("Carry out this data preparation plan and build ONE cleaned dataset named analysis_data "
+                "(in Stata: the dataset in memory; in SPSS: the active dataset, DATASET NAME analysis_data.). Keep variable "
+                "names in snake_case (lowercase letters, digits and _). Do not analyse the data: only combine, clean and "
+                "reshape it. Print the number of rows before and after each step. At the end save it with "
+                "save_analysis_data(...) (Stata: export delimited using \"output/analysis_data.csv\", replace; SPSS: LASDA "
+                "saves it). In Python, R and Stata also save a table named \"prep_log\" with one row per step: step, "
+                "rows_before, rows_after, note.\n\n" + prep_text)
     return ("Run an exploratory data analysis of analysis_data before any formal model: summary statistics, missing "
             "values, distributions, category balance, anomalies, possible bias and obvious patterns. Do not test hypotheses.\n"
             "- save_table(describe_vars(analysis_data, [all analysis variables]), \"descriptives\")\n"

@@ -1,4 +1,4 @@
-"""Builds and runs analysis scripts in Python, R or Stata.
+"""Builds and runs analysis scripts in Python, R or Stata (and data preparation syntax in SPSS).
 
 LASDA writes the fixed parts itself, so they are right by construction:
   * a header that loads every selected file and renames its columns to the clean names the model was shown,
@@ -6,16 +6,19 @@ LASDA writes the fixed parts itself, so they are right by construction:
 The model writes only the analysis between them.
 """
 import csv
+import glob
 import json
 import re
 import subprocess
 from datetime import datetime
+from pathlib import Path
 
-from .config import IS_WINDOWS, LASDA_VERSION
+from .config import IS_MAC, IS_WINDOWS, LASDA_VERSION
 from .jobs import run_streamed
 
-EXT = {"python": "py", "r": "R", "stata": "do"}
-LANG_LABEL = {"python": "Python", "r": "R", "stata": "Stata"}
+EXT = {"python": "py", "r": "R", "stata": "do", "spss": "sps"}
+LANG_LABEL = {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}
+PREPARED = "analysis_data"   # the cleaned dataset Step 3 saves and Step 4 analyses
 RESULT_COLUMNS = ["hypothesis_id", "test", "estimate", "std_error", "statistic", "df", "p_value",
                   "ci_lower", "ci_upper", "n", "effect_size", "effect_size_name", "note"]
 
@@ -28,9 +31,10 @@ FORBIDDEN = {
           r"\binstall\.packages\s*\(", r"\burl\s*\(", r"\bshell\s*\("],
     "stata": [r"^\s*(shell|winexec|erase|rm|rmdir)\b", r"^\s*!", r"\bssc\s+install\b", r"\bnet\s+install\b",
               r"\bcopy\s+https?:"],
+    "spss": [r"^\s*(HOST|ERASE|SCRIPT|BEGIN\s+PROGRAM)\b"],
 }
 # Error handling that would hide a failure from LASDA (the run would "succeed" with missing outputs)
-SWALLOWED_ERRORS = {"python": r"^\s*except\b", "r": r"\b(tryCatch|try)\s*\(", "stata": None}
+SWALLOWED_ERRORS = {"python": r"^\s*except\b", "r": r"\b(tryCatch|try)\s*\(", "stata": None, "spss": None}
 
 
 def autofix_python(body):
@@ -82,11 +86,27 @@ def _q(s):
 # ---------- Headers: data loading + helpers ----------
 
 def header(language, prof, model_desc, seed, alpha):
+    """prof is the data the script loads: the raw files (data preparation) or the cleaned dataset (analysis)."""
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    return {"python": _py_header, "r": _r_header, "stata": _stata_header}[language](prof, model_desc, seed, alpha, stamp)
+    return {"python": _py_header, "r": _r_header, "stata": _stata_header, "spss": _spss_header}[language](
+        prof, model_desc, seed, alpha, stamp)
+
+
+def _is_prepared(prof):
+    return [d["dataset"] for d in _datasets(prof)] == [PREPARED]
+
+
+def _date_columns(d):
+    """Columns the cleaned CSV holds as text dates: the analysis reads them back as dates."""
+    return [c["name"] for c in d["columns"] if c.get("kind") in ("date", "date (text)")] if d["dataset"] == PREPARED else []
+
+
+def _script_name(prof):
+    return "analysis" if _is_prepared(prof) else "prepare_data"
 
 
 LIBRARY = {"python": "lasda_tests.py", "r": "lasda_tests.R"}
+LIBRARY_LOAD = 'exec((Path(__file__).resolve().parent / "lasda_tests.py").read_text(encoding="utf-8"), globals())'
 
 
 def install_library(folder, language):
@@ -106,9 +126,9 @@ def _datasets(prof):
 
 def _py_header(prof, model, seed, alpha, stamp):
     L = [
-        f"# LASDA replication script ({stamp})",
-        f"# Written by LASDA {LASDA_VERSION} with {model}; checked by running it. The approved plan is in analysis_plan.json.",
-        "# To rerun: point DATA_DIR at the folder with the data files, then run:  python analysis.py",
+        f"# LASDA {'analysis' if _is_prepared(prof) else 'data preparation'} script ({stamp})",
+        f"# Written by LASDA {LASDA_VERSION} with {model}; checked by running it.",
+        f"# To rerun: point DATA_DIR at the folder with the data, then run:  python {_script_name(prof)}.py",
         "import os, random, warnings",
         "from pathlib import Path",
         "import numpy as np",
@@ -208,7 +228,7 @@ def _py_header(prof, model, seed, alpha, stamp):
         "        rows.append(row)",
         "    return pd.DataFrame(rows)",
         "# The LASDA test library (lasda_tests.py, next to this script): tested functions for the common models",
-        'exec((Path(__file__).resolve().parent / "lasda_tests.py").read_text(encoding="utf-8"), globals())',
+        LIBRARY_LOAD,
         "",
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
@@ -228,15 +248,17 @@ def _py_header(prof, model, seed, alpha, stamp):
         elif ext == ".parquet":
             L.append(f"{name} = pd.read_parquet({path})")
         L.append(f"{name}.columns = {[c['name'] for c in d['columns']]!r}")
+        for c in _date_columns(d):
+            L.append(f'{name}["{c}"] = pd.to_datetime({name}["{c}"], errors="coerce")')
     L += ["", "# ---- Analysis ----", ""]
     return "\n".join(L)
 
 
 def _r_header(prof, model, seed, alpha, stamp):
     L = [
-        f"# LASDA replication script ({stamp})",
-        f"# Written by LASDA {LASDA_VERSION} with {model}; checked by running it. The approved plan is in analysis_plan.json.",
-        "# To rerun: point DATA_DIR at the folder with the data files, then run:  Rscript analysis.R",
+        f"# LASDA {'analysis' if _is_prepared(prof) else 'data preparation'} script ({stamp})",
+        f"# Written by LASDA {LASDA_VERSION} with {model}; checked by running it.",
+        f"# To rerun: point DATA_DIR at the folder with the data, then run:  Rscript {_script_name(prof)}.R",
         f'DATA_DIR <- Sys.getenv("LASDA_DATA_DIR", {_q(prof["folder"])})',
         'OUT <- "output"',
         'dir.create(file.path(OUT, "tables"), recursive = TRUE, showWarnings = FALSE)',
@@ -334,15 +356,17 @@ def _r_header(prof, model, seed, alpha, stamp):
             L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::read_sav({path})))")
         cols = ", ".join(_q(c["name"]) for c in d["columns"])
         L.append(f"names({name}) <- c({cols})")
+        for c in _date_columns(d):
+            L.append(f'{name}[["{c}"]] <- as.Date({name}[["{c}"]], optional = TRUE)')
     L += ["", "# ---- Analysis ----", ""]
     return "\n".join(L)
 
 
 def _stata_header(prof, model, seed, alpha, stamp):
     L = [
-        f"* LASDA replication script ({stamp})",
-        f"* Written by LASDA {LASDA_VERSION} with {model}; checked by running it. The approved plan is in analysis_plan.json.",
-        "* To rerun: set DATA_DIR below to the folder with the data files, then run this do-file (Stata 16 or newer).",
+        f"* LASDA {'analysis' if _is_prepared(prof) else 'data preparation'} script ({stamp})",
+        f"* Written by LASDA {LASDA_VERSION} with {model}; checked by running it.",
+        "* To rerun: set DATA_DIR below to the folder with the data, then run this do-file (Stata 16 or newer).",
         "version 16",
         "clear all",
         "set more off",
@@ -405,6 +429,77 @@ def _stata_header(prof, model, seed, alpha, stamp):
     return "\n".join(L)
 
 
+def _spss_header(prof, model, seed, alpha, stamp):
+    """SPSS data preparation: every file becomes a named dataset with the clean column names."""
+    L = [
+        f"* LASDA data preparation syntax ({stamp}).",
+        f"* Written by LASDA {LASDA_VERSION} with {model}.",
+        "* To rerun: set the data folder in the FILE HANDLE below, open this file in SPSS Statistics and Run All.",
+        "* Relative paths (output/...) are read from SPSS's working folder: if needed, add CD '<this folder>'. first.",
+        f"FILE HANDLE data_dir /NAME={_spss_q(prof['folder'])}.",
+        f"SET SEED={int(seed)}.",
+        "",
+        "* ---- Load data (written by LASDA: columns renamed to clean names) ----.",
+    ]
+    for d in _datasets(prof):
+        path = _spss_q("data_dir/" + d["file"])
+        ext, name = d["ext"], d["dataset"]
+        cols = d["columns"]
+        if ext in (".csv", ".tsv", ".txt"):
+            delim = "\\t" if d.get("delimiter") == "\t" else d.get("delimiter", ",")
+            enc = "UTF8" if d.get("encoding", "utf-8") == "utf-8" else "Locale"
+            fmt = lambda c: "F12.4" if c.get("mean") is not None or c.get("kind") in ("numeric", "integer (few values)") else "A255"   # noqa: E731
+            L += [f"GET DATA /TYPE=TXT /FILE={path} /ENCODING='{enc}' /DELCASE=LINE /DELIMITERS=\"{delim}\"",
+                  "  /QUALIFIER='\"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2 /VARIABLES="]
+            L += [f"  {c['name']} {fmt(c)}" for c in cols]
+            L[-1] += "."
+            old = None
+        elif ext == ".xlsx":
+            L.append(f"GET DATA /TYPE=XLSX /FILE={path} /SHEET=INDEX 1 /CELLRANGE=RANGE 'A2:{_excel_letters(len(cols))[-1]}1048576' /READNAMES=OFF.")
+            old = [f"V{i}" for i in range(1, len(cols) + 1)]
+        elif ext == ".dta":
+            L.append(f"GET STATA FILE={path}.")
+            old = [c["original"] for c in cols]
+        else:
+            L.append(f"GET FILE={path}.")
+            old = [c["original"] for c in cols]
+        if old:
+            pairs = [(o, c["name"]) for o, c in zip(old, cols) if o.lower() != c["name"]]
+            if pairs:
+                L.append("RENAME VARIABLES (" + " ".join(o for o, _ in pairs) + " = " + " ".join(n for _, n in pairs) + ").")
+        L += [f"DATASET NAME {name}.", "EXECUTE."]
+    L += ["", "* ---- Data preparation ----.", ""]
+    return "\n".join(L)
+
+
+def _spss_q(s):
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+SPSS_SAVE = ("DATASET ACTIVATE analysis_data.\n"
+             "SAVE TRANSLATE OUTFILE='output/analysis_data.csv' /TYPE=CSV /ENCODING='UTF8' /FIELDNAMES /CELLS=VALUES /REPLACE.\n")
+
+
+def spss_python():
+    """SPSS Statistics runs syntax from its own Python ('import spss'); LASDA uses that to run SPSS syntax.
+    Not tested on a machine with SPSS yet."""
+    if IS_MAC:
+        roots = glob.glob("/Applications/IBM SPSS Statistics*") + glob.glob("/Applications/SPSS*")
+        pats = ["**/Python3/bin/python3", "**/Python3/bin/python"]
+    elif IS_WINDOWS:
+        roots = glob.glob(r"C:\Program Files\IBM\SPSS Statistics*") + glob.glob(r"C:\Program Files\IBM\SPSS\Statistics\*")
+        pats = ["Python3/python.exe", "**/Python3/python.exe"]
+    else:
+        roots = glob.glob("/opt/IBM/SPSS*/**", recursive=False)
+        pats = ["**/Python3/bin/python3"]
+    for root in sorted(roots, reverse=True):
+        for pat in pats:
+            hits = sorted(glob.glob(str(Path(root) / pat), recursive=True))
+            if hits:
+                return hits[0]
+    return None
+
+
 def _excel_letters(n):
     out = []
     for i in range(1, n + 1):
@@ -445,6 +540,11 @@ def extract_code(reply):
     return reply.strip()
 
 
+def script_forbidden_calls(language, text):
+    """forbidden_calls for a whole script, as the researcher may have edited it (LASDA's own library loader is allowed)."""
+    return forbidden_calls(language, text.replace(LIBRARY_LOAD, ""))
+
+
 def forbidden_calls(language, body):
     hits = []
     for pat in FORBIDDEN[language]:
@@ -465,6 +565,13 @@ def run_script(job, language, script_path, tool_path, timeout):
         src = f"source({json.dumps(script_path.name)}, echo = TRUE, max.deparse.length = 400, keep.source = TRUE)"
         code, out = run_streamed(job, [tool_path, "--no-save", "--no-restore", "-e", src], cwd=cwd, timeout=timeout,
                                  prefix="  │ ")
+        return code == 0, out
+    if language == "spss":
+        (cwd / "output").mkdir(exist_ok=True)
+        folder = str(cwd).replace("\\", "/").replace("'", "''")
+        cmds = [f"CD '{folder}'.", f"INSERT FILE='{script_path.name}' ERROR=STOP."]
+        code, out = run_streamed(job, [tool_path, "-c", "import spss; spss.Submit(" + json.dumps(cmds) + ")"],
+                                 cwd=cwd, timeout=timeout, prefix="  │ ")
         return code == 0, out
     # Stata batch mode writes <name>.log next to the do-file
     cmd = [tool_path, "/e", "do", script_path.name] if IS_WINDOWS else [tool_path, "-b", "do", script_path.name]
@@ -521,4 +628,4 @@ def runtime_versions(language, tool_path):
             return r.stdout.strip()
     except Exception:
         pass
-    return "Stata" if language == "stata" else ""
+    return LANG_LABEL.get(language, "") if language in ("stata", "spss") else ""

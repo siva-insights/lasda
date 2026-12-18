@@ -2,39 +2,44 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (Steps 1-3 layout, data preview/download, report instructions in Step 6)
+Last updated: 2026-12-18 (five steps: prepare and analyse in different languages; generate -> apply; prescriptive started)
 
 ## Where things stand
 
 LASDA is live at https://siva-insights.github.io/lasda/ with the LASDA Helper app (Mac + Windows) built by CI as
-GitHub releases `build-<n>` (the helper updates itself from them). Six steps:
+GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 
-1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key; in cloud mode also a local
-   *planning model*), language (Python / R / SPSS / Stata), Validate setup (checks shown as one row of chips; a failed
-   check spans the row with its fix). No Continue buttons: validating unlocks Step 2, loading data unlocks Step 3. Helper connected: downloads and opening tip hide,
-   an "Open LASDA Helper" button brings the helper window forward.
-2. **Data & hypotheses**: name, folder, files, insights (one per line: Explore patterns, Descriptive, Diagnostic,
-   Predictive; Prescriptive coming), hypotheses or questions.
-3. **Prepare the data**: cleaning/reshaping instructions, standard cleaning (one line each) -> prep plan -> prep code
-   -> EDA -> data checks (incl. "variable collapsed to one value") -> Part 1 of the Word report -> Preview data for
-   analysis (first 20 rows) / Download data (CSV) / Open the preparation code (`prepare_data.<ext>`, standalone: it
-   rebuilds analysis_data.csv from the raw files) -> approve. Code is written twice by design: preparation here,
-   analysis in Step 5 (appended to the same analysis.<ext>).
-4. **Analysis plan**: robustness checks, analysis prompt, the local model drafts the plan; "Planned analyses" checklist
-   (D/H/E/P items; untick, add, Edit opens the detail cards), Update Analysis Plan, Approve Analysis Plan.
-5. **Generate code**: the code model (local or cloud) writes the code; LASDA test-runs it; library calls for
-   D/E/P items and rule-chosen hypothesis models.
-6. **Run & report**: Report instructions (audience, tone, length; sent to the interpretation model when the report
-   is written, override the saved brief), clean run, robustness, checks, interpretation, Part 2 of the Word report,
-   replication zip; also "Interpret results I ran myself".
+1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key; in cloud mode also a local planning
+   model), Validate setup (checks as chips). No language here.
+2. **Data & hypotheses**: name, folder, files, insights, hypotheses or questions.
+3. **Prepare the data** (optional): 3.1 preparation language (Python / R / Stata / SPSS) + plain-word instructions +
+   standard cleaning -> Generate (interpretation model plans, code model writes, LASDA test-runs/repairs) -> code in an
+   editor. 3.2 Apply runs the (edited) code from a clean start -> cleaned data (preview, CSV download), fixed data
+   checks (collapsed variables, missing, look-alike labels, extreme values), "Fix it with the model" on failure.
+   "Skip: use this file as it is" (fixed Python code, clean names). No EDA, no Word part here.
+4. **Analysis**: 4.1 analysis language (Python / R / SPSS / Stata, may differ from Step 3: the cleaned CSV links them),
+   plan drafted by the local model, checklist, Approve plan & generate code. 4.2 code (editable). 4.3 Apply -> results:
+   `analysis/output/` tables, figures, `results.json` (index: every analysis with key numbers, tables, figures,
+   checks), `results_summary.csv`, `results.xlsx`; Fix it with the model on failure.
+5. **Report**: report instructions; the interpretation model reviews (flags) and interprets the results -> one Word
+   report (Part 1 data preparation from the saved state, Part 2 analysis) + replication zip. "Use a results folder".
 
-## Done in the last block (Steps 1-3 layout)
+Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
+lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-- Validate setup checks as chips in the Step 1 footer; Continue to Step 2/3 buttons removed.
-- Explore patterns first in the insights list; Standard cleaning as one line per item.
-- Step 3 result: Preview data for analysis (eye icon), Download data (CSV, down arrow), `prepare_data.<ext>` kept as
-  the standalone preparation script (README lists it). Browser-tested with gemma4:e2b (900 rows, 14 variables).
-- General instructions moved to Step 6 as "Report instructions" (`/analysis/report` takes `instructions`).
+## Done in the last block (five steps)
+
+- Engine: `generate_prep_code`, `apply_prep_code`, `use_data_as_is`, `repair_code`, `generate_code` (header loads the
+  cleaned CSV; dates parsed back), `apply_analysis` + `_collect_results` (results index), `report_from_folder`
+  (reads results; run_code optional). SPSS preparation syntax: header (GET DATA per file, RENAME, DATASET NAME) +
+  fixed SAVE TRANSLATE; run through SPSS's own Python (`import spss`) when found, otherwise written untested.
+  **SPSS running is untested (no SPSS here): Siva tests later.**
+- App: /setup/language, /prep/generate, /prep/apply, /prep/as-is, /code/repair, /analysis/apply; Step 1 status has no
+  language. Edited code is checked for forbidden calls (LASDA's library loader allowed).
+- Tests: `tests/test_pipeline.py` (stand-in model): prepare in Python/R, analyse in Python/R across languages, edit,
+  apply, results.json/xlsx, report, zip without data; data as is; repair. Browser run (gemma4:e2b): R preparation 33 s,
+  Python analysis, report 36 s, no JS errors.
+- Fixed: report "some paragraphs could not be written" counted item paragraphs as missing.
 
 ## Block before (six steps, SPSS, R predictive, forecasting, helper look)
 
@@ -82,7 +87,8 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps:
 1b. [x] CI build for the insights commit (ac53726) succeeded: release build-10.
 1c. [ ] CI build for the predictive + components commit; then check the helper window on the built app.
 1d. [x] Predictive in R and forecasting (both languages) done.
-1e. [ ] Prescriptive (what-if scenarios from a fitted model, budget optimisation) gated by an approved causal assumption.
+1e. [~] Prescriptive: `lasda_prescribe` in Python written and checked on simulated data (scenarios with bootstrap CIs,
+       greedy budget allocation, checks). Next: R version, plan items R1.., page cards, report chapter, tests.
 1f. [ ] SPSS: test analysis.sps on a machine with SPSS; consider running it via SPSS's command line when found.
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs

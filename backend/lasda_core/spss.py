@@ -2,7 +2,7 @@
 
 When the researcher chooses SPSS, the analysis itself runs in LASDA's tested Python library, so every number in the
 report is computed and checked there. This file gives SPSS users the same analyses as standard SPSS commands, to run
-and compare in SPSS. It reads the prepared dataset (output/analysis_data.csv) that LASDA saves in Step 3."""
+and compare in SPSS. It reads the cleaned dataset (data_preparation/output/analysis_data.csv) that LASDA saves in Step 3."""
 from datetime import datetime
 
 from .config import LASDA_VERSION
@@ -119,20 +119,20 @@ def _descriptive(x, cols):
     return "\n".join(out) + "\n"
 
 
-def syntax(plan, prof, alpha=0.05, seed=42):
+def syntax(plan, prof, alpha=0.05, seed=42, data_path="../data_preparation/output/analysis_data.csv"):
     """The whole .sps file for the included items of an approved plan."""
     cols = _cols(prof)
     ds = (prof.get("datasets") or [{}])[0]
-    var_list = "\n".join(f"    {c['name']} {'F12.4' if c.get('kind') == 'numeric' else 'A255'}" for c in ds.get("columns", []))
+    var_list = "\n".join(f"    {c['name']} {'F12.4' if c.get('mean') is not None or c.get('kind') in ('numeric', 'integer (few values)') else 'A255'}" for c in ds.get("columns", []))
     L = [
         f"* LASDA SPSS syntax ({datetime.now().strftime('%Y-%m-%d %H:%M')}), written by LASDA {LASDA_VERSION} from the approved plan.",
         "* The analysis LASDA reports ran in LASDA's tested Python library (analysis.py); these are the same analyses as",
         "* standard SPSS commands, to run and compare in SPSS. This file was written by rules and not run by LASDA.",
-        "* It reads the prepared dataset LASDA saved in Step 3 (output/analysis_data.csv). Run it from this folder, or set",
-        "* the file path below.",
+        "* It reads the cleaned dataset LASDA saved in Step 3 (data_preparation/output/analysis_data.csv); change the path",
+        "* below if you moved the folder.",
         f"SET SEED={int(seed)}.",
         "GET DATA /TYPE=TXT",
-        "  /FILE='output/analysis_data.csv'",
+        "  /FILE='" + str(data_path).replace("'", "''") + "'",
         "  /ENCODING='UTF8' /DELCASE=LINE /DELIMITERS=\",\" /QUALIFIER='\"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2",
         "  /VARIABLES=",
         var_list + ".",
