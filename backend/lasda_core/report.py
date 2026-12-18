@@ -345,7 +345,8 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         rows.append([f"{d['id']}: {d['statement']}"[:160], d["test"], _fmt(d["estimate"]), ci,
                      _fmt(d["p_value"], p=True), _fmt(d["n"]), d["decision"]]
                     + ([f"holds in {d['robust_holds']} of {d['robust_total']}" if d["robust_total"] else "–"] if has_robust else []))
-    _table(doc, rows, font=8.5)
+    if decisions:
+        _table(doc, rows, font=8.5)
     if any(d["holm_p"] is not None for d in decisions):
         hrows = [["Hypothesis", "p", "Holm-adjusted p", "Decision after correction"]]
         for d in decisions:
@@ -353,7 +354,8 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                 hrows.append([d["id"], _fmt(d["p_value"], p=True), _fmt(d["holm_p"], p=True), d["holm_decision"]])
         doc.add_paragraph().add_run("Correction for testing several hypotheses (Holm)").bold = True
         _table(doc, hrows)
-    doc.add_paragraph(f"Decision rule: p < {meta['alpha']} with the estimate in the expected direction.").runs[0].italic = True
+    if decisions:
+        doc.add_paragraph(f"Decision rule: p < {meta['alpha']} with the estimate in the expected direction.").runs[0].italic = True
 
     _heading(doc, "2. Data")
     if narrative.get("data_description"):
@@ -415,6 +417,33 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         doc.add_paragraph().add_run("Table: Descriptive statistics").bold = True
         _table(doc, [desc["rows"][0]] + [[table_cell(c) for c in r] for r in desc["rows"][1:31]])
         shown_tables.add("descriptives")
+    items_text = narrative.get("items") or {}
+
+    def show_item(x, exploratory):
+        doc.add_paragraph().add_run(f"{x['id']}: {x.get('question') or ''}").bold = True
+        if exploratory:
+            doc.add_paragraph("Exploratory: found in one half of the data and re-checked in the other; a pattern here "
+                              "suggests a hypothesis to test on new data, it does not prove it.").runs[0].italic = True
+        if items_text.get(x["id"]):
+            _para(doc, items_text[x["id"]], allowed, flagged)
+        key = x["id"].lower() + "_"
+        for t in tables:
+            if t["name"] not in shown_tables and t["name"].lower().startswith(key):
+                doc.add_paragraph().add_run(f"Table: {t['name'][len(key):].replace('_', ' ')}").bold = True
+                _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:26]])
+                shown_tables.add(t["name"])
+        for name, f in fig_by_name.items():
+            if name not in shown_figs and name.lower().startswith(key):
+                doc.add_picture(str(f), width=Inches(5.6))
+                doc.add_paragraph(f"Figure: {name[len(key):].replace('_', ' ')}").runs[0].italic = True
+                shown_figs.add(name)
+
+    if meta.get("descriptive"):
+        _heading(doc, "Descriptive findings: what happened", level=2)
+        for x in meta["descriptive"]:
+            show_item(x, False)
+    if decisions:
+        _heading(doc, "Hypothesis tests: why it happened", level=2)
     for d in decisions:
         _heading(doc, f"{d['id']}: {d['decision']}", level=2)
         doc.add_paragraph(d["statement"]).runs[0].italic = True
@@ -446,6 +475,10 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                               _fmt(r.get("n")), str(r.get("note", ""))[:80]])
             doc.add_paragraph().add_run("Secondary tests and checks").bold = True
             _table(doc, rrows)
+    if meta.get("explore"):
+        _heading(doc, "Exploratory patterns (no hypothesis)", level=2)
+        for x in meta["explore"]:
+            show_item(x, True)
     rest_t = [t for t in tables if t["name"] not in shown_tables]
     rest_f = [f for n, f in fig_by_name.items() if n not in shown_figs]
     if rest_t or rest_f:

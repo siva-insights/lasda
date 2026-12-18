@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (commit 04613a9 + tracker updates, pushed to https://github.com/siva-insights/lasda)
+Last updated: 2026-12-18 (insights block, pushed to https://github.com/siva-insights/lasda)
 
 ## Where things stand
 
@@ -21,20 +21,27 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
    + model results review (flags only) -> report text in parts -> Part 2 appended to the same Word report.
    Also "Interpret results I ran myself".
 
-## Done in the last block (commit 04613a9)
+## Done in the last block (insights, analysis list, descriptive / explore / model checks)
 
-- LASDA test library, Python and R (`backend/lasda_core/library/lasda_tests.py|.R`): 15 models + robustness checks.
-  Tested on simulated data with planted effects (`backend/tests/test_library.py`); Python and R estimates identical.
-- Hybrid model choice: data facts (types, repeated ids, overdispersion) + LLM roles + rule table + flagged disagreement
-  + researcher override in the plan cards.
-- Loop detection on streamed local replies (retry once with another seed); report text in short schema-constrained
-  parts in parallel; JSON schemas for EDA notes, plan check, results review; 6000-token cap kept only as a safety net.
-- Step 1 warns about local models under ~7B; slow steps show a hint.
-- Full browser test on two messy files: Step 4 now 4 s (was 200+ s with failures); Step 5 71 s.
+- Step 2 insight cards: Descriptive, Diagnostic, Explore patterns (Predictive, Prescriptive shown as "coming next").
+  The hypotheses box takes hypotheses or plain questions.
+- Step 4 analysis list: the interpretation model proposes descriptive items (D1..), hypothesis tests (H1..) and
+  explorations (E1..); items beyond what was asked are "Suggested" and unticked; asked-for kinds are never left empty
+  (LASDA adds a default). Every item has Include; the researcher approves the set. Only included items run.
+- Library (Python + R, tested on simulated data with known patterns): `lasda_describe` (Table 1, group means with
+  CIs, cross-tabs, trend), `lasda_explore` (associations with FDR + split-half confirmation, k-means segments chosen by
+  silhouette, robust-z anomalies, Shapley R2 drivers), and automatic model checks `<id>_checks` in every `lasda_test`
+  (Breusch-Pagan, normality, RESET, Cook's D, VIF, overdispersion, Hosmer-Lemeshow, separation, Levene, small cells,
+  skew). Failed checks become flagged concerns in Step 5.
+- Report: chapters "Descriptive findings", "Hypothesis tests", "Exploratory patterns" (labelled exploratory).
+- Fixes found by browser tests: prep/EDA code may not call record_result; preparation may not silently drop columns;
+  outlier flags hidden from the plan and refused by the rules; constant variables refused; reports work without
+  hypothesis results; numbers inside text table cells count for the number check.
 
 ## Next tasks (in order)
 
 1. [x] CI build for commit 04613a9 succeeded: release build-9 has both apps.
+1b. [ ] Watch the CI build for the insights commit (this block).
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs
        Steps 3-5 with a given model pair, and reports per pair: model chosen correctly, estimate sign/significance
@@ -51,7 +58,7 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 Same principle as the test library: tested functions, rules choose the method, the LLM reads the goal and roles,
 the researcher approves; every module validated on simulated data with known answers before release.
 
-- Phase 1 (recommended first): **model diagnostics for every library model** (residual normality, Breusch-Pagan,
+- Phase 1 (DONE in this block, plus Explore patterns): **model diagnostics for every library model** (residual normality, Breusch-Pagan,
   VIF, Cook's distance, RESET, overdispersion, Hosmer-Lemeshow, proportional odds) with plain verdicts and suggested
   alternatives; **descriptive module** (Table 1 overall and by group, grouped summaries with CIs, cross-tabs, trends,
   segment profiles, survey weights).
@@ -62,8 +69,10 @@ the researcher approves; every module validated on simulated data with known ans
 - Phase 4: **prescriptive** (what-if scenarios from a fitted model with intervals; constrained optimization of a
   budget over response curves; targeting only with experimental data) gated by an explicit causal assumption the
   researcher approves.
-- Questions for Siva: (a) is this order right? (b) Python first for predictive, or R parity from the start?
-  (c) should Step 2 accept goals other than hypotheses (describe, drivers, predict, forecast, what-if)?
+- Siva chose: insight cards in Step 2, LLM suggests and the researcher approves the set (built). Next: Predictive
+  (Python first unless Siva says otherwise), then Prescriptive. The eight types in builtin.com's list map onto the
+  cards: exploratory -> Explore; inferential and causal -> Diagnostic (causal only with an approved assumption, as in
+  Prescriptive); mechanistic -> not offered (lab/engineering precision models).
 
 ## Waiting on Siva (not code)
 

@@ -95,7 +95,7 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   es <- switch(kind, ols = summary(fit)$r.squared, exp(est))
   esn <- switch(kind, ols = "R squared", logit = paste0("odds ratio (outcome = ", one, ")"), "incidence rate ratio")
   list(estimate = est, std_error = se, statistic = stat, p_value = p, ci_lower = est - crit * se, ci_upper = est + crit * se,
-       n = stats::nobs(fit), df = dfr, effect_size = es, effect_size_name = esn, term = key, table = table)
+       n = stats::nobs(fit), df = dfr, effect_size = es, effect_size_name = esn, term = key, table = table, fit = fit)
 }
 
 .lasda_ordinal <- function(df, outcome, predictors, controls) {
@@ -238,7 +238,7 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
                 note = if (is.null(res$note)) "" else res$note)
   key <- tolower(hypothesis_id)
   if (!is.null(res$table)) save_table(res$table, paste0(key, "_model"))
-  else save_table(as.data.frame(res[!vapply(res, function(v) is.list(v) || is.null(v), TRUE)]), paste0(key, "_model"))
+  else save_table(as.data.frame(res[!vapply(res, function(v) is.list(v) || is.null(v) || inherits(v, "lm"), TRUE)]), paste0(key, "_model"))
 
   for (check in robustness) {
     r <- tryCatch({
@@ -267,6 +267,9 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
                       note = if (is.null(r$note)) "" else substr(r$note, 1, 120))
   }
 
+  chk <- tryCatch(.lasda_checks(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res),
+                  error = function(e) data.frame(check = "model checks", result = "not run", advice = substr(conditionMessage(e), 1, 150)))
+  save_table(chk, paste0(key, "_checks"))
   if (isTRUE(figure)) try(.lasda_figure(key, model, .lasda_clean(data, c(outcome, if (length(predictors)) predictors[1], second)),
                                         outcome, predictors, second), silent = TRUE)
   invisible(res)
@@ -288,4 +291,239 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
     save_figure(paste0(key, "_plot"), function() graphics::barplot(prop.table(table(df[[outcome]], df[[x]]), 2),
       col = c("#2346c4", "#b9cbf5", "#667085", "#d0d5dd"), xlab = x, main = title, legend.text = TRUE))
   }
+}
+
+
+# ---------- model checks (assumptions), saved as "<id>_checks" ----------
+
+.lasda_row <- function(check, statistic = NA, p = NA, ok = TRUE, advice = "")
+  data.frame(check = check, statistic = round(as.numeric(statistic), 4), p_value = as.numeric(p),
+             result = if (ok) "OK" else "Check", advice = if (ok) "" else advice, stringsAsFactors = FALSE)
+.lasda_normality <- function(x, what) {
+  x <- stats::na.omit(x)
+  if (length(x) < 8) return(.lasda_row(paste("Normality of", what)))
+  sw <- stats::shapiro.test(if (length(x) > 5000) sample(x, 5000) else x)
+  .lasda_row(paste0("Normality of ", what, " (Shapiro-Wilk)"), sw$statistic, sw$p.value, ok = sw$p.value >= 0.05 || length(x) >= 100,
+             advice = "not normal and the sample is small: rely on the nonparametric robustness check")
+}
+.lasda_vif <- function(fit) {
+  X <- stats::model.matrix(fit)[, -1, drop = FALSE]
+  if (ncol(X) < 2) return(NULL)
+  v <- vapply(seq_len(ncol(X)), function(j) 1 / (1 - summary(stats::lm(X[, j] ~ X[, -j]))$r.squared), 0)
+  .lasda_row(paste0("Multicollinearity (largest VIF: ", colnames(X)[which.max(v)], ")"), max(v), NA, ok = max(v) < 5,
+             advice = "predictors overlap strongly: coefficients are unstable; consider dropping or combining predictors")
+}
+.lasda_checks <- function(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res) {
+  rows <- list()
+  fit <- res$fit
+  df <- .lasda_clean(data, c(outcome, predictors, controls, moderator, mediator, cluster, second))
+  if (model == "ols" && !is.null(fit)) {
+    e2 <- stats::residuals(fit)^2; X <- stats::model.matrix(fit)
+    aux <- stats::lm(e2 ~ X[, -1, drop = FALSE]); bp <- length(e2) * summary(aux)$r.squared
+    pbp <- stats::pchisq(bp, ncol(X) - 1, lower.tail = FALSE)
+    rows[[length(rows) + 1]] <- .lasda_row("Equal variance of residuals (Breusch-Pagan)", bp, pbp, ok = pbp >= 0.05,
+      advice = "unequal variance: trust the robust (HC3) standard errors in the robustness checks")
+    rows[[length(rows) + 1]] <- .lasda_normality(stats::residuals(fit), "residuals")
+    fv <- stats::fitted(fit)
+    reset <- tryCatch(stats::anova(fit, stats::update(fit, . ~ . + I(fv^2) + I(fv^3), data = cbind(df, fv = fv))), error = function(e) NULL)
+    if (!is.null(reset)) rows[[length(rows) + 1]] <- .lasda_row("Linearity (RESET)", reset$F[2], reset$`Pr(>F)`[2],
+      ok = reset$`Pr(>F)`[2] >= 0.05, advice = "the relationship may be curved: consider a squared term or a transformation")
+    ck <- stats::cooks.distance(fit)
+    rows[[length(rows) + 1]] <- .lasda_row(paste0("Influential cases (Cook's distance > 4/n: ", sum(ck > 4 / length(ck)), ")"),
+      max(ck), NA, ok = max(ck) < 1, advice = "a few cases drive the result: see the check without extreme values")
+    rows[[length(rows) + 1]] <- .lasda_vif(fit)
+  } else if (model %in% c("logit", "poisson", "negbin") && !is.null(fit)) {
+    rows[[length(rows) + 1]] <- .lasda_vif(fit)
+    if (model == "poisson") {
+      ratio <- sum(stats::residuals(fit, type = "pearson")^2) / stats::df.residual(fit)
+      rows[[length(rows) + 1]] <- .lasda_row("Overdispersion (Pearson chi2 / df)", ratio, NA, ok = ratio < 1.5,
+        advice = "variance well above the mean: use negative binomial regression instead")
+    }
+    if (model == "logit") {
+      pr <- stats::fitted(fit); y <- fit$y
+      g <- cut(pr, unique(stats::quantile(pr, seq(0, 1, 0.1))), include.lowest = TRUE)
+      o <- tapply(y, g, sum); e <- tapply(pr, g, sum); n <- tapply(y, g, length)
+      hl <- sum((o - e)^2 / (e * (1 - e / n))); php <- stats::pchisq(hl, max(length(o) - 2, 1), lower.tail = FALSE)
+      rows[[length(rows) + 1]] <- .lasda_row("Model fit (Hosmer-Lemeshow)", hl, php, ok = php >= 0.05,
+        advice = "predicted probabilities do not match the observed rates: check for missing terms")
+      big <- max(abs(stats::coef(fit)))
+      rows[[length(rows) + 1]] <- .lasda_row("Separation (largest coefficient)", big, NA, ok = big < 10,
+        advice = "a predictor (almost) perfectly predicts the outcome: estimates are unreliable")
+    }
+  } else if (model %in% c("ttest", "mannwhitney", "anova", "kruskal")) {
+    g <- factor(df[[predictors[1]]]); y <- df[[outcome]]
+    dev <- abs(y - stats::ave(y, g, FUN = stats::median))
+    lev <- summary(stats::aov(dev ~ g))[[1]]
+    rows[[length(rows) + 1]] <- .lasda_row("Equal variance across groups (Levene)", lev[1, "F value"], lev[1, "Pr(>F)"],
+      ok = lev[1, "Pr(>F)"] >= 0.05 || model == "ttest", advice = "variances differ: the Welch test or the Kruskal-Wallis check is safer")
+    small <- min(table(g))
+    rows[[length(rows) + 1]] <- .lasda_row(paste("Smallest group size:", small), small, NA, ok = small >= 20,
+      advice = "a small group makes the test fragile: interpret with care")
+  } else if (model == "chisq") {
+    tab <- table(df[[predictors[1]]], df[[outcome]])
+    ex <- suppressWarnings(stats::chisq.test(tab))$expected
+    rows[[length(rows) + 1]] <- .lasda_row("Expected counts below 5", mean(ex < 5) * 100, NA, ok = mean(ex < 5) <= 0.2,
+      advice = "too many small cells: combine categories or use Fisher's exact test")
+  } else if (model %in% c("correlation", "spearman")) {
+    for (v in c(predictors[1], outcome)) {
+      x <- df[[v]]; sk <- mean((x - mean(x))^3) / stats::sd(x)^3
+      rows[[length(rows) + 1]] <- .lasda_row(paste("Skewness of", v), sk, NA, ok = abs(sk) < 2 || model == "spearman",
+        advice = "strongly skewed: the Spearman correlation is safer")
+    }
+  } else if (model == "paired_ttest") {
+    rows[[length(rows) + 1]] <- .lasda_normality(df[[second]] - df[[outcome]], "the paired differences")
+  }
+  rows <- Filter(Negate(is.null), rows)
+  if (!length(rows)) return(data.frame(check = "No standard checks for this model", result = "Not tested", advice = ""))
+  do.call(rbind, rows)
+}
+
+# ---------- descriptive: what happened? ----------
+
+.lasda_is_cat <- function(x) !is.numeric(x) || length(unique(stats::na.omit(x))) <= 2
+
+lasda_describe <- function(item_id, data, variables = names(data), group_by = NULL, time_var = NULL) {
+  # Descriptive statistics: a 'Table 1' (overall and by group), group means with 95% CIs, cross-tabs, a trend over time.
+  key <- tolower(item_id)
+  variables <- setdiff(intersect(variables, names(data)), c(group_by, time_var))
+  cols <- c(list(NULL), if (!is.null(group_by)) as.list(sort(unique(as.character(stats::na.omit(data[[group_by]]))))))
+  rows <- list()
+  for (v in variables) {
+    x <- data[[v]]
+    if (.lasda_is_cat(x)) {
+      for (lvl in sort(unique(as.character(stats::na.omit(x))))) {
+        row <- list(variable = v, statistic = paste0(lvl, ": n (%)"))
+        for (c in cols) {
+          sub <- if (is.null(c)) x else x[as.character(data[[group_by]]) == c]
+          k <- sum(as.character(sub) == lvl, na.rm = TRUE); n <- sum(!is.na(sub))
+          row[[if (is.null(c)) "overall" else c]] <- if (n) sprintf("%d (%.1f%%)", k, 100 * k / n) else ""
+        }
+        rows[[length(rows) + 1]] <- as.data.frame(row, check.names = FALSE)
+      }
+    } else {
+      row <- list(variable = v, statistic = "mean (SD); median [IQR]")
+      for (c in cols) {
+        sub <- stats::na.omit(if (is.null(c)) x else x[as.character(data[[group_by]]) == c])
+        q <- stats::quantile(sub, c(.25, .5, .75))
+        row[[if (is.null(c)) "overall" else c]] <- if (length(sub)) sprintf("%.2f (%.2f); %.2f [%.2f, %.2f]", mean(sub), stats::sd(sub), q[2], q[1], q[3]) else ""
+      }
+      rows[[length(rows) + 1]] <- as.data.frame(row, check.names = FALSE)
+    }
+  }
+  save_table(do.call(rbind, rows), paste0(key, "_table1"))
+  nums <- Filter(function(v) !.lasda_is_cat(data[[v]]), variables)
+  if (!is.null(group_by) && length(nums)) {
+    out <- do.call(rbind, lapply(nums, function(v) do.call(rbind, lapply(split(data[[v]], data[[group_by]]), function(x) {
+      x <- stats::na.omit(x); h <- stats::qt(0.975, length(x) - 1) * stats::sd(x) / sqrt(length(x))
+      data.frame(variable = v, n = length(x), mean = round(mean(x), 4), ci_lower = round(mean(x) - h, 4), ci_upper = round(mean(x) + h, 4))
+    }))))
+    out$group <- sub("^[^.]*\\.", "", rownames(out)); rownames(out) <- NULL
+    out <- out[c("variable", "group", "n", "mean", "ci_lower", "ci_upper")]
+    save_table(out, paste0(key, "_by_group"))
+    for (v in utils::head(unique(out$variable), 3)) {
+      d <- out[out$variable == v, ]
+      save_figure(paste0(key, "_by_group_", v), function() { b <- graphics::barplot(d$mean, names.arg = d$group, col = "#2346c4",
+        ylim = range(0, d$ci_upper, d$ci_lower), main = paste0(v, " by ", group_by, " (mean, 95% CI)"))
+        graphics::arrows(b, d$ci_lower, b, d$ci_upper, angle = 90, code = 3, length = 0.05) })
+    }
+    for (v in utils::head(Filter(function(v) .lasda_is_cat(data[[v]]), variables), 4)) {
+      ct <- round(100 * prop.table(table(data[[group_by]], data[[v]]), 1), 1)
+      save_table(data.frame(group = rownames(ct), as.data.frame.matrix(ct), check.names = FALSE), paste0(key, "_crosstab_", v))
+    }
+  }
+  if (!is.null(time_var) && length(nums)) {
+    tv <- data[[time_var]]
+    period <- if (is.numeric(tv)) tv else format(as.Date(tv), "%Y-%m")
+    tr <- stats::aggregate(data[utils::head(nums, 4)], list(period = period), mean, na.rm = TRUE)
+    names(tr)[1] <- time_var
+    save_table(tr, paste0(key, "_trend"))
+    save_figure(paste0(key, "_trend"), function() graphics::matplot(seq_len(nrow(tr)), tr[-1], type = "b", pch = 16, lty = 1,
+      xaxt = "n", xlab = time_var, ylab = "mean", main = paste("Trend over", time_var)))
+  }
+}
+
+# ---------- explore patterns (no hypothesis) ----------
+
+.lasda_assoc <- function(df, a, b) {
+  d <- stats::na.omit(df[c(a, b)])
+  if (nrow(d) < 10) return(NULL)
+  na <- !.lasda_is_cat(d[[a]]); nb <- !.lasda_is_cat(d[[b]])
+  if (na && nb) { ct <- suppressWarnings(stats::cor.test(d[[a]], d[[b]], method = "spearman", exact = FALSE))
+    return(list("Spearman rho", unname(ct$estimate), ct$p.value)) }
+  if (na || nb) { num <- if (na) a else b; cat <- if (na) b else a
+    k <- stats::kruskal.test(d[[num]], factor(d[[cat]])); return(list("epsilon squared", unname(k$statistic) / (nrow(d) - 1), k$p.value)) }
+  tab <- table(d[[a]], d[[b]])
+  if (min(dim(tab)) < 2) return(NULL)
+  ch <- suppressWarnings(stats::chisq.test(tab))
+  list("Cramer's V", sqrt(unname(ch$statistic) / (sum(tab) * (min(dim(tab)) - 1))), ch$p.value)
+}
+
+lasda_explore <- function(item_id, kind, data, variables = names(data), outcome = NULL) {
+  # Exploratory pattern-finding without a hypothesis: associations | segments | anomalies | drivers. Patterns are found
+  # in one random half and re-checked in the other; p-values are corrected for many tests (false discovery rate).
+  key <- tolower(item_id)
+  set.seed(if (exists("SEED")) SEED else 42)
+  n <- nrow(data)
+  variables <- Filter(function(v) v %in% names(data) && !grepl("_outlier$", v) &&
+    !((v == "id" || grepl("_id$", v)) && length(unique(data[[v]])) >= 0.9 * n), variables)
+  if (kind == "associations") {
+    half <- stats::runif(n) < 0.5; A <- data[half, ]; B <- data[!half, ]
+    rows <- list()
+    for (i in seq_along(variables)) for (j in seq_along(variables)) if (j > i) {
+      a <- variables[i]; b <- variables[j]; ra <- .lasda_assoc(A, a, b); rb <- .lasda_assoc(B, a, b)
+      if (!is.null(ra) && !is.null(rb)) rows[[length(rows) + 1]] <- data.frame(variable_1 = a, variable_2 = b, measure = ra[[1]],
+        strength_discovery = round(ra[[2]], 4), p_discovery = ra[[3]], strength_confirmation = round(rb[[2]], 4), p_confirmation = rb[[3]])
+    }
+    t <- do.call(rbind, rows)
+    t$p_discovery_fdr <- stats::p.adjust(t$p_discovery, "BH")
+    t$confirmed <- t$p_discovery_fdr < 0.05 & t$p_confirmation < 0.05 & sign(t$strength_discovery) == sign(t$strength_confirmation)
+    t <- t[order(-abs(t$strength_discovery)), ]
+    save_table(utils::head(t, 25), paste0(key, "_associations"))
+  } else if (kind == "segments") {
+    nums <- Filter(function(v) !.lasda_is_cat(data[[v]]), variables)
+    d <- stats::na.omit(data[nums]); X <- scale(d)
+    idx <- if (nrow(X) > 2000) sample(nrow(X), 2000) else seq_len(nrow(X))
+    D <- stats::dist(X[idx, ])
+    scores <- vapply(2:6, function(k) mean(cluster::silhouette(stats::kmeans(X[idx, ], k, nstart = 10)$cluster, D)[, 3]), 0)
+    best <- (2:6)[which.max(scores)]
+    km <- stats::kmeans(X, best, nstart = 20)
+    prof <- stats::aggregate(d, list(segment = km$cluster), mean)
+    prof <- cbind(prof["segment"], n = as.vector(table(km$cluster)), round(prof[nums], 3))
+    save_table(prof, paste0(key, "_segments"))
+    save_table(data.frame(k = 2:6, silhouette = round(scores, 4)), paste0(key, "_segment_choice"))
+    z <- t(scale(prof[nums], center = colMeans(d), scale = apply(d, 2, stats::sd)))
+    save_figure(paste0(key, "_segments"), function() graphics::image(seq_along(nums), seq_len(best), z[, seq_len(best), drop = FALSE],
+      col = grDevices::hcl.colors(11, "Blue-Red 3"), zlim = c(-1.5, 1.5), axes = FALSE, xlab = "", ylab = "segment",
+      main = paste(best, "segments: difference from the average (SD units)")))
+  } else if (kind == "anomalies") {
+    nums <- Filter(function(v) !.lasda_is_cat(data[[v]]), variables)
+    z <- abs(sapply(nums, function(v) { x <- data[[v]]; (x - stats::median(x, na.rm = TRUE)) / stats::mad(x, na.rm = TRUE) }))
+    z[!is.finite(z)] <- NA
+    flag <- z > 3.5
+    save_table(data.frame(variable = nums, n_unusual = colSums(flag, na.rm = TRUE), pct_unusual = round(100 * colMeans(flag, na.rm = TRUE), 2)),
+               paste0(key, "_anomalies"))
+    top <- cbind(data, .n_unusual = rowSums(flag, na.rm = TRUE), .max_robust_z = round(apply(z, 1, max, na.rm = TRUE), 2))
+    top <- top[top$.n_unusual > 0, ]
+    save_table(utils::head(top[order(-top$.max_robust_z), ], 15), paste0(key, "_unusual_rows"))
+  } else if (kind == "drivers") {
+    preds <- utils::head(setdiff(variables, outcome), 8)
+    d <- stats::na.omit(data[c(outcome, preds)])
+    r2 <- function(S) if (!length(S)) 0 else summary(stats::lm(stats::reformulate(vapply(S, function(v) .lasda_term(d, v), ""), outcome), d))$r.squared
+    P <- length(preds)
+    share <- vapply(preds, function(p) {
+      others <- setdiff(preds, p); total <- 0
+      for (k in 0:length(others)) {
+        w <- factorial(k) * factorial(P - k - 1) / factorial(P)
+        sets <- if (k == 0) list(character(0)) else utils::combn(others, k, simplify = FALSE)
+        for (S in sets) total <- total + w * (r2(c(S, p)) - r2(S))
+      }
+      total
+    }, 0)
+    full <- r2(preds)
+    t <- data.frame(driver = preds, share_of_r2 = round(share, 4), percent_of_explained = round(100 * share / full, 1))
+    t <- t[order(-t$share_of_r2), ]
+    save_table(t, paste0(key, "_drivers"))
+    save_figure(paste0(key, "_drivers"), function() graphics::barplot(rev(t$percent_of_explained), names.arg = rev(t$driver), horiz = TRUE,
+      las = 1, col = "#2346c4", xlab = "% of explained variance (Shapley)", main = sprintf("What drives %s (R2 = %.2f)", outcome, full)))
+  } else stop(paste("Unknown exploration", kind))
 }

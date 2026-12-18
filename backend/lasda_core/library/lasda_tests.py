@@ -370,6 +370,10 @@ def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), 
         except Exception as e:   # a check that cannot run is reported, never faked
             record_robustness(hypothesis_id, f"{check} (could not run)", note=str(e)[:120])
 
+    try:   # the model's assumptions, checked every time (quality control, not an option)
+        _checks(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res)
+    except Exception as e:
+        save_table(_pd.DataFrame([{"check": "model checks", "result": "not run", "advice": str(e)[:150]}]), f"{key}_checks")
     if figure:
         try:
             _figure(key, model, _clean(data, [outcome] + predictors[:1] + [second]), outcome, predictors, second)
@@ -404,3 +408,329 @@ def _figure(key, model, df, outcome, predictors, second):
         return
     ax.set_title(f"{key.upper()}: {outcome}" + (f" by {x}" if x else ""))
     save_figure(fig, f"{key}_plot")
+
+
+
+# ---------- model checks (assumptions), saved as "<id>_checks" ----------
+
+def _row(check, statistic=None, p=None, ok=True, advice=""):
+    return {"check": check, "statistic": None if statistic is None else round(float(statistic), 4),
+            "p_value": None if p is None else float(p), "result": "OK" if ok else "Check", "advice": "" if ok else advice}
+
+
+def _normality(x, what):
+    x = _pd.Series(x).dropna()
+    if len(x) < 8:
+        return _row(f"Normality of {what}", ok=True)
+    stat, p = _st.shapiro(x.sample(5000, random_state=1) if len(x) > 5000 else x)
+    large = len(x) >= 100
+    return _row(f"Normality of {what} (Shapiro-Wilk)", stat, p, ok=p >= 0.05 or large,
+                advice="not normal and the sample is small: rely on the nonparametric robustness check")
+
+
+def _vif_rows(fit):
+    from statsmodels.stats.outliers_influence import variance_inflation_factor
+    X = _pd.DataFrame(fit.model.exog, columns=fit.model.exog_names)
+    cols = [c for c in X.columns if c.lower() not in ("intercept", "const")]
+    if len(cols) < 2:
+        return []
+    vifs = {c: variance_inflation_factor(X.values, list(X.columns).index(c)) for c in cols}
+    worst = max(vifs, key=vifs.get)
+    return [_row(f"Multicollinearity (largest VIF: {worst})", vifs[worst], None, ok=vifs[worst] < 5,
+                 advice="predictors overlap strongly: coefficients are unstable; consider dropping or combining predictors")]
+
+
+def _checks(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res):
+    from statsmodels.stats.diagnostic import het_breuschpagan, linear_reset
+    rows = []
+    fit = res.get("fit")
+    df = _clean(data, [outcome] + list(predictors) + list(controls) + [moderator, mediator, cluster, second])
+    if model == "ols" and fit is not None:
+        lm_stat, lm_p, _, _ = het_breuschpagan(fit.resid, fit.model.exog)
+        rows.append(_row("Equal variance of residuals (Breusch-Pagan)", lm_stat, lm_p, ok=lm_p >= 0.05,
+                         advice="unequal variance: trust the robust (HC3) standard errors in the robustness checks"))
+        rows.append(_normality(fit.resid, "residuals"))
+        try:
+            r = linear_reset(fit, power=3, use_f=True)
+            rows.append(_row("Linearity (RESET)", r.fvalue, r.pvalue, ok=r.pvalue >= 0.05,
+                             advice="the relationship may be curved: consider a squared term or a transformation"))
+        except Exception:
+            pass
+        cooks = fit.get_influence().cooks_distance[0]
+        n_inf = int((cooks > 4 / len(cooks)).sum())
+        rows.append(_row(f"Influential cases (Cook's distance > 4/n: {n_inf})", float(_np.max(cooks)), None,
+                         ok=_np.max(cooks) < 1, advice="a few cases drive the result: see the check without extreme values"))
+        rows += _vif_rows(fit)
+    elif model in ("logit", "poisson", "negbin") and fit is not None:
+        rows += _vif_rows(fit)
+        if model == "poisson":
+            ratio = float(fit.pearson_chi2 / fit.df_resid)
+            rows.append(_row("Overdispersion (Pearson chi2 / df)", ratio, None, ok=ratio < 1.5,
+                             advice="variance well above the mean: use negative binomial regression instead"))
+        if model == "logit":
+            y = fit.model.endog
+            pr = fit.predict()
+            g = _pd.qcut(pr, 10, duplicates="drop")
+            t = _pd.DataFrame({"y": y, "p": pr, "g": g}).groupby("g", observed=True).agg(o=("y", "sum"), e=("p", "sum"), n=("y", "size"))
+            hl = float((((t.o - t.e) ** 2) / (t.e * (1 - t.e / t.n))).sum())
+            p_hl = float(_st.chi2.sf(hl, max(len(t) - 2, 1)))
+            rows.append(_row("Model fit (Hosmer-Lemeshow)", hl, p_hl, ok=p_hl >= 0.05,
+                             advice="predicted probabilities do not match the observed rates: check for missing terms"))
+            big = float(_np.max(_np.abs(fit.params)))
+            rows.append(_row("Separation (largest coefficient)", big, None, ok=big < 10,
+                             advice="a predictor (almost) perfectly predicts the outcome: estimates are unreliable"))
+    elif model in ("ttest", "mannwhitney", "anova", "kruskal"):
+        groups = [g[outcome].values for _, g in df.groupby(predictors[0])]
+        lev, p = _st.levene(*groups, center="median")
+        rows.append(_row("Equal variance across groups (Levene)", lev, p, ok=p >= 0.05 or model == "ttest",
+                         advice="variances differ: the Welch test or the Kruskal-Wallis check is safer"))
+        small = min(len(g) for g in groups)
+        rows.append(_row(f"Smallest group size: {small}", small, None, ok=small >= 20,
+                         advice="a small group makes the test fragile: interpret with care"))
+        if model in ("ttest", "anova"):
+            rows += [_normality(g, f"{outcome} in a group") for g in groups[:4] if len(g) < 100]
+    elif model == "chisq":
+        tab = _pd.crosstab(df[predictors[0]], df[outcome])
+        exp = _st.contingency.expected_freq(tab)
+        share = float((exp < 5).mean())
+        rows.append(_row("Expected counts below 5", share * 100, None, ok=share <= 0.2,
+                         advice="too many small cells: combine categories or use Fisher's exact test"))
+    elif model in ("correlation", "spearman"):
+        for v in (predictors[0], outcome):
+            sk = float(df[v].skew())
+            rows.append(_row(f"Skewness of {v}", sk, None, ok=abs(sk) < 2 or model == "spearman",
+                             advice="strongly skewed: the Spearman correlation is safer"))
+    elif model == "paired_ttest":
+        rows.append(_normality(df[second] - df[outcome], "the paired differences"))
+    elif model == "mixed" and fit is not None:
+        rows.append(_normality(fit.resid, "residuals"))
+        icc = float(fit.cov_re.iloc[0, 0] / (fit.cov_re.iloc[0, 0] + fit.scale))
+        rows.append(_row(f"Share of variance between {cluster} groups (ICC)", icc, None, ok=True))
+    elif model == "ordinal":
+        rows.append(_row("Proportional odds", ok=True, advice=""))
+        rows[-1]["result"] = "Not tested"
+    if not rows:
+        rows.append({"check": "No standard checks for this model", "result": "Not tested", "advice": ""})
+    save_table(_pd.DataFrame(rows), f"{key}_checks")
+
+
+# ---------- descriptive: what happened? ----------
+
+def _is_cat(s):
+    return not _numeric(s) or s.nunique() <= 2
+
+
+def lasda_describe(item_id, data, variables=(), group_by=None, time_var=None):
+    """Descriptive statistics for the chosen variables: a 'Table 1' (overall and by group), group means with 95%
+    confidence intervals, cross-tabs and a trend over time. Saves tables and figures named <item_id>_*."""
+    key = str(item_id).lower()
+    variables = [v for v in (variables or data.columns) if v in data.columns and v not in (group_by, time_var)]
+    cols = [None] + (sorted(data[group_by].dropna().unique(), key=str) if group_by else [])
+    rows = []
+    for v in variables:
+        s = data[v]
+        if _is_cat(s):
+            for lvl in sorted(s.dropna().unique(), key=str):
+                row = {"variable": v, "statistic": f"{lvl}: n (%)"}
+                for c in cols:
+                    sub = s if c is None else s[data[group_by] == c]
+                    k, n = int((sub == lvl).sum()), int(sub.notna().sum())
+                    row["overall" if c is None else str(c)] = f"{k} ({100 * k / n:.1f}%)" if n else ""
+                rows.append(row)
+        else:
+            row = {"variable": v, "statistic": "mean (SD); median [IQR]"}
+            for c in cols:
+                sub = (s if c is None else s[data[group_by] == c]).dropna()
+                row["overall" if c is None else str(c)] = (f"{sub.mean():.2f} ({sub.std():.2f}); {sub.median():.2f} "
+                                                           f"[{sub.quantile(.25):.2f}, {sub.quantile(.75):.2f}]") if len(sub) else ""
+            rows.append(row)
+    save_table(_pd.DataFrame(rows), f"{key}_table1")
+    if group_by:
+        out = []
+        for v in [v for v in variables if not _is_cat(data[v])]:
+            for g, sub in data.groupby(group_by):
+                x = sub[v].dropna()
+                if len(x) > 1:
+                    half = _st.t.ppf(0.975, len(x) - 1) * x.std() / _np.sqrt(len(x))
+                    out.append({"variable": v, "group": str(g), "n": len(x), "mean": round(x.mean(), 4),
+                                "ci_lower": round(x.mean() - half, 4), "ci_upper": round(x.mean() + half, 4)})
+        if out:
+            t = _pd.DataFrame(out)
+            save_table(t, f"{key}_by_group")
+            for v in t.variable.unique()[:3]:
+                d = t[t.variable == v]
+                fig, ax = plt.subplots(figsize=(6, 3.6))
+                ax.bar(d.group, d["mean"], yerr=[d["mean"] - d.ci_lower, d.ci_upper - d["mean"]], color="#2346c4", capsize=4)
+                ax.set_title(f"{v} by {group_by} (mean, 95% CI)")
+                save_figure(fig, f"{key}_by_group_{v}")
+        for v in [v for v in variables if _is_cat(data[v])][:4]:
+            ct = (_pd.crosstab(data[group_by], data[v], normalize="index") * 100).round(1)
+            save_table(ct.reset_index(), f"{key}_crosstab_{v}")
+    if time_var:
+        tcol = data[time_var]
+        period = (_pd.to_datetime(tcol, errors="coerce").dt.to_period("M").astype(str)
+                  if not _numeric(tcol) else tcol)
+        nums = [v for v in variables if not _is_cat(data[v])][:4]
+        if nums:
+            tr = data.assign(_period=period).groupby("_period")[nums].mean().round(4).reset_index().rename(columns={"_period": time_var})
+            save_table(tr, f"{key}_trend")
+            fig, ax = plt.subplots(figsize=(6.5, 3.6))
+            for v in nums:
+                ax.plot(tr[time_var].astype(str), tr[v], marker="o", label=v)
+            ax.legend(); ax.set_title(f"Trend over {time_var}"); ax.tick_params(axis="x", rotation=45)
+            save_figure(fig, f"{key}_trend")
+
+
+# ---------- explore patterns (no hypothesis) ----------
+
+def _bh(p):
+    """Benjamini-Hochberg adjusted p-values (false discovery rate)."""
+    p = _np.asarray(p, float)
+    order = _np.argsort(p)
+    ranked = p[order] * len(p) / (_np.arange(len(p)) + 1)
+    adj = _np.minimum.accumulate(ranked[::-1])[::-1]
+    out = _np.empty_like(adj)
+    out[order] = _np.minimum(adj, 1)
+    return out
+
+
+def _assoc(df, a, b):
+    """Strength (0-1, or signed for two numeric variables) and p-value of the association between two variables."""
+    na, nb = not _is_cat(df[a]), not _is_cat(df[b])
+    d = df[[a, b]].dropna()
+    if len(d) < 10:
+        return None
+    if na and nb:
+        r, p = _st.spearmanr(d[a], d[b])
+        return "Spearman rho", float(r), float(p)
+    if na or nb:
+        num, cat = (a, b) if na else (b, a)
+        groups = [g[num].values for _, g in d.groupby(cat) if len(g) > 1]
+        if len(groups) < 2:
+            return None
+        h, p = _st.kruskal(*groups)
+        return "epsilon squared", float(h / (len(d) - 1)), float(p)
+    tab = _pd.crosstab(d[a], d[b])
+    if min(tab.shape) < 2:
+        return None
+    chi2, p, _, _ = _st.chi2_contingency(tab)
+    return "Cramer's V", float(_np.sqrt(chi2 / (tab.values.sum() * (min(tab.shape) - 1)))), float(p)
+
+
+def _kmeans(X, k, rng, iters=100):
+    c = [X[rng.integers(len(X))]]
+    for _ in range(1, k):   # k-means++ starting centres
+        d2 = _np.min(((X[:, None, :] - _np.array(c)[None]) ** 2).sum(-1), axis=1)
+        c.append(X[rng.choice(len(X), p=d2 / d2.sum())])
+    c = _np.array(c)
+    for _ in range(iters):
+        lab = ((X[:, None, :] - c[None]) ** 2).sum(-1).argmin(1)
+        new = _np.array([X[lab == j].mean(0) if (lab == j).any() else c[j] for j in range(k)])
+        if _np.allclose(new, c):
+            break
+        c = new
+    return lab, c
+
+
+def _silhouette(X, lab):
+    D = _np.sqrt(((X[:, None, :] - X[None]) ** 2).sum(-1))
+    s = []
+    for i in range(len(X)):
+        same = lab == lab[i]
+        a = D[i, same].sum() / max(same.sum() - 1, 1)
+        b = min(D[i, lab == j].mean() for j in set(lab) if j != lab[i])
+        s.append((b - a) / max(a, b) if max(a, b) > 0 else 0)
+    return float(_np.mean(s))
+
+
+def lasda_explore(item_id, kind, data, variables=(), outcome=None):
+    """Exploratory pattern-finding without a hypothesis. kind: associations | segments | anomalies | drivers.
+    Patterns are found in one random half of the data and re-checked in the other half; p-values are corrected for
+    testing many pairs (false discovery rate). Everything here is exploratory: confirm it with new data."""
+    key = str(item_id).lower()
+    rng = _np.random.default_rng(globals().get("SEED", 42))
+    variables = [v for v in (variables or data.columns) if v in data.columns and not str(v).endswith("_outlier")
+                 and not ((str(v) == "id" or str(v).endswith("_id")) and data[v].nunique() >= 0.9 * len(data))]
+    if kind == "associations":
+        half = rng.random(len(data)) < 0.5
+        A, B = data[half], data[~half]
+        rows = []
+        for i, a in enumerate(variables):
+            for b in variables[i + 1:]:
+                ra, rb = _assoc(A, a, b), _assoc(B, a, b)
+                if ra and rb:
+                    rows.append({"variable_1": a, "variable_2": b, "measure": ra[0], "strength_discovery": round(ra[1], 4),
+                                 "p_discovery": ra[2], "strength_confirmation": round(rb[1], 4), "p_confirmation": rb[2]})
+        t = _pd.DataFrame(rows)
+        if len(t):
+            t["p_discovery_fdr"] = _bh(t.p_discovery)
+            t["confirmed"] = (t.p_discovery_fdr < 0.05) & (t.p_confirmation < 0.05) & (_np.sign(t.strength_discovery) == _np.sign(t.strength_confirmation))
+            t = t.reindex(t.strength_discovery.abs().sort_values(ascending=False).index)
+        save_table(t.head(25), f"{key}_associations")
+    elif kind == "segments":
+        nums = [v for v in variables if not _is_cat(data[v])]
+        d = data[nums].dropna()
+        X = ((d - d.mean()) / d.std(ddof=0)).values
+        sample = X if len(X) <= 2000 else X[rng.choice(len(X), 2000, replace=False)]
+        scores = {}
+        for k in range(2, 7):
+            lab, _ = _kmeans(sample, k, rng)
+            if len(set(lab)) == k:
+                scores[k] = _silhouette(sample, lab)
+        best = max(scores, key=scores.get)
+        lab, centres = _kmeans(X, best, rng)
+        prof = d.assign(segment=lab + 1).groupby("segment")[nums].mean().round(3)
+        prof.insert(0, "n", _pd.Series(lab + 1).value_counts().sort_index().values)
+        save_table(prof.reset_index(), f"{key}_segments")
+        save_table(_pd.DataFrame({"k": list(scores), "silhouette": [round(v, 4) for v in scores.values()]}), f"{key}_segment_choice")
+        fig, ax = plt.subplots(figsize=(6.5, 3.8))
+        z = (prof[nums] - d[nums].mean()) / d[nums].std()
+        im = ax.imshow(z.values, cmap="RdBu_r", vmin=-1.5, vmax=1.5, aspect="auto")
+        ax.set_xticks(range(len(nums)), nums, rotation=45, ha="right"); ax.set_yticks(range(best), [f"segment {i + 1}" for i in range(best)])
+        ax.set_title(f"{best} segments: how each differs from the average (SD units)"); fig.colorbar(im)
+        save_figure(fig, f"{key}_segments")
+    elif kind == "anomalies":
+        nums = [v for v in variables if not _is_cat(data[v])]
+        d = data[nums]
+        med, mad = d.median(), (d - d.median()).abs().median() * 1.4826
+        z = ((d - med) / mad.replace(0, _np.nan)).abs()
+        flag = z > 3.5
+        save_table(_pd.DataFrame({"variable": nums, "n_unusual": [int(flag[v].sum()) for v in nums],
+                                  "pct_unusual": [round(100 * flag[v].mean(), 2) for v in nums]}), f"{key}_anomalies")
+        top = data.assign(_n_unusual=flag.sum(1), _max_robust_z=z.max(1).round(2)).sort_values("_max_robust_z", ascending=False)
+        save_table(top[top._n_unusual > 0].head(15), f"{key}_unusual_rows")
+    elif kind == "drivers":
+        preds = [v for v in variables if v != outcome][:8]
+        d = data[[outcome] + preds].dropna()
+        X = _pd.get_dummies(d[preds], drop_first=True).astype(float)
+        groups = {p: [c for c in X.columns if c == p or c.startswith(p + "_")] for p in preds}
+        y = d[outcome].astype(float).values
+
+        def r2(cols):
+            if not cols:
+                return 0.0
+            M = _np.column_stack([_np.ones(len(X))] + [X[c].values for c in cols])
+            beta = _np.linalg.lstsq(M, y, rcond=None)[0]
+            return 1 - ((y - M @ beta) ** 2).sum() / ((y - y.mean()) ** 2).sum()
+        from itertools import combinations
+        from math import factorial
+        P, share = list(groups), {}
+        for p in P:   # Shapley decomposition of R squared: each predictor's average added R squared over all orders
+            others, total = [q for q in P if q != p], 0.0
+            for k in range(len(others) + 1):
+                w = factorial(k) * factorial(len(P) - k - 1) / factorial(len(P))
+                for S in combinations(others, k):
+                    base = sum((groups[q] for q in S), [])
+                    total += w * (r2(base + groups[p]) - r2(base))
+            share[p] = total
+        full = r2(sum(groups.values(), []))
+        t = _pd.DataFrame({"driver": list(share), "share_of_r2": [round(v, 4) for v in share.values()],
+                           "percent_of_explained": [round(100 * v / full, 1) if full else None for v in share.values()]})
+        t = t.sort_values("share_of_r2", ascending=False)
+        save_table(t, f"{key}_drivers")
+        fig, ax = plt.subplots(figsize=(6, 3.6))
+        ax.barh(t.driver[::-1], t.percent_of_explained[::-1], color="#2346c4")
+        ax.set_xlabel("% of explained variance (Shapley)"); ax.set_title(f"What drives {outcome} (R2 = {full:.2f})")
+        save_figure(fig, f"{key}_drivers")
+    else:
+        raise ValueError(f"Unknown exploration {kind}: associations, segments, anomalies or drivers")

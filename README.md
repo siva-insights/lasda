@@ -19,7 +19,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
    and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
    never changes approved code, it only flags problems). Pick the analysis language, then click Validate.
-2. **Data & hypotheses.** Name the analysis, point LASDA at a folder, write the hypotheses and general instructions.
+2. **Data & hypotheses.** Tick the insights you need (Descriptive, Diagnostic, Explore patterns; Predictive and
+   Prescriptive are next). Name the analysis, point LASDA at a folder, write the hypotheses and general instructions.
    LASDA lists the files it can read (all ticked) and previews every variable. The model sees only this description
    and, if you allow it, five example rows; never the data files.
 3. **Prepare the data.** The interpretation model proposes how to combine the files (merge on a key or stack) and

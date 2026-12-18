@@ -86,6 +86,7 @@ def build(path, cfg):
     _kv(doc, "Random seed", cfg.get("seed", 42))
     _kv(doc, "Repair attempts per section", cfg.get("max_attempts", 4))
     _kv(doc, "Robustness checks", "; ".join(cfg.get("robustness") or []))
+    _kv(doc, "Insights", "; ".join(cfg.get("insights") or []))
 
     _kv(doc, "Cleaning", "; ".join(cfg.get("cleaning") or []))
     _h(doc, "Hypotheses", 1)
@@ -119,8 +120,24 @@ def build(path, cfg):
         _lines(doc, plan.get("descriptives", ""))
         _h(doc, "Figures", 2)
         _lines(doc, "\n".join(plan.get("figures") or []))
+        for x in plan.get("descriptive", []):
+            _h(doc, f"Descriptive {x['id']}", 2)
+            _kv(doc, "Question", x.get("question", ""))
+            _kv(doc, "Variables", ", ".join(x.get("variables") or []))
+            _kv(doc, "Group by", x.get("group_by", ""))
+            _kv(doc, "Time variable", x.get("time_var", ""))
+            _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+        for x in plan.get("explore", []):
+            _h(doc, f"Explore {x['id']}", 2)
+            _kv(doc, "Question", x.get("question", ""))
+            _kv(doc, "Kind", x.get("kind", ""))
+            _kv(doc, "Variables", ", ".join(x.get("variables") or []))
+            _kv(doc, "Outcome", x.get("outcome", ""))
+            _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
         for h in plan.get("hypotheses", []):
             _h(doc, f"Hypothesis {h.get('id', '')}", 2)
+            _kv(doc, "Included", "yes" if h.get("enabled", True) else "no")
+            _kv(doc, "Model", h.get("model", ""))
             _kv(doc, "Statement", h.get("statement", ""))
             _kv(doc, "Outcome", h.get("dependent_variable", ""))
             _kv(doc, "Predictors", ", ".join(h.get("independent_variables") or []))
@@ -200,6 +217,7 @@ def parse(path):
             cfg["max_attempts"] = int(_num(kv.get("repair attempts per section"), 4))
             cfg["robustness"] = [x.strip() for x in kv.get("robustness checks", "").split(";") if x.strip()]
             cfg["cleaning"] = [x.strip() for x in kv.get("cleaning", "").split(";") if x.strip()]
+            cfg["insights"] = [x.strip() for x in kv.get("insights", "").split(";") if x.strip()]
         elif level == 1 and key == "data":
             pass
         elif level == 1 and key == "data preparation instructions":
@@ -227,6 +245,15 @@ def parse(path):
                 plan["descriptives"] = _text(lines).strip("\n")
             elif key == "figures":
                 plan["figures"] = [x for x in lines if x.strip()]
+            elif key.startswith("descriptive ") or key.startswith("explore "):
+                item = {"id": head.split(" ", 1)[1].strip(), "question": kv.get("question", ""),
+                        "variables": _split(kv.get("variables")), "enabled": kv.get("included", "yes").startswith("y")}
+                if key.startswith("descriptive "):
+                    item.update(group_by=kv.get("group by", ""), time_var=kv.get("time variable", ""))
+                    plan.setdefault("descriptive", []).append(item)
+                else:
+                    item.update(kind=kv.get("kind", "associations"), outcome=kv.get("outcome", ""))
+                    plan.setdefault("explore", []).append(item)
             elif key.startswith("hypothesis "):
                 direction = kv.get("expected direction", "difference").lower()
                 plan["hypotheses"].append({
@@ -235,8 +262,9 @@ def parse(path):
                     "controls": _split(kv.get("controls")), "test": kv.get("test or model", ""),
                     "expected_direction": direction if direction in DIRECTIONS else "difference",
                     "key_quantity": kv.get("key quantity", ""), "assumption_checks": kv.get("assumption checks", ""),
-                    "rationale": ""})
-    if plan and plan["hypotheses"]:
+                    "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
+                    **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
+    if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore")):
         cfg["plan"] = plan
     return cfg
 

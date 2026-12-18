@@ -169,12 +169,15 @@ def profile(folder, files):
     return {"folder": str(folder), "datasets": result}
 
 
-def profile_for_prompt(prof, include_samples, max_cols=150):
-    """Compact text description of the data for the model."""
+def profile_for_prompt(prof, include_samples, max_cols=150, hide_flags=False):
+    """Compact text description of the data for the model. hide_flags leaves out the *_outlier flag columns that the
+    data preparation adds (they are bookkeeping, not variables to analyse)."""
     lines = []
     for d in prof["datasets"]:
         if d.get("error"):
             continue
+        if hide_flags:
+            d = {**d, "columns": [c for c in d["columns"] if not c["name"].endswith("_outlier")]}
         trunc = " (profiled from the first rows only)" if d.get("truncated") else ""
         lines.append(f"### Dataset `{d['dataset']}` from file {d['file']}: {d['rows']} rows, "
                      f"{len(d['columns'])} columns{trunc}")

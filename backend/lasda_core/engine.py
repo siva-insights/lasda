@@ -56,10 +56,31 @@ def normalize_plan(plan, exploratory=False):
         })
     for h in hyps:  # a variable listed as both predictor and control enters the model twice
         h["controls"] = [c for c in h["controls"] if c not in h["independent_variables"]]
+    for h, raw in zip(hyps, [x for x in (plan.get("hypotheses") or []) if isinstance(x, dict)]):
+        h["suggested"] = bool(raw.get("suggested", False))
+        h["enabled"] = bool(raw.get("enabled", not h["suggested"]))
+        h["why"] = _join(raw.get("why"))
+    descriptive = []
+    for i, d in enumerate([x for x in (plan.get("descriptive") or []) if isinstance(x, dict)], start=1):
+        sug = bool(d.get("suggested", False))
+        descriptive.append({"id": str(d.get("id") or f"D{i}").strip().replace(" ", ""), "question": _join(d.get("question")),
+                            "variables": _as_list(d.get("variables")), "group_by": _role(d.get("group_by")),
+                            "time_var": _role(d.get("time_var")), "suggested": sug,
+                            "enabled": bool(d.get("enabled", not sug)), "why": _join(d.get("why"))})
+    explore = []
+    for i, e in enumerate([x for x in (plan.get("explore") or []) if isinstance(x, dict)], start=1):
+        sug = bool(e.get("suggested", False))
+        kind = str(e.get("kind", "associations")).strip().lower()
+        explore.append({"id": str(e.get("id") or f"E{i}").strip().replace(" ", ""), "question": _join(e.get("question")),
+                        "kind": kind if kind in ("associations", "segments", "anomalies", "drivers") else "associations",
+                        "variables": _as_list(e.get("variables")), "outcome": _role(e.get("outcome")), "suggested": sug,
+                        "enabled": bool(e.get("enabled", not sug)), "why": _join(e.get("why"))})
     figures = plan.get("figures") or []
     if isinstance(figures, str):
         figures = [figures]
     return {
+        "descriptive": descriptive,
+        "explore": explore,
         "title": str(plan.get("title") or "Data analysis report").strip(),
         "data_preparation": _text(plan.get("data_preparation")),
         "descriptives": _text(plan.get("descriptives")),
@@ -90,6 +111,30 @@ def _text(v):
     return str(v or "").strip()
 
 
+def _ensure_insights(plan, prof, insights):
+    """Every kind of insight the researcher asked for gets at least one item (LASDA adds a sensible default if the
+    model left it empty), and items of asked-for kinds are never mere suggestions."""
+    for kind, key in (("descriptive", "descriptive"), ("explore", "explore"), ("diagnostic", "hypotheses")):
+        if kind in insights:
+            for x in plan.get(key, []):
+                if x.get("suggested"):
+                    x["suggested"], x["enabled"] = False, True
+    cols = [c["name"] for d in prof.get("datasets", []) for c in d.get("columns", [])
+            if not c["name"].endswith("_outlier") and not (c["name"].endswith("_id") or c["name"] == "id")]
+    used = [v for h in plan["hypotheses"] for v in [h["dependent_variable"], *h["independent_variables"], *h["controls"]] if v in cols]
+    why = "Added by LASDA because you asked for {} insights and none were proposed."
+    if "descriptive" in insights and not plan.get("descriptive"):
+        plan["descriptive"] = [{"id": "D1", "question": "Overview of the analysis variables", "variables": list(dict.fromkeys(used)) or cols[:10],
+                                "group_by": "", "time_var": "", "suggested": False, "enabled": True, "why": why.format("descriptive")}]
+    if "explore" in insights and not plan.get("explore"):
+        plan["explore"] = [
+            {"id": "E1", "question": "Which variables are most strongly associated?", "kind": "associations", "variables": cols[:12],
+             "outcome": "", "suggested": False, "enabled": True, "why": why.format("exploratory")},
+            {"id": "E2", "question": "Are there distinct segments of cases?", "kind": "segments", "variables": cols[:8],
+             "outcome": "", "suggested": False, "enabled": True, "why": why.format("exploratory")}]
+    return plan
+
+
 def plan_warnings(plan, prof):
     """Variables the plan names that are not in the data (matched case-insensitively and fixed when possible)."""
     names = all_column_names(prof)
@@ -111,19 +156,25 @@ def plan_warnings(plan, prof):
                     fixed.append(v)
                     warnings.append(f"{h['id']}: \"{v}\" is not a column in the data. Edit it before approving.")
             h[field] = fixed if isinstance(h[field], list) else fixed[0]
-    if not plan["hypotheses"]:
-        warnings.append("The plan has no hypotheses. Add at least one before approving.")
+    for item in plan.get("descriptive", []) + plan.get("explore", []):
+        for v in item["variables"] + [item.get(k) for k in ("group_by", "time_var", "outcome") if item.get(k)]:
+            if v and v not in names:
+                warnings.append(f"{item['id']}: \"{v}\" is not a column in the data.")
+    if not any(x.get("enabled", True) for x in plan["hypotheses"] + plan.get("descriptive", []) + plan.get("explore", [])):
+        warnings.append("No analysis is included. Tick at least one item before approving.")
     return warnings
 
 
-def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False):
+def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
+              insights=("descriptive", "diagnostic")):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt."""
-    data_text = profile_for_prompt(prof, include_samples)
+    data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
     job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
     job.step("plan", "running", "waiting for the model")
-    raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha),
+    raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha, insights),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=exploratory)
+    _ensure_insights(plan, prof, insights)
     warnings = plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
     job.step("plan", "done", "")
@@ -226,8 +277,9 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": alpha, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
            "analysis_prompt": "", "robustness": ()}
+    raw_cols = sorted({c["name"] for d in prof["datasets"] if not d.get("error") for c in d["columns"]})
     prep_code, ok, problem, attempts = _section(ctx, {"key": "prepare", "title": "Data preparation", "kind": "prepare",
-                                                      "prep_text": prep_text}, "")
+                                                      "prep_text": prep_text, "raw_cols": raw_cols}, "")
     if not ok:
         raise RuntimeError(f"The data preparation code failed after {attempts} attempts: {problem}\nEvery attempt and "
                            f"its log are in {log_dir}. Simplify the preparation plan, or try a stronger code model.")
@@ -400,8 +452,11 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
         "example_rows_shared_with_model": bool(brief.get("include_samples")),
     }, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    hyps = plan["hypotheses"]
+    hyps = [h for h in plan["hypotheses"] if h.get("enabled", True)]
+    items = [("describe", x) for x in plan.get("descriptive", []) if x.get("enabled", True)] + \
+            [("explore", x) for x in plan.get("explore", []) if x.get("enabled", True)]
     job.define_steps([("prepare", f"Loading {cfg.describe()}")]
+                     + [(x["id"], f"{'Descriptive' if k == 'describe' else 'Explore'} {x['id']}") for k, x in items]
                      + [(h["id"], f"Hypothesis {h['id']}") for h in hyps]
                      + [("check", f"Checking the code against the plan ({writer.describe()})"),
                         ("package", "Saving the code")])
@@ -462,7 +517,23 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
             else:
                 failed[hid] = problem
     job.check_stop()
-    if len(failed) == len(hyps):
+    # Descriptive and explore items: LASDA library calls built from the approved plan (no model involved)
+    item_code, item_sections = "", []
+    for kind, x in items:
+        sec = {"key": x["id"], "title": f"{'Descriptive' if kind == 'describe' else 'Explore'} {x['id']}", "item": x}
+        if language not in ("python", "r"):
+            job.step(x["id"], "skipped", "descriptive and explore modules are available for Python and R")
+            item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed",
+                                  "problem": "Not available for Stata yet."})
+            continue
+        code, ok, problem = _fixed_section(ctx, sec, setup_code, _item_body(kind, x, language))
+        if ok:
+            item_code += code
+        else:
+            job.step(x["id"], "failed", problem.splitlines()[-1][:120] if problem else "")
+        item_sections.append({"key": x["id"], "title": sec["title"], "summary": codegen.extract_summary(code) if ok else "",
+                              "status": "ok" if ok else "failed", "problem": "" if ok else problem, "code": code if ok else ""})
+    if hyps and len(failed) == len(hyps) and not item_code:
         first = next(iter(failed.values()), "")
         raise RuntimeError(f"No hypothesis could be tested automatically ({first.splitlines()[0] if first else 'unknown'}). "
                            f"Every attempt and its log are in {log_dir}. Try a stronger code model.")
@@ -493,12 +564,13 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
         else:
             sec["problem"] = failed.get(h["id"], "")
         sections.append(sec)
+    sections += item_sections
     mismatches = sum(1 for x in sections if (x.get("plan_check") or {}).get("matches") is False)
     job.step("check", "done", f"{mismatches} section(s) to review" if mismatches else "all sections match the plan")
 
     # The finished script, a README for running it yourself, and a zip
     job.step("package", "running")
-    script.write_text(head + prep_code + eda_code + "".join(accepted[h["id"]] for h in hyps if h["id"] in accepted),
+    script.write_text(head + prep_code + eda_code + item_code + "".join(accepted[h["id"]] for h in hyps if h["id"] in accepted),
                       encoding="utf-8")
     if language == "python":
         _write_requirements(rep, tool)
@@ -569,6 +641,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     gen_file = log_dir / "generation.json"
     state = json.loads(gen_file.read_text(encoding="utf-8")) if gen_file.exists() else {}
     plan = normalize_plan(json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8")))
+    for k in ("hypotheses", "descriptive", "explore"):
+        plan[k] = [x for x in plan.get(k, []) if x.get("enabled", True)]
     brief_saved = json.loads((rep / "researcher_brief.json").read_text(encoding="utf-8")) if (rep / "researcher_brief.json").exists() else {}
     prof = json.loads((rep / "data_profile.json").read_text(encoding="utf-8")) if (rep / "data_profile.json").exists() else {"folder": "", "datasets": []}
     analysis_prompt = (rep / "analysis_prompt.txt").read_text(encoding="utf-8") if (rep / "analysis_prompt.txt").exists() else ""
@@ -605,6 +679,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
             job.step("run", "failed")
             raise RuntimeError("The script failed on its clean run. See " + str(log_dir / "final_run_log.txt"))
     results = codegen.read_results(rep)
+    if results is None and {h["id"] for h in plan["hypotheses"]} <= set(failed):
+        results = []   # no hypothesis results (none asked for, or none could run): the item tables are the results
     if results is None:
         job.step("run", "failed")
         raise RuntimeError("No results found: output/hypothesis_results.csv is missing. Run the script first.")
@@ -619,7 +695,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     # Results review: fixed checks by LASDA, then the interpretation model; both only flag, nothing is changed
     job.step("review", "running")
     prep_state = state.get("prep") or {}
-    concerns = _sanity_flags(decisions, prep_state.get("prepared_rows"))
+    concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(tables, decisions)
     summaries = "\n".join(f"- {x['title']}: {x.get('summary', '')}" for x in state.get("sections", []) if x.get("summary"))
     try:
         review, reply = chat_json(writer, prompts.REVIEW_SYSTEM,
@@ -641,7 +717,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
     tables_text = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:16]) for t in tables[:12])
     data_summary = profile_for_prompt(prof, include_samples=False, max_cols=60)
     narrative = _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary,
-                                 brief.get("instructions", ""), alpha, seed)
+                                 brief.get("instructions", ""), alpha, seed, tables)
 
     job.step("report", "running")
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
@@ -653,6 +729,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
             "local": state.get("local", writer.is_local), "brief": brief, "include_samples": brief.get("include_samples"),
             "analysis_name": (state.get("info_config") or {}).get("analysis_name", ""), "analysis_prompt": analysis_prompt,
             "sections": sections, "robustness": robustness, "ran_by_user": not run_code, "prep": prep_state,
+            "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
             "concerns": concerns,
             "raw_profile": json.loads((rep / "data_profile_raw.json").read_text(encoding="utf-8")) if (rep / "data_profile_raw.json").exists() else None}
     report_path = out_dir / names["report"]
@@ -671,17 +748,41 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=True, timeout=18
             "decisions": decisions, "unverified_numbers": unverified, "failed": failed, "concerns": concerns}
 
 
-def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary, instructions, alpha, seed):
+def _check_flags(tables, decisions):
+    """Each model check that failed becomes a flagged concern with its advice (no model involved)."""
+    out = []
+    for d in decisions:
+        t = next((x for x in tables if x["name"] == f"{d['id'].lower()}_checks"), None)
+        if not t:
+            continue
+        head = t["rows"][0]
+        for r in t["rows"][1:]:
+            row = dict(zip(head, r))
+            if row.get("result") == "Check":
+                out.append({"hypothesis": d["id"], "issue": f"{row.get('check')}: {row.get('advice')}", "by": "LASDA model check"})
+    return out
+
+
+def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary, instructions, alpha, seed,
+                     tables=()):
     """The report text in short parts (overview, one per hypothesis in parallel, closing), each held to a JSON schema.
     A part that fails leaves only that paragraph out; the tables and numbers never depend on it."""
     parts = [("overview", None, prompts.OVERVIEW_SCHEMA)] + [("hypothesis", d["id"], prompts.HYPOTHESIS_TEXT_SCHEMA)
                                                             for d in decisions if not d["decision"].startswith("Not analysed")] \
+        + [("item", x["id"], prompts.HYPOTHESIS_TEXT_SCHEMA) for x in plan.get("descriptive", []) + plan.get("explore", [])
+           if any(t["name"].startswith(x["id"].lower() + "_") for t in tables)] \
         + [("closing", None, prompts.CLOSING_SCHEMA)]
+    item_tables = {x["id"]: "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:15]) for t in tables
+                                          if t["name"].startswith(x["id"].lower() + "_"))
+                   for x in plan.get("descriptive", []) + plan.get("explore", [])}
     done_count = [0]
 
     def write(item):
         part, hid, sch = item
-        user = prompts.narrative_part_prompt(part, plan, results_text, tables_text, data_summary, instructions, alpha, hid)
+        user = (prompts.item_text_prompt(next(x for x in plan.get("descriptive", []) + plan.get("explore", []) if x["id"] == hid),
+                                         item_tables.get(hid, ""), instructions)
+                if part == "item" else
+                prompts.narrative_part_prompt(part, plan, results_text, tables_text, data_summary, instructions, alpha, hid))
         try:
             out, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job, schema=sch)
             convo.add(f"text_{hid or part}", prompts.NARRATIVE_SYSTEM, user, reply)
@@ -695,10 +796,13 @@ def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_t
             done_count[0] += 1
             job.step("text", detail=f"{done_count[0]} of {len(parts)} parts written")
 
-    narrative = {"hypotheses": {}}
+    narrative = {"hypotheses": {}, "items": {}}
     with ThreadPoolExecutor(max_workers=2 if writer.is_local else 4) as pool:
         for part, hid, out in pool.map(write, parts):
-            if part == "hypothesis":
+            if part == "item":
+                if out.get("interpretation"):
+                    narrative["items"][hid] = str(out["interpretation"])
+            elif part == "hypothesis":
                 if out.get("interpretation"):
                     narrative["hypotheses"][hid] = str(out["interpretation"])
             else:
@@ -790,6 +894,12 @@ def _section_problems(rep, sec):
         bad = [c for c in rows[0] if not re.fullmatch(r"[a-z][a-z0-9_]*", c)]
         if bad:
             return ["Rename these columns of analysis_data to snake_case (lowercase letters, digits, _): " + ", ".join(bad[:8])]
+        plan_text = sec.get("prep_text", "").lower()
+        dropped = [c for c in sec.get("raw_cols", []) if c not in rows[0] and not any(
+            c in line and re.search(r"\b(drop|remove|exclude|delete)", line) for line in plan_text.splitlines())]
+        if dropped:
+            return ["These columns were dropped from analysis_data although the plan does not say to drop them: "
+                    + ", ".join(dropped[:10]) + ". Keep every column unless the plan says to drop it."]
         return []
     if sec.get("kind") == "eda_extra":
         return []
@@ -841,6 +951,17 @@ def _section(ctx, sec, prior):
                 job.say(f"{sec['title']}: fixed stray indentation in the model's code")
         if sec.get("kind") == "prepare":
             body = _with_dataset_guard(body, lang)
+        if sec.get("kind") in ("prepare", "eda", "eda_extra") and re.search(r"\b(record_result|record_robustness|lasda_result)\b", body):
+            problem = ("Do not record results (record_result, record_robustness) in the data preparation or the exploratory "
+                       "analysis: those are only for hypothesis tests. Save tables with save_table and figures instead.")
+            log_text = ""
+            job.say(f"{sec['title']}, attempt {attempt}: {problem}")
+            if attempt == n_max:
+                break
+            user = prompts.section_repair_prompt(lang, head, prior, plan, sec, body, problem, "", alpha, robust)
+            reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + attempt, job=job)
+            body = _clean_body(codegen.extract_code(reply), lang)
+            continue
         bad = codegen.forbidden_calls(lang, body)
         if bad:
             problem = ("The code uses calls a LASDA analysis may not use: " + ", ".join(bad) +
@@ -905,6 +1026,47 @@ def library_call(h, language, robustness):
             f'predictors = {vec(h["independent_variables"])}, controls = {vec(h["controls"])}, '
             f'moderator = {val(h.get("moderator"))}, mediator = {val(h.get("mediator"))}, '
             f'cluster = {val(h.get("cluster_variable"))}, second = {val(h.get("paired_with"))}, robustness = {vec(checks)})\n')
+
+
+def _item_body(kind, x, language):
+    """The library call for a descriptive or explore item, with its one-line summary."""
+    mark = prompts.SUMMARY_MARK[language]
+    if language == "python":
+        val = lambda v: repr(v) if v else "None"   # noqa: E731
+        call = (f'lasda_describe("{x["id"]}", analysis_data, {x["variables"]!r}, group_by={val(x.get("group_by"))}, '
+                f'time_var={val(x.get("time_var"))})' if kind == "describe" else
+                f'lasda_explore("{x["id"]}", "{x["kind"]}", analysis_data, {x["variables"]!r}, outcome={val(x.get("outcome"))})')
+    else:
+        vec = "c(" + ", ".join(f'"{v}"' for v in x["variables"]) + ")"
+        val = lambda v: f'"{v}"' if v else "NULL"   # noqa: E731
+        call = (f'lasda_describe("{x["id"]}", analysis_data, {vec}, group_by = {val(x.get("group_by"))}, '
+                f'time_var = {val(x.get("time_var"))})' if kind == "describe" else
+                f'lasda_explore("{x["id"]}", "{x["kind"]}", analysis_data, {vec}, outcome = {val(x.get("outcome"))})')
+    what = ("Describes " + ", ".join(x["variables"][:6]) + (f" by {x['group_by']}" if x.get("group_by") else "")
+            + (f" over {x['time_var']}" if x.get("time_var") else "") if kind == "describe" else
+            {"associations": "Finds the strongest associations, checked in two halves of the data",
+             "segments": "Finds segments (clusters) of similar cases", "anomalies": "Finds unusual cases",
+             "drivers": f"Ranks what drives {x.get('outcome')} (Shapley share of explained variance)"}[x["kind"]])
+    return f"{mark} Summary: {what} (LASDA library; {x['question']}).\n{call}\n"
+
+
+def _fixed_section(ctx, sec, prior, body):
+    """Run LASDA-written code (no model involved) in its own folder. Returns (code with banner, ok, problem)."""
+    job, lang, key = ctx["job"], ctx["language"], sec["key"]
+    job.step(key, "running", "LASDA library")
+    banner = _banner(lang, sec["title"])
+    work = ctx["log_dir"] / "work" / key
+    work.mkdir(parents=True, exist_ok=True)
+    codegen.install_library(work, lang)
+    script = work / f"analysis.{codegen.EXT[lang]}"
+    script.write_text(ctx["head"] + prior + banner + body, encoding="utf-8")
+    shutil.rmtree(work / "output", ignore_errors=True)
+    ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
+    (ctx["log_dir"] / f"{key}_library_log.txt").write_text(log_text, encoding="utf-8")
+    if ran and not (sec.get("hyp") and _section_problems(work, sec)):
+        job.step(key, "done", "LASDA library")
+        return banner + body, True, ""
+    return body, False, _tail(log_text, 15)
 
 
 def _library_section(ctx, sec, prior, robustness):
@@ -1078,8 +1240,8 @@ def _allowed_numbers(results, tables, prof, alpha, seed):
             for c in row:
                 try:
                     vals.add(float(c))
-                except (TypeError, ValueError):
-                    pass
+                except (TypeError, ValueError):   # numbers inside text cells, e.g. "4.60 (1.10); 4.50 [3.80, 5.30]"
+                    vals.update(float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", str(c)))
     for d in prof["datasets"]:
         if d.get("error"):
             continue

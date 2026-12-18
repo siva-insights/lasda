@@ -33,7 +33,11 @@ def variable_facts(prof):
             idlike = name == "id" or name.endswith("_id")
             f = {"n_unique": nu, "rows": rows, "label": c.get("label", "")}
             numeric = c.get("mean") is not None
-            if idlike and nu >= 0.9 * rows:
+            if nu <= 1:
+                t = "constant"               # one value only: nothing to test
+            elif name.endswith("_outlier"):
+                t = "flag"                   # an outlier flag added by the data preparation, not a study variable
+            elif idlike and nu >= 0.9 * rows:
                 t = "id"
             elif idlike and 1 < nu < 0.9 * rows:
                 t = "repeated_id"            # the same unit appears in several rows: repeated measures or panel
@@ -73,6 +77,10 @@ def choose(h, facts):
     simple = len(preds) == 1 and not ctrls and not mod
     if not ty:
         return _pick("custom", f"the outcome {y or '(none)'} is not a column of the prepared data")
+    for v in [y] + preds:
+        if facts.get(v, {}).get("type") in ("constant", "flag"):
+            return _pick("custom", f"{v} is {'a constant (one value only)' if facts[v]['type'] == 'constant' else 'an outlier flag, not a study variable'}; "
+                                   "choose the real variable in the plan")
     if second:
         return _pick("paired_ttest", f"{y} and {second} are two measures of the same cases", ["wilcoxon (robustness)"])
     if med:

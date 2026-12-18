@@ -350,6 +350,7 @@ class AnalysisSettings(BaseModel):
     template: str | None = None      # the analysis prompt as the researcher edited it (None: the default)
     prep_instructions: str = ""      # Step 3: how to combine and clean the files, in the researcher's words
     cleaning: list[str] = list(prompts.DEFAULT_CLEANING)
+    insights: list[str] = ["descriptive", "diagnostic"]   # which kinds of insight the researcher asked for
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
 
     def analysis_prompt(self):
@@ -453,7 +454,7 @@ def analysis_plan(req: AnalysisSettings):
     prof = _profile(req.profile_id)
     writer = _writer(req, cfg)
     job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.language, req.alpha, req.seed,
-                    req.include_samples, not req.hypotheses.strip())
+                    req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights)
     return {"job_id": job.id}
 
 
@@ -493,8 +494,8 @@ def analysis_generate(req: RunRequest):
     if not req.run_dir or not (Path(req.run_dir) / "replication" / "lasda_log" / "prepare.json").exists():
         _fail("Prepare the data in Step 3 first.")
     plan = engine.normalize_plan(req.plan)
-    if not plan["hypotheses"]:
-        _fail("The plan has no hypotheses.")
+    if not any(x.get("enabled", True) for x in plan["hypotheses"] + plan["descriptive"] + plan["explore"]):
+        _fail("No analysis is included in the plan. Tick at least one item.")
     writer = _writer(req, cfg)
 
     def run(job):
@@ -552,7 +553,7 @@ def job_stop(job_id: str):
 
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
-INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language",
+INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "insights",
              "prep_instructions", "cleaning", "prep", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 

@@ -90,12 +90,37 @@ PLAN_SCHEMA = """{
       "rationale": "one sentence on why this test fits"
     }
   ],
+  "descriptive": [
+    {"id": "D1", "question": "what to describe, in plain words", "variables": ["exact variable names"],
+     "group_by": "exact variable name or empty", "time_var": "exact variable name or empty",
+     "suggested": false, "why": "one sentence"}
+  ],
+  "explore": [
+    {"id": "E1", "question": "the pattern to look for, in plain words", "kind": "associations | segments | anomalies | drivers",
+     "variables": ["exact variable names"], "outcome": "exact variable name (for drivers) or empty",
+     "suggested": false, "why": "one sentence"}
+  ],
   "figures": ["one short description per figure"]
 }"""
 
+INSIGHTS = {
+    "descriptive": "Descriptive (what happened?): summaries, group comparisons, trends -> the \"descriptive\" list",
+    "diagnostic": "Diagnostic (why did it happen?): the researcher's hypotheses tested formally -> the \"hypotheses\" list",
+    "explore": ("Explore patterns (no hypothesis): segments, strongest associations, unusual cases, top drivers of an "
+                "outcome -> the \"explore\" list"),
+}
 
-def plan_prompt(data_text, analysis_prompt, language, alpha):
+
+def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic")):
+    chosen = "\n".join(f"- {INSIGHTS[k]}" for k in insights if k in INSIGHTS) or "- Diagnostic"
     return f"""Design an analysis plan.
+
+## The kinds of insight the researcher asked for
+{chosen}
+
+Fill the lists for these kinds with "suggested": false. You may also propose up to 2 extra items of any kind that
+would clearly help (including kinds not asked for), marked "suggested": true with a "why"; the researcher decides
+whether to include them. Leave lists for kinds that were not asked for empty unless you suggest something.
 
 ## The prepared dataset analysis_data (cleaned and combined in the data preparation step; variable names are final)
 {data_text}
@@ -107,7 +132,8 @@ def plan_prompt(data_text, analysis_prompt, language, alpha):
 - Analysis language: {LANG_LABEL[language]}
 - Significance level: {alpha}
 
-Keep the researcher's hypothesis numbering (ids H1, H2, ...). Use expected_direction "positive" or "negative" when the
+Keep the researcher's hypothesis numbering (ids H1, H2, ...); ids D1, D2, ... for descriptive and E1, E2, ... for
+explore items. Use expected_direction "positive" or "negative" when the
 hypothesis predicts the sign of the key quantity, "difference" when it predicts a difference or association without a
 sign, and "none" for exploratory questions. Reply with JSON in exactly this shape:
 {PLAN_SCHEMA}"""
@@ -348,6 +374,25 @@ def narrative_part_prompt(part, plan, results_text, tables_text, data_summary, i
 {asks} Plain text, no markdown. Reply with one JSON object with exactly those keys."""
 
 
+def item_text_prompt(item, tables_text, instructions):
+    explore = "kind" in item
+    return f"""Interpret this {'exploratory' if explore else 'descriptive'} analysis for the report.
+
+## The question
+{item.get('question', '')}
+
+## The tables LASDA computed (first rows)
+{tables_text or "(no tables)"}
+
+## The researcher's instructions
+{instructions.strip() or "(none)"}
+
+Write "interpretation": one paragraph on what the tables show, citing numbers exactly as given.""" + (
+        " These are exploratory findings: say which patterns held up in the confirmation half of the data (column "
+        "'confirmed'), and that they suggest hypotheses to test on new data rather than prove anything." if explore else "") + """
+Plain text, no markdown. Reply with one JSON object with the key "interpretation"."""
+
+
 NARRATIVE_SYSTEM = """You write the text of an academic data-analysis report from computed results.
 Every statistic you mention must be copied exactly from the results given to you; never compute, round differently,
 or invent numbers. Be precise and modest: describe associations as associations unless the design supports a causal
@@ -422,7 +467,7 @@ def prep_task(kind, prep_text):
                 "correlations, histograms and bar charts) is already done by lasda_eda(). Add ONLY the extra checks this "
                 "study needs from the 'Checks for the exploratory analysis' below: e.g. a scatter plot of each main "
                 "predictor against its outcome, or the outcome by group. Name tables and figures eda_<something>, at most "
-                "4 figures. Do not test hypotheses.\n\n" + prep_text)
+                "4 figures. Do not test hypotheses and do NOT call record_result: tables and figures only.\n\n" + prep_text)
     if kind == "prepare":
         return ("Carry out this approved data preparation plan and build ONE analysis dataset named analysis_data "
                 "(in Stata: the dataset in memory). Keep variable names in snake_case (lowercase letters, digits and _). "
@@ -438,7 +483,7 @@ def prep_task(kind, prep_text):
             "- a table \"eda_outliers\" (variable, n_beyond_3sd, min, max)\n"
             "- figures: one histogram per key numeric variable (\"eda_hist_<variable>\"), bar charts of key categories "
             "(\"eda_bar_<variable>\"), and scatter plots of the main predictor-outcome pairs (\"eda_scatter_<x>_<y>\")\n"
-            "Keep the number of figures below 12.\n\n" + prep_text)
+            "Keep the number of figures below 12. Do NOT call record_result: tables and figures only.\n\n" + prep_text)
 
 
 EDA_SYSTEM = """You are an experienced applied statistician reviewing an exploratory data analysis before modelling.

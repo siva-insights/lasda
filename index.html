@@ -328,6 +328,15 @@
     .code-sec .sec-title { font-weight: 600; }
     .code-sec .sec-sum { display: block; font-size: var(--text-sm); color: var(--text-3); font-weight: 400; }
     .model-box { padding: 12px 14px; border: 1px solid var(--accent-border); border-radius: var(--r-md); background: var(--accent-soft); }
+    .insight-cards .option-card input[type="checkbox"] { margin-top: 3px; }
+    .option-card.is-soon { opacity: 0.6; cursor: default; }
+    .item-card { margin-top: 10px; padding: 12px 14px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); }
+    .item-card.is-off { opacity: 0.6; background: var(--surface-2); }
+    .item-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .item-head label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 650; }
+    .item-head .push { margin-left: auto; }
+    .why { font-size: var(--text-xs); color: var(--text-3); margin: -4px 0 8px; }
+    .list-title { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 2px; font-weight: 650; }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
   </style>
   <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
@@ -528,8 +537,24 @@
         <div id="dataNote" class="note"></div>
         <div id="profileBox"></div>
         <div style="margin-top:18px">
-          <label for="hypotheses">Hypotheses to test</label>
-          <p class="hint">One per line, using the variable names you see above where you can. Leave empty and LASDA proposes exploratory research questions from the data.</p>
+          <label>What insights do you need?</label>
+          <p class="hint">Tick one or more. LASDA runs only what you choose; it may suggest more, which you approve or not in Step 4.</p>
+          <div class="option-cards insight-cards" style="--cols:3" id="insightBox">
+            <label class="option-card"><input type="checkbox" name="insight" value="descriptive" checked>
+              <span><span class="option-title">Descriptive</span><span class="option-desc">What happened? Summaries, group comparisons with confidence intervals, cross-tabs, trends.</span></span></label>
+            <label class="option-card"><input type="checkbox" name="insight" value="diagnostic" checked>
+              <span><span class="option-title">Diagnostic</span><span class="option-desc">Why did it happen? Your hypotheses tested formally, with model checks and robustness checks.</span></span></label>
+            <label class="option-card"><input type="checkbox" name="insight" value="explore">
+              <span><span class="option-title">Explore patterns</span><span class="option-desc">No hypothesis yet? Segments, strongest associations, unusual cases, top drivers; each re-checked in a second half of the data.</span></span></label>
+            <label class="option-card is-soon"><input type="checkbox" name="insight" value="predictive" disabled>
+              <span><span class="option-title">Predictive <span class="badge no">coming next</span></span><span class="option-desc">What is likely to happen? Prediction models checked on held-out data, forecasts.</span></span></label>
+            <label class="option-card is-soon"><input type="checkbox" name="insight" value="prescriptive" disabled>
+              <span><span class="option-title">Prescriptive <span class="badge no">coming next</span></span><span class="option-desc">What should we do? What-if scenarios and the best use of a budget, under stated assumptions.</span></span></label>
+          </div>
+        </div>
+        <div style="margin-top:18px">
+          <label for="hypotheses">Hypotheses or questions</label>
+          <p class="hint">For Diagnostic, one hypothesis per line (H1: ...), using the variable names above where you can. For Descriptive and Explore, plain questions are fine (e.g. "How does spending differ by region?"). Leave empty and LASDA suggests analyses from the data.</p>
           <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
         </div>
         <div style="margin-top:18px">
@@ -646,8 +671,16 @@
               <div><label for="planPrep">Data preparation</label><textarea id="planPrep"></textarea></div>
               <div><label for="planDesc">Descriptive statistics</label><textarea id="planDesc"></textarea></div>
             </div>
+            <p class="hint" style="margin-top:12px">Tick the analyses to run. Items marked <span class="badge warn">Suggested</span> are the model's ideas beyond what you asked: they run only if you tick them.</p>
+            <div class="list-title">Descriptive: what happened <span class="hint" style="margin:0">summaries, groups, trends</span></div>
+            <div id="descCards"></div>
+            <div class="add-row"><button type="button" id="addDescBtn">+ Add a descriptive analysis</button></div>
+            <div class="list-title">Diagnostic: hypothesis tests <span class="hint" style="margin:0">why it happened</span></div>
             <div id="hypCards"></div>
             <div class="add-row"><button type="button" id="addHypBtn">+ Add hypothesis</button></div>
+            <div class="list-title">Explore patterns <span class="hint" style="margin:0">no hypothesis; re-checked in a second half of the data</span></div>
+            <div id="explCards"></div>
+            <div class="add-row"><button type="button" id="addExplBtn">+ Add an exploration</button></div>
             <div id="planWarnings" class="note is-warn" hidden></div>
           </div>
         </div>
@@ -800,7 +833,8 @@
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
-      cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value, instructions: $("#instructions").value,
+      cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value,
+      insights: insightKeys(), instructions: $("#instructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -1046,11 +1080,12 @@
 
   // ---------- Step 3 ----------
   // The analysis plan and code use the prepared dataset (Step 3); the preparation itself uses the raw files
+  const insightKeys = () => [...document.querySelectorAll('input[name="insight"]:checked')].map((i) => i.value);
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
   function settings(profileId) {
     return {
       llm: llmConfig(), writer: writerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
-      prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(),
+      prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), insights: insightKeys(),
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
@@ -1083,7 +1118,9 @@
     const div = document.createElement("div");
     div.className = "hyp-card";
     div.innerHTML = `
-      <div class="hyp-head"><input type="text" data-f="id" value="${esc(h.id)}" aria-label="Hypothesis id"><span class="muted">Hypothesis</span><button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
+      <div class="hyp-head"><label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" data-f="enabled" ${h.enabled === false ? "" : "checked"}> Include</label>
+        <input type="text" data-f="id" value="${esc(h.id)}" aria-label="Hypothesis id">${h.suggested ? '<span class="badge warn">Suggested</span>' : '<span class="muted">Hypothesis</span>'}<button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
+      ${h.why ? `<p class="why">${esc(h.why)}</p>` : ""}
       <div class="grid-2">
         <div class="span-2"><label>Statement</label><input type="text" data-f="statement" value="${esc(h.statement)}"></div>
         <div><label>Outcome (dependent variable)</label><input type="text" data-f="dependent_variable" value="${esc(h.dependent_variable)}"></div>
@@ -1112,7 +1149,45 @@
       div.querySelector("[data-reason]").textContent = "Chosen by you.";
     });
     div.addEventListener("input", planChanged);
+    const inc = div.querySelector('[data-f="enabled"]');
+    const mark = () => div.classList.toggle("is-off", !inc.checked);
+    inc.addEventListener("change", mark); mark();
     return div;
+  }
+  // Descriptive and explore items (built by LASDA's library from these fields)
+  function itemCard(x, kind) {
+    const div = document.createElement("div");
+    div.className = "item-card"; div.dataset.kind = kind;
+    const val = (k) => esc(Array.isArray(x[k]) ? x[k].join(", ") : (x[k] || ""));
+    div.innerHTML = `
+      <div class="item-head"><label><input type="checkbox" data-f="enabled" ${x.enabled === false ? "" : "checked"}> ${esc(x.id)}</label>
+        ${x.suggested ? '<span class="badge warn">Suggested</span>' : ""}<input type="hidden" data-f="id" value="${esc(x.id)}">
+        <button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
+      ${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}
+      <div class="grid-2">
+        <div class="span-2"><label>Question</label><input type="text" data-f="question" value="${val("question")}"></div>
+        <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>
+        ${kind === "descriptive" ? `
+        <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
+        <div><label>Trend over</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="optional date or year"></div>` : `
+        <div><label>Kind of pattern</label><select data-f="kind">${[["associations", "Strongest associations"], ["segments", "Segments (clusters)"], ["anomalies", "Unusual cases"], ["drivers", "Top drivers of an outcome"]]
+          .map(([v, l]) => `<option value="${v}" ${x.kind === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div><label>Outcome (for drivers)</label><input type="text" data-f="outcome" value="${val("outcome")}" placeholder="optional"></div>`}
+      </div>`;
+    div.querySelector("[data-remove]").onclick = () => div.remove();
+    const inc = div.querySelector('[data-f="enabled"]');
+    const mark = () => div.classList.toggle("is-off", !inc.checked);
+    inc.addEventListener("change", mark); mark();
+    return div;
+  }
+  function readItems(boxId) {
+    const split = (v) => v.split(",").map((x) => x.trim()).filter(Boolean);
+    return [...document.querySelectorAll(`#${boxId} .item-card`)].map((c) => {
+      const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
+      return Object.assign({ id: f("id"), question: f("question"), variables: split(f("variables")), enabled: f("enabled"),
+        suggested: !!c.querySelector(".badge.warn") },
+        c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() } : { kind: f("kind"), outcome: f("outcome").trim() });
+    });
   }
   function renderPlan(plan, warnings) {
     $("#planEditor").hidden = false;
@@ -1122,6 +1197,8 @@
     const box = $("#hypCards");
     box.innerHTML = "";
     plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
+    $("#descCards").innerHTML = ""; (plan.descriptive || []).forEach((x) => $("#descCards").appendChild(itemCard(x, "descriptive")));
+    $("#explCards").innerHTML = ""; (plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     S.figures = plan.figures || [];
     showWarnings(warnings);
     $("#approveBtn").disabled = false; $("#recheckBtn").disabled = false;
@@ -1136,14 +1213,15 @@
     return {
       title: $("#planTitle").value, data_preparation: $("#planPrep").value, descriptives: $("#planDesc").value,
       figures: S.figures || [],
+      descriptive: readItems("descCards"), explore: readItems("explCards"),
       hypotheses: [...document.querySelectorAll(".hyp-card")].map((c) => {
-        const f = (k) => c.querySelector(`[data-f="${k}"]`).value;
+        const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el.type === "checkbox" ? el.checked : el.value; };
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
           independent_variables: split(f("independent_variables")), controls: split(f("controls")), test: f("test"),
           expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"),
           rationale: f("rationale"), llm_test: f("llm_test"), moderator: f("moderator").trim(), mediator: f("mediator").trim(),
           cluster_variable: f("cluster_variable").trim(), paired_with: f("paired_with").trim(), model: f("model"),
-          model_locked: !!f("model_locked") };
+          model_locked: !!f("model_locked"), enabled: f("enabled"), suggested: !!c.querySelector(".badge.warn") };
       }),
     };
   }
@@ -1159,6 +1237,8 @@
     const box = $("#hypCards");
     box.innerHTML = "";
     d.plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
+    $("#descCards").innerHTML = ""; (d.plan.descriptive || []).forEach((x) => $("#descCards").appendChild(itemCard(x, "descriptive")));
+    $("#explCards").innerHTML = ""; (d.plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     showWarnings(d.warnings);
     return d;
   }
@@ -1405,10 +1485,12 @@
     if (saved.provider) $("#cloudProvider").value = saved.provider;
     ["analysisName", "stataPath", "folder", "hypotheses", "instructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
     if (saved.alpha) $("#alpha").value = saved.alpha;
+    if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
     applyMode(); applyLanguage();
   }
   document.addEventListener("change", (e) => {
     if (e.target.name === "mode") { applyMode(); invalidate(); }
+    if (e.target.name === "insight") persist();
     if (e.target.name === "language") { applyLanguage(); invalidate(); if (!$("#filesBox").hidden) scan(); }
     if (["localModel", "localWriter", "cloudProvider", "cloudModel", "cloudWriter", "stataPath"].includes(e.target.id)) invalidate();
     if (["localModel", "localWriter"].includes(e.target.id) || e.target.name === "mode") sizeWarning();
@@ -1443,6 +1525,8 @@
     $("#hypCards").appendChild(hypCard({ id: "H" + n, statement: "", dependent_variable: "", independent_variables: [], controls: [], test: "", expected_direction: "positive" }));
     planChanged();
   };
+  $("#addDescBtn").onclick = () => $("#descCards").appendChild(itemCard({ id: "D" + ($("#descCards").children.length + 1), variables: [] }, "descriptive"));
+  $("#addExplBtn").onclick = () => $("#explCards").appendChild(itemCard({ id: "E" + ($("#explCards").children.length + 1), variables: [], kind: "associations" }, "explore"));
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
   $("#approveBtn").onclick = approve;
   $("#genBtn").onclick = generateCode;
@@ -1540,6 +1624,7 @@
       plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
       template: $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : "", robustness: robustnessKeys(),
       prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), prep: !$("#prepEditor").hidden ? readPrep() : null,
+      insights: insightKeys(),
     };
   }
   async function downloadInfo() {
@@ -1575,6 +1660,7 @@
     $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || "";
     if (c.template) $("#template").value = c.template;
     $("#prepInstructions").value = c.prep_instructions || "";
+    if (c.insights && c.insights.length) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = c.insights.includes(i.value); });
     if (c.cleaning && c.cleaning.length) document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = c.cleaning.includes(i.value); });
     if (c.prep) renderPrepPlan(c.prep);
     if (c.robustness && c.robustness.length) document.querySelectorAll("#robustBox input").forEach((i) => { i.checked = c.robustness.includes(i.value); });

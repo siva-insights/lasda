@@ -307,3 +307,10 @@ def test_loop_detection():
     assert not looping("A normal paragraph that explains the regression result and its confidence interval clearly. " * 1
                        + "Then a different sentence about the robustness checks follows here.")
     assert not looping("x = 1\ny = 2\nz = 3\n")
+
+
+
+def test_allowed_numbers_read_text_cells():
+    vals = engine._allowed_numbers([], [{"name": "d1_table1", "rows": [["variable", "overall"], ["spend", "469.17 (60.20); 470.00 [420.68, 522.87]"]]}],
+                                   {"datasets": []}, 0.05, 42)
+    assert {469.17, 420.68, 522.87} <= vals
