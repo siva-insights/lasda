@@ -140,6 +140,9 @@ def profile(folder, files):
     if not py:
         raise RuntimeError("LASDA's Python environment is not installed. Finish Step 1 first.")
     folder = Path(folder).expanduser().resolve()
+    if any(n.lower().endswith(".parquet") for n in files):
+        from .env_manager import ensure_parquet_support
+        ensure_parquet_support()
     specs = []
     for name in files:
         f = folder / name

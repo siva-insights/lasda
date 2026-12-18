@@ -14,9 +14,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, engine, env_manager, llm, profiler
+from lasda_core import analysis_info, engine, env_manager, llm, profiler, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
-from lasda_core.jobs import JOBS, _no_window, start_job
+from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
 try:
     from build_info import BUILD_COMMIT, BUILD_DATE
@@ -55,19 +55,131 @@ def _fail(e):
 
 # ---------- Page ----------
 
+def _html(name):
+    for p in (resource_path(name), resource_path("../" + name)):
+        if p.exists():
+            return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+    return HTMLResponse("<p>LASDA Helper is running.</p>")
+
+
 @app.get("/", response_class=HTMLResponse)
 def page():
-    for p in (resource_path("index.html"), resource_path("../index.html")):
-        if p.exists():
-            return HTMLResponse(p.read_text(encoding="utf-8"))
-    return HTMLResponse("<p>LASDA Helper is running. Open the LASDA page.</p>")
+    return _html("index.html")
+
+
+@app.get("/helper", response_class=HTMLResponse)
+def helper_page():
+    return _html("helper.html")
+
+
+def _update_view():
+    u = updater.STATE
+    rel = u.get("release") or {}
+    return {"status": u["status"], "progress": u.get("progress"), "message": u.get("message", ""),
+            "latest": rel.get("tag", ""), "auto_update": updater.settings().get("auto_update", True)}
 
 
 @app.get("/health")
 def health():
     return {"helper_running": True, "app": "LASDA Helper", "version": LASDA_VERSION,
             "build_commit": BUILD_COMMIT, "build_date": BUILD_DATE,
-            "platform": "mac" if IS_MAC else "windows" if IS_WINDOWS else "linux"}
+            "platform": "mac" if IS_MAC else "windows" if IS_WINDOWS else "linux", "update": _update_view(),
+            "busy": [j.kind for j in busy_jobs()]}
+
+
+# ---------- The helper window: components, models, updates ----------
+
+SETUP_JOBS = {}   # kind -> job id of the latest setup/download job, so the window can show its progress
+
+
+def _start_setup(kind, fn, *args):
+    job = JOBS.get(SETUP_JOBS.get(kind + "".join(args)))
+    if job and job.status == "running":
+        return job
+    job = start_job(kind, fn, *args)
+    SETUP_JOBS[kind + "".join(args)] = job.id
+    return job
+
+
+@app.get("/helper/state", dependencies=guard)
+def helper_state():
+    running, _ = llm.ollama_status()
+    py = env_manager.python_status() if not _python_job_running() else {
+        "ok": False, "detail": "The LASDA Helper is installing it now (see its window)."} if not _python_job_running() else {"ok": False, "detail": "Installing…"}
+    r = env_manager.r_status()
+    st = env_manager.stata_status()
+    jobs = []
+    for j in JOBS.values():
+        if j.status == "running" or time.time() - j.started < 600:
+            jobs.append({"id": j.id, "kind": j.kind, "status": j.status, "stage": j.stage, "progress": j.progress,
+                         "error": j.error})
+    return {"version": LASDA_VERSION, "build_date": BUILD_DATE, "update": _update_view(),
+            "ollama": {"running": running, "installed": llm.ollama_installed()},
+            "models": llm.ollama_models_detail(), "recommended": llm.recommended_models(),
+            "python": py, "r": r, "stata": st, "jobs": sorted(jobs, key=lambda j: j["status"] != "running"),
+            "setup_jobs": SETUP_JOBS}
+
+
+def _python_job_running():
+    job = JOBS.get(SETUP_JOBS.get("python_setup"))
+    return bool(job and job.status == "running")
+
+
+OPENABLE_URLS = ("https://siva-insights.github.io/lasda", "http://localhost:", "https://ollama.com", "https://cloud.r-project.org",
+                 "https://github.com/siva-insights/lasda")
+
+
+class UrlBody(BaseModel):
+    url: str
+
+
+@app.post("/helper/open-url", dependencies=guard)
+def helper_open_url(req: UrlBody):
+    """The helper window opens links in the default browser (only LASDA's own and its download pages)."""
+    if not req.url.startswith(OPENABLE_URLS):
+        _fail("Not an allowed link.")
+    webbrowser.open(req.url)
+    return {"opened": True}
+
+
+@app.post("/helper/start-ollama", dependencies=guard)
+def helper_start_ollama():
+    return {"started": llm.start_ollama()}
+
+
+class ModelName(BaseModel):
+    model: str
+
+
+@app.post("/ollama/delete", dependencies=guard)
+def ollama_delete(req: ModelName):
+    try:
+        llm.ollama_delete(req.model)
+        return {"deleted": req.model}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/update/check", dependencies=guard)
+def update_check():
+    threading.Thread(target=updater.refresh, daemon=True).start()
+    return _update_view()
+
+
+@app.post("/update/install", dependencies=guard)
+def update_install():
+    updater.install(_quit, busy_jobs)
+    return _update_view()
+
+
+class SettingsBody(BaseModel):
+    auto_update: bool
+
+
+@app.post("/helper/settings", dependencies=guard)
+def helper_settings(req: SettingsBody):
+    updater.save_settings(auto_update=req.auto_update)
+    return _update_view()
 
 
 # ---------- Step 1: setup ----------
@@ -77,16 +189,19 @@ def _model_tag(name):
 
 
 @app.get("/setup/status", dependencies=guard)
-def setup_status(language: str = "python", provider: str = "ollama", model: str = "", stata_path: str = ""):
+def setup_status(language: str = "python", provider: str = "ollama", model: str = "", model2: str = "", stata_path: str = ""):
     checks = [{"id": "helper", "label": "LASDA Helper is running", "ok": True, "detail": f"Version {LASDA_VERSION}" + (f", built {BUILD_DATE}" if BUILD_DATE else ", run from source")}]
     if provider == "ollama":
         running, installed = llm.ollama_status()
         checks.append({"id": "ollama", "label": "Ollama is running", "ok": running,
                        "detail": f"{len(installed)} model(s) installed" if running else
                        "Install Ollama from ollama.com/download and open it.", "fix": None if running else "ollama"})
-        has = bool(model) and _model_tag(model) in {_model_tag(m) for m in installed}
-        checks.append({"id": "model", "label": f"Model {model or '(none chosen)'} is downloaded", "ok": has,
-                       "detail": "Ready" if has else "Choose a model and download it.", "fix": None if has else "pull"})
+        tags = {_model_tag(m) for m in installed}
+        for role, name in (("Code model", model), ("Writing model", model2 or model)):
+            has = bool(name) and _model_tag(name) in tags
+            checks.append({"id": "model", "label": f"{role} {name or '(none chosen)'} is installed", "ok": has,
+                           "detail": "Ready" if has else "Install it in the LASDA Helper app (Models).",
+                           "fix": None if has else "pull"})
     else:
         checks.append({"id": "model", "label": f"Cloud model {model or '(none chosen)'} selected", "ok": bool(model),
                        "detail": "The connection test below sends one short prompt." if model else "Load the model list."})
@@ -103,18 +218,18 @@ def setup_status(language: str = "python", provider: str = "ollama", model: str 
 
 @app.post("/setup/python", dependencies=guard)
 def setup_python():
-    return {"job_id": start_job("python_setup", env_manager.setup_python_env).id}
+    return {"job_id": _start_setup("python_setup", env_manager.setup_python_env).id}
 
 
 @app.post("/setup/r-packages", dependencies=guard)
 def setup_r_packages():
-    return {"job_id": start_job("r_packages", env_manager.install_r_packages).id}
+    return {"job_id": _start_setup("r_packages", env_manager.install_r_packages).id}
 
 
 @app.get("/ollama/models", dependencies=guard)
 def ollama_models():
     running, installed = llm.ollama_status()
-    return {"running": running, "installed": installed, "recommended": llm.RECOMMENDED_OLLAMA_MODELS}
+    return {"running": running, "installed": installed, "recommended": llm.recommended_models()}
 
 
 class PullRequest(BaseModel):
@@ -123,7 +238,7 @@ class PullRequest(BaseModel):
 
 @app.post("/ollama/pull", dependencies=guard)
 def ollama_pull(req: PullRequest):
-    return {"job_id": start_job("model_pull", llm.ollama_pull, req.model.strip()).id}
+    return {"job_id": _start_setup("model_pull", llm.ollama_pull, req.model.strip()).id}
 
 
 class CloudModelsRequest(BaseModel):
@@ -143,6 +258,16 @@ class LLMBody(BaseModel):
     provider: str = "ollama"
     model: str = ""
     api_key: str | None = None
+
+
+@app.post("/llm/warm", dependencies=guard)
+def llm_warm(body: LLMBody):
+    """Load a local model in the background so the next step starts without waiting."""
+    try:
+        llm.warm(llm.LLMConfig.from_dict(body.model_dump()))
+    except Exception:
+        pass
+    return {"ok": True}
 
 
 @app.post("/llm/test", dependencies=guard)
@@ -211,7 +336,8 @@ def data_profile(req: ProfileRequest):
 # ---------- Steps 3 and 4: plan and run ----------
 
 class AnalysisSettings(BaseModel):
-    llm: LLMBody
+    llm: LLMBody                     # the code model
+    writer: LLMBody | None = None    # the writing model (plan and report text); defaults to the code model
     profile_id: str
     language: str = "python"
     hypotheses: str = ""
@@ -228,6 +354,15 @@ def _profile(pid):
     return PROFILES[pid]
 
 
+def _writer(req, cfg):
+    if not req.writer or not req.writer.model:
+        return cfg
+    try:
+        return llm.LLMConfig.from_dict(req.writer.model_dump())
+    except Exception as e:
+        _fail(e)
+
+
 @app.post("/analysis/plan", dependencies=guard)
 def analysis_plan(req: AnalysisSettings):
     try:
@@ -235,7 +370,8 @@ def analysis_plan(req: AnalysisSettings):
     except Exception as e:
         _fail(e)
     prof = _profile(req.profile_id)
-    job = start_job("plan", engine.make_plan, cfg, prof, req.hypotheses, req.instructions, req.language,
+    writer = _writer(req, cfg)
+    job = start_job("plan", engine.make_plan, writer, prof, req.hypotheses, req.instructions, req.language,
                     req.alpha, req.seed, req.include_samples)
     return {"job_id": job.id}
 
@@ -269,6 +405,7 @@ def analysis_run(req: RunRequest):
     plan = engine.normalize_plan(req.plan)
     if not plan["hypotheses"]:
         _fail("The plan has no hypotheses.")
+    writer = _writer(req, cfg)
 
     def run(job):
         brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "approved_at": req.approved_at,
@@ -277,7 +414,7 @@ def analysis_run(req: RunRequest):
                 "instructions": req.instructions}
         result = engine.run_analysis(job, cfg, prof, plan, req.language, req.alpha, req.seed, req.instructions,
                                      req.include_samples, req.stata_path, max(1, min(req.max_attempts, 8)), brief=brief,
-                                     info_config=info)
+                                     info_config=info, writer=writer)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"], result["info"]})
         return result
@@ -303,7 +440,7 @@ def job_stop(job_id: str):
 
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
-INFO_KEYS = {"analysis_name", "mode", "provider", "model", "language", "stata_path", "folder", "files", "include_samples",
+INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "language", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 
 
@@ -379,9 +516,21 @@ def download(path: str):
 
 # ---------- Start ----------
 
+SERVER = {}
+
+
 def _serve():
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
+    config = uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning")
+    SERVER["server"] = uvicorn.Server(config)
+    SERVER["server"].run()
+
+
+def _quit():
+    """Close the helper (used after an update has been downloaded; the swap script reopens it)."""
+    for j in list(JOBS.values()):
+        j.stop()
+    os._exit(0)
 
 
 def _port_in_use():
@@ -390,30 +539,70 @@ def _port_in_use():
         return s.connect_ex(("127.0.0.1", PORT)) == 0
 
 
+def _on_start():
+    """What the helper does by itself at launch: start Ollama, install its Python once, look for updates."""
+    llm.start_ollama()
+    if not env_manager.analysis_python() or not env_manager.python_status()["ok"]:
+        _start_setup("python_setup", env_manager.setup_python_env)
+    updater.background_loop(_quit, busy_jobs)
+
+
+LASDA_WEB = "https://siva-insights.github.io/lasda/"
+
+
 def _window():
+    """The LASDA Helper app window: a native window showing /helper, in LASDA's own design."""
+    url = f"http://localhost:{PORT}/helper"
+    try:
+        import webview
+    except Exception:
+        return _fallback_window(url)
+
+    def on_closing():
+        if busy_jobs():
+            ok = window.create_confirmation_dialog(
+                "Quit LASDA Helper?", "An analysis or download is still running. Quitting stops it. Quit anyway?")
+            if not ok:
+                return False
+        os._exit(0)
+
+    try:
+        window = webview.create_window("LASDA Helper", url, width=560, height=780, min_size=(480, 600),
+                                       background_color="#f4f5f7")
+        window.events.closing += on_closing
+        webview.start()
+    except Exception:   # e.g. no system web view (Windows without WebView2): use the simple window instead
+        return _fallback_window(url)
+    os._exit(0)
+
+
+def _fallback_window(url):
+    """If the native window cannot open: a small Tk window with the essentials, and the helper page in the browser."""
     import tkinter as tk
     root = tk.Tk()
     root.title("LASDA Helper")
     root.geometry("380x190")
     root.configure(bg="#ffffff")
-    url = f"http://localhost:{PORT}/"
     tk.Label(root, text="LASDA Helper is running", font=("Helvetica", 15, "bold"), bg="#ffffff", fg="#101828").pack(pady=(22, 4))
-    tk.Label(root, text=f"Keep this window open while you use LASDA.\n{url}", bg="#ffffff", fg="#475467").pack()
+    tk.Label(root, text="Keep this window open while you use LASDA.", bg="#ffffff", fg="#475467").pack()
     row = tk.Frame(root, bg="#ffffff")
     row.pack(pady=16)
-    tk.Button(row, text="Open LASDA", command=lambda: webbrowser.open(url), width=14).pack(side="left", padx=6)
-    tk.Button(row, text="Quit", command=lambda: os._exit(0), width=8).pack(side="left", padx=6)
+    tk.Button(row, text="Open LASDA", command=lambda: webbrowser.open(LASDA_WEB), width=12).pack(side="left", padx=6)
+    tk.Button(row, text="Helper settings", command=lambda: webbrowser.open(url), width=13).pack(side="left", padx=6)
+    tk.Button(row, text="Quit", command=lambda: os._exit(0), width=6).pack(side="left", padx=6)
     root.protocol("WM_DELETE_WINDOW", lambda: os._exit(0))
-    root.after(800, lambda: webbrowser.open(url))
     root.mainloop()
 
 
 if __name__ == "__main__":
-    if _port_in_use():
-        webbrowser.open(f"http://localhost:{PORT}/")
+    if _port_in_use():   # already running: just bring LASDA up
+        webbrowser.open(LASDA_WEB)
         sys.exit(0)
+    threading.Thread(target=_on_start, daemon=True).start()
     if "--no-gui" in sys.argv:
         _serve()
     else:
         threading.Thread(target=_serve, daemon=True).start()
+        if "--updated" not in sys.argv:   # after an automatic update the open LASDA tab reconnects by itself
+            threading.Timer(1.5, lambda: webbrowser.open(LASDA_WEB)).start()
         _window()

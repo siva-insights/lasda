@@ -6,10 +6,19 @@ Gemini, OpenRouter) can be used with your own API key.
 
 **Live page:** https://siva-insights.github.io/lasda/ (the page also opens at http://localhost:8765 when the helper runs)
 
+## The LASDA Helper app
+
+The helper is a small app with its own window (same design and logo as the page). It shows that it is open and
+running, what it is doing, its components (Ollama, which it starts by itself; LASDA's own Python, which it installs
+by itself once, about 290 MB; R; Stata) and your local models: a recommended **code model** and **writing model** for
+this computer's memory, with install and delete. It checks GitHub for new builds and, unless switched off, updates
+itself when no analysis is running (as the OLSEDG Helper does); the page shows the update status at the top right.
+
 ## How it works
 
-1. **Setup.** Install the LASDA Helper and choose a local or cloud model. Pick the analysis language (Python, R or
-   Stata), then click Validate. LASDA installs its own Python environment through [uv](https://docs.astral.sh/uv/).
+1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a code model (writes and fixes the
+   code) and a writing model (drafts the plan and the report text). Pick the analysis language (Python, R or
+   Stata), then click Validate.
 2. **Data.** Point LASDA at a folder. It reads CSV, TSV, Excel, Stata (.dta), SPSS (.sav) and Parquet files.
    LASDA cleans the column names and shows a preview of every variable. The model sees only this description and,
    if you allow it, five example rows. It never sees the data files.

@@ -9,3 +9,6 @@ backend/build_info.py
 .pytest_cache/
 .DS_Store
 LASDA_outputs/
+backend/icon.png
+backend/icon.icns
+backend/icon.ico

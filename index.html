@@ -300,6 +300,22 @@
     .comment-input-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
     .comment-post-btn { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
     @media (hover: hover) and (pointer: fine) { .comment-post-btn:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
+    .btn-stop { background: var(--surface); border-color: var(--danger-border); color: var(--danger); }
+    @media (hover: hover) and (pointer: fine) { .btn-stop:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); } }
+    .steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+    .steps li { display: flex; align-items: flex-start; gap: 10px; font-size: var(--text-md); color: var(--text-2); }
+    .step-ico { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; font-size: 11px; font-weight: 700; border: 1.5px solid var(--border-strong); background: var(--surface); }
+    .steps li.running .step-ico { border-color: var(--accent); border-top-color: transparent; animation: spin 0.9s linear infinite; }
+    .steps li.done .step-ico { border-color: var(--success-border); background: var(--success-bg); color: var(--success); }
+    .steps li.failed .step-ico { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+    .steps li.skipped .step-ico { color: var(--text-4); }
+    .steps li.pending { color: var(--text-4); }
+    .steps li.running { color: var(--text); font-weight: 600; }
+    .step-detail { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--text-3); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .steps li.running .step-ico { animation: none; border-top-color: var(--accent); } }
+    .helper-pill.is-update { color: var(--warn); border-color: var(--warn-border); background: var(--warn-bg); }
+    .helper-pill.is-update::before { background: var(--warn); }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
   </style>
   <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
@@ -350,7 +366,7 @@
       <div class="panel-body">
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">1.1</span>Install the LASDA Helper</h3>
-          <p class="hint">A small app on your computer that reads your data, talks to the model, runs the code and writes the report.</p>
+          <p class="hint">A small app on your computer that reads your data, talks to the model, runs the code and writes the report. It installs what it needs (its own Python, about 290 MB, once) and manages your local models.</p>
           <div class="download-grid">
             <a class="download-card" href="https://github.com/siva-insights/lasda/releases/latest/download/LASDA-Helper-mac.zip" download>
               <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></span>
@@ -389,22 +405,17 @@
             </div>
             <div class="grid-2" style="margin-top:14px">
               <div>
-                <label for="localModel">Model</label>
+                <label for="localModel">Code model</label>
                 <select id="localModel"></select>
-                <input type="text" id="localModelOther" placeholder="Any Ollama model name, e.g. qwen2.5-coder:7b" style="margin-top:8px" hidden>
-                <p id="localModelInfo" class="hint" style="margin-top:6px"></p>
+                <p class="hint" style="margin-top:6px">Writes and fixes the analysis code. Light and accurate.</p>
               </div>
               <div>
-                <label>&nbsp;</label>
-                <div class="row">
-                  <button type="button" id="pullBtn">Download model</button>
-                  <button type="button" class="btn-ghost" id="refreshModelsBtn">Refresh list</button>
-                </div>
-                <div id="pullProgress" class="progress" hidden><div></div></div>
-                <p id="pullNote" class="hint" style="margin-top:6px"></p>
+                <label for="localWriter">Writing model</label>
+                <select id="localWriter"></select>
+                <p class="hint" style="margin-top:6px">Drafts the analysis plan and the report text.</p>
               </div>
             </div>
-            <p class="hint">Code models do best. On a 16 GB machine try <span class="token">qwen2.5-coder:7b</span>; with 32 GB or more, <span class="token">qwen2.5-coder:14b</span> or larger. Very small models work for simple designs but need more repair attempts.</p>
+            <p id="localModelInfo" class="hint"></p>
           </div>
 
           <div id="cloudBox" style="margin-top:16px" hidden>
@@ -422,13 +433,16 @@
                 <label for="apiKey">API key</label>
                 <input type="password" id="apiKey" autocomplete="off" placeholder="Paste your key">
               </div>
+              <div>
+                <label for="cloudModel">Code model</label>
+                <select id="cloudModel"><option value="">Load the model list first</option></select>
+              </div>
+              <div>
+                <label for="cloudWriter">Writing model</label>
+                <select id="cloudWriter"><option value="">Load the model list first</option></select>
+              </div>
               <div class="span-2">
-                <label for="cloudModel">Model</label>
-                <div class="row">
-                  <select id="cloudModel" class="grow"><option value="">Load the model list first</option></select>
-                  <button type="button" id="loadCloudModelsBtn">Load models</button>
-                </div>
-                <p id="cloudNote" class="hint" style="margin-top:6px"></p>
+                <div class="row"><button type="button" id="loadCloudModelsBtn">Load models</button><span id="cloudNote" class="hint" style="margin:0"></span></div>
               </div>
             </div>
             <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 2, five example rows.</div>
@@ -446,23 +460,12 @@
             <label class="option-card"><input type="radio" name="language" value="stata">
               <span><span class="option-title">Stata</span><span class="option-desc">Needs a licensed Stata 16 or newer on this computer.</span></span></label>
           </div>
-          <div id="rBox" class="note" hidden>R is free: install it from <a href="https://cloud.r-project.org" target="_blank" rel="noopener">cloud.r-project.org</a>, then click Validate setup. If readxl or haven is missing, the checklist offers to install them.</div>
+          <div id="rBox" class="note" hidden>R is free: install it from <a href="https://cloud.r-project.org" target="_blank" rel="noopener">cloud.r-project.org</a>, then click Validate setup. The LASDA Helper adds the readxl and haven packages (Components).</div>
           <div id="stataBox" style="margin-top:12px" hidden>
             <label for="stataPath">Stata program path (only if LASDA does not find Stata itself)</label>
             <input type="text" id="stataPath" placeholder="/Applications/Stata/StataMP.app/Contents/MacOS/stata-mp   or   C:\Program Files\Stata18\StataMP-64.exe">
             <p class="hint" style="margin-top:6px">Stata support is new: LASDA runs your do-file in batch mode and reads its log. Please report any problems.</p>
           </div>
-        </div>
-
-        <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">1.4</span>Python environment</h3>
-          <p class="hint">LASDA keeps its own Python with the analysis packages (about 400 MB, one time). It reads your data files with it, whichever analysis language you chose, and it does not touch any Python you already have.</p>
-          <div class="row">
-            <button type="button" id="pythonBtn">Set up Python environment</button>
-            <span id="pythonState" class="hint" style="margin:0"></span>
-          </div>
-          <div id="pythonProgress" class="progress is-indeterminate" hidden><div></div></div>
-          <pre id="pythonLog" class="log"></pre>
         </div>
 
         <div class="step-footer">
@@ -548,6 +551,7 @@
         </div>
         <div class="actions">
           <button type="button" class="btn-primary" id="planBtn">Draft analysis plan</button>
+          <button type="button" class="btn-stop" id="planStopBtn" hidden>Stop</button>
           <span id="planState" class="hint" style="margin:0"></span>
         </div>
         <div id="planProgress" class="progress is-indeterminate" hidden><div></div></div>
@@ -591,12 +595,13 @@
         <div id="runSummary" class="note"></div>
         <div class="actions">
           <button type="button" class="btn-primary btn-lg" id="runBtn">Run analysis</button>
-          <button type="button" class="btn-danger-ghost" id="stopBtn" hidden>Stop</button>
+          <button type="button" class="btn-stop btn-lg" id="stopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop analysis</button>
         </div>
         <div id="runCard" class="status-card" hidden>
           <div class="status-title" id="runTitle">Running</div>
           <div id="runStage" class="hint" style="margin-top:6px"></div>
           <div id="runProgress" class="progress"><div></div></div>
+          <ol id="runSteps" class="steps"></ol>
           <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="runLog" class="log"></pre></details>
           <div id="runResult"></div>
         </div>
@@ -694,8 +699,9 @@
   const S = { validated: false, profile: null, plan: null, runJob: null, helper: false };
   function persist() {
     const keep = {
-      mode: radio("mode"), language: radio("language"), localModel: currentLocalModel() || saved.localModel,
-      provider: $("#cloudProvider").value, cloudModel: $("#cloudModel").value || saved.cloudModel, stataPath: $("#stataPath").value,
+      mode: radio("mode"), language: radio("language"), localModel: $("#localModel").value || saved.localModel,
+      localWriter: $("#localWriter").value || saved.localWriter, provider: $("#cloudProvider").value,
+      cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
@@ -747,9 +753,17 @@
   async function checkHelper() {
     try {
       const r = await fetch(HELPER + "/health");
-      const ok = r.ok && (await r.json()).app === "LASDA Helper";
-      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); refreshPythonState(); }
+      const h = r.ok ? await r.json() : {};
+      const ok = h.app === "LASDA Helper";
+      if (ok && !S.helper) { setHelper(true); refreshLocalModels(); reattachRun(); }
       else if (!ok) setHelper(false);
+      const pill = $("#helperPill"), u = (h.update || {}).status;
+      pill.classList.toggle("is-update", ok && ["update_available", "downloading", "installing"].includes(u));
+      if (ok) {
+        pill.querySelector("span").textContent = u === "downloading" || u === "installing" ? "Helper updating…" : u === "update_available" ? "Helper update available" : "Helper connected";
+        pill.title = `LASDA Helper ${h.version}${h.build_date ? ", built " + h.build_date : ""}. ` +
+          (u === "update_available" ? "An update is ready: it installs by itself when nothing is running, or click Update in the helper window." : u === "up_to_date" ? "Up to date." : "");
+      }
     } catch (e) { setHelper(false); }
   }
 
@@ -766,54 +780,37 @@
   function go(n) { unlock(n); $("#step" + n).scrollIntoView({ behavior: "smooth", block: "start" }); }
 
   // ---------- Step 1 ----------
-  function llmConfig() {
-    if (radio("mode") === "local") return { provider: "ollama", model: currentLocalModel() };
+  function llmConfig() {   // the code model
+    if (radio("mode") === "local") return { provider: "ollama", model: $("#localModel").value };
     return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
   }
-  function currentLocalModel() {
-    const v = $("#localModel").value;
-    return v === "__other__" ? $("#localModelOther").value.trim() : v;
+  function writerConfig() {   // the writing model (plan and report text)
+    if (radio("mode") === "local") return { provider: "ollama", model: $("#localWriter").value || $("#localModel").value };
+    return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
   }
-  let installedModels = [];
-  async function refreshLocalModels() {
-    const sel = $("#localModel"), want = currentLocalModel() || saved.localModel || "";
+  // Installed models only, as in SEDG; models are installed in the LASDA Helper app
+  async function refreshLocalModels(fromLink) {
+    const info = $("#localModelInfo");
+    const refresh = ' <a href="#" id="refreshModels">Refresh list</a>';
     try {
       const d = await api("/ollama/models");
-      installedModels = d.installed;
-      const rec = d.recommended.filter((m) => !d.installed.includes(m.name));
-      sel.innerHTML =
-        (d.installed.length ? `<optgroup label="Installed">${d.installed.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("")}</optgroup>` : "") +
-        `<optgroup label="Recommended (download first)">${rec.map((m) => `<option value="${esc(m.name)}">${esc(m.name)} · ${esc(m.size)} · ${esc(m.note)}</option>`).join("")}</optgroup>` +
-        `<option value="__other__">Other model…</option>`;
-      if (want && [...sel.options].some((o) => o.value === want)) sel.value = want;
-      else if (want) { sel.value = "__other__"; $("#localModelOther").value = want; }
-      if (d.running) updateLocalModelInfo();
-      else $("#localModelInfo").textContent = "Ollama is not running. Install it and open it, then click Refresh list.";
-    } catch (e) { $("#localModelInfo").textContent = e.message; }
-    $("#localModelOther").hidden = sel.value !== "__other__";
-  }
-  function tag(m) { return m.includes(":") ? m : m + ":latest"; }
-  function updateLocalModelInfo() {
-    const m = currentLocalModel();
-    const has = m && installedModels.map(tag).includes(tag(m));
-    $("#localModelInfo").textContent = !m ? "Choose a model." : has ? "Downloaded and ready." : "Not downloaded yet. Click Download model.";
-    $("#pullBtn").disabled = !m || has;
-  }
-  async function pullModel() {
-    const m = currentLocalModel();
-    if (!m) return;
-    const bar = $("#pullProgress");
-    bar.hidden = false; $("#pullBtn").disabled = true;
-    try {
-      const { job_id } = await api("/ollama/pull", { model: m });
-      const d = await pollJob(job_id, (j) => {
-        bar.firstElementChild.style.width = Math.round((j.progress || 0) * 100) + "%";
-        $("#pullNote").textContent = j.stage;
-      });
-      $("#pullNote").textContent = d.status === "done" ? `${m} is downloaded.` : d.error || d.status;
-    } catch (e) { $("#pullNote").textContent = e.message; }
-    bar.hidden = true;
-    await refreshLocalModels();
+      const rec = d.recommended;
+      const fill = (sel, want, prefer) => {
+        sel.innerHTML = d.installed.length ? d.installed.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("") : '<option value="">No models installed</option>';
+        const pick = [want, prefer].find((m) => m && d.installed.includes(m)) || d.installed[0] || "";
+        sel.value = pick;
+      };
+      fill($("#localModel"), $("#localModel").value || saved.localModel, rec.code.name);
+      fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
+      const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for writing.`;
+      info.innerHTML = (!d.running ? "Ollama is not running. The LASDA Helper starts it when it opens." + refresh
+        : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (Models). " + pair + refresh
+        : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (Models). ` + pair + refresh);
+      if (fromLink) invalidate();
+      persist();
+    } catch (e) {
+      info.innerHTML = "Open the LASDA Helper to see the models installed on this computer." + refresh;
+    }
   }
   async function loadCloudModels() {
     const key = $("#apiKey").value.trim(), provider = $("#cloudProvider").value;
@@ -821,32 +818,14 @@
     $("#cloudNote").textContent = "Loading models…";
     try {
       const d = await api("/cloud/models", { provider, api_key: key || "-" });
-      const want = saved.provider === provider && saved.cloudModel ? saved.cloudModel : d.default;
-      $("#cloudModel").innerHTML = d.models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
-      $("#cloudModel").value = d.models.includes(want) ? want : d.default;
-      $("#cloudNote").textContent = `${d.models.length} models available.` + (provider === "anthropic" ? " Claude Opus 5.5 is selected by default." : "");
+      const opts = d.models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      for (const [id, want] of [["#cloudModel", saved.cloudModel], ["#cloudWriter", saved.cloudWriter]]) {
+        $(id).innerHTML = opts;
+        $(id).value = saved.provider === provider && want && d.models.includes(want) ? want : d.default;
+      }
+      $("#cloudNote").textContent = `${d.models.length} models available.` + (provider === "anthropic" ? " Claude Opus 5.5 is selected for both by default." : "");
       invalidate();
     } catch (e) { $("#cloudNote").textContent = e.message; }
-  }
-  async function refreshPythonState() {
-    try {
-      const d = await api("/setup/status?language=python&provider=cloud&model=x");
-      const py = d.checks.find((c) => c.id === "python");
-      $("#pythonState").textContent = py.ok ? "✓ " + py.detail : py.detail;
-      $("#pythonBtn").textContent = py.ok ? "Reinstall Python environment" : "Set up Python environment";
-    } catch (e) { /* helper not running */ }
-  }
-  async function runSetupJob(path, label) {
-    const bar = $("#pythonProgress"), log = $("#pythonLog");
-    bar.hidden = false; log.textContent = ""; $("#pythonBtn").disabled = true;
-    $("#pythonState").textContent = label + "…";
-    try {
-      const { job_id } = await api(path, {});
-      const d = await pollJob(job_id, (j, lines) => { log.textContent = lines.slice(-14).join("\n"); $("#pythonState").textContent = j.stage; });
-      $("#pythonState").textContent = d.status === "done" ? "✓ " + d.result.detail : "Failed: " + (d.error || d.status);
-    } catch (e) { $("#pythonState").textContent = e.message; }
-    bar.hidden = true; $("#pythonBtn").disabled = false;
-    refreshPythonState();
   }
   function invalidate() {
     if (S.validated) { S.validated = false; done(1, false); }
@@ -858,9 +837,9 @@
     ul.innerHTML = checks.map((c) => {
       const mark = c.ok === null ? '<span class="check-mark wait">…</span>' : c.ok ? '<span class="check-mark ok">✓</span>' : '<span class="check-mark bad">✕</span>';
       const fixes = { ollama: '<a class="btn btn-sm" href="https://ollama.com/download" target="_blank" rel="noopener">Get Ollama</a>',
-        pull: '<button type="button" class="btn-sm" data-fix="pull">Download model</button>',
-        python: '<button type="button" class="btn-sm" data-fix="python">Set up Python</button>',
-        r_packages: '<button type="button" class="btn-sm" data-fix="r_packages">Install R packages</button>',
+        pull: '<span class="hint" style="margin:0">In the LASDA Helper: Models</span>',
+        python: '<span class="hint" style="margin:0">The LASDA Helper installs it</span>',
+        r_packages: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
         r: '<a class="btn btn-sm" href="https://cloud.r-project.org" target="_blank" rel="noopener">Get R</a>',
         stata: '<button type="button" class="btn-sm" data-fix="stata">Enter Stata path</button>' };
       return `<li>${mark}<div class="check-text"><div class="check-label">${esc(c.label)}</div><div class="check-detail">${esc(c.detail || "")}</div></div>${!c.ok && c.fix ? fixes[c.fix] || "" : ""}</li>`;
@@ -871,18 +850,22 @@
     btn.disabled = true;
     const cfg = llmConfig();
     try {
-      const q = new URLSearchParams({ language: radio("language"), provider: cfg.provider, model: cfg.model || "", stata_path: $("#stataPath").value });
+      const wcfg = writerConfig();
+      const q = new URLSearchParams({ language: radio("language"), provider: cfg.provider, model: cfg.model || "", model2: wcfg.model || "", stata_path: $("#stataPath").value });
       const d = await api("/setup/status?" + q);
       const checks = d.checks;
-      const test = { id: "test", label: "The model answers", ok: null, detail: "Sending a one-word test prompt…" };
-      if (d.all_ok) checks.push(test);
+      const tests = [[cfg, "The code model answers"]].concat(wcfg.model !== cfg.model ? [[wcfg, "The writing model answers"]] : [])
+        .map(([c, label]) => ({ c, check: { id: "test", label, ok: null, detail: "Sending a one-word test prompt…" } }));
+      if (d.all_ok) tests.forEach((t) => checks.push(t.check));
       renderChecks(checks);
       if (d.all_ok) {
-        try {
-          const t = await api("/llm/test", cfg);
-          Object.assign(test, { ok: t.ok, detail: `Replied in ${t.seconds} s.` });
-        } catch (e) { Object.assign(test, { ok: false, detail: e.message }); }
-        renderChecks(checks);
+        for (const t of tests) {   // one at a time: two local models loading together would compete for memory
+          try {
+            const r = await api("/llm/test", t.c);
+            Object.assign(t.check, { ok: r.ok, detail: `Replied in ${r.seconds} s (the first answer includes loading the model).` });
+          } catch (e) { Object.assign(t.check, { ok: false, detail: e.message }); }
+          renderChecks(checks);
+        }
       }
       S.validated = checks.every((c) => c.ok);
       done(1, S.validated);
@@ -933,7 +916,7 @@
       const good = d.datasets.some((x) => !x.error);
       $("#toStep3Btn").disabled = !good;
       done(2, good);
-      if (good) unlock(3);
+      if (good) { unlock(3); warm(writerConfig()); }   // load the writing model now, so drafting the plan starts at once
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
     $("#profileBtn").disabled = false;
   }
@@ -953,7 +936,7 @@
   // ---------- Step 3 ----------
   function settings() {
     return {
-      llm: llmConfig(), profile_id: S.profile.profile_id, language: radio("language"),
+      llm: llmConfig(), writer: writerConfig(), profile_id: S.profile.profile_id, language: radio("language"),
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
@@ -966,14 +949,18 @@
     try {
       const req = settings();
       const { job_id } = await api("/analysis/plan", req);
+      S.planJob = job_id; $("#planStopBtn").hidden = false;
       const t0 = Date.now();
-      const d = await pollJob(job_id, (j) => { $("#planState").textContent = `${j.stage} (${Math.round((Date.now() - t0) / 1000)} s)`; });
+      const d = await pollJob(job_id, (j) => { $("#planState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
+      S.planJob = null; $("#planStopBtn").hidden = true;
+      if (d.status === "done") warm(llmConfig());   // load the code model while the user reviews the plan
       if (d.status === "done") {
         // The exact text this plan was drafted from: the report quotes it verbatim
         S.brief = { hypotheses: req.hypotheses, instructions: req.instructions };
         S.plan = d.result.plan; checkBriefChanged(); renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Plan drafted. Review it below."; }
-      else { $("#planState").textContent = ""; setNote($("#planNote"), d.error || d.status, "error"); }
+      else { $("#planState").textContent = ""; setNote($("#planNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
+    S.planJob = null; $("#planStopBtn").hidden = true;
     $("#planBtn").disabled = false; $("#planProgress").hidden = true;
   }
   const DIRS = [["positive", "Positive (increases)"], ["negative", "Negative (decreases)"], ["difference", "A difference / association, no sign"], ["none", "Exploratory, no prediction"]];
@@ -1055,36 +1042,64 @@
     const files = S.profile.datasets.filter((x) => !x.error).map((x) => x.file).join(", ");
     $("#runSummary").innerHTML = `<b>Model:</b> ${esc(cfg.model)} (${cfg.provider === "ollama" ? "local" : esc(cfg.provider) + " API"}) · <b>Language:</b> ${esc({ python: "Python", r: "R", stata: "Stata" }[radio("language")])} · <b>Data:</b> ${esc(files)} · <b>Hypotheses:</b> ${S.plan.hypotheses.map((h) => esc(h.id)).join(", ")}<br>Outputs are saved in a <code>LASDA_outputs</code> folder inside your data folder.`;
   }
-  async function runAnalysis() {
-    if (!S.validated) { alert("The setup changed since it was validated. Validate it again in Step 1."); go(1); return; }
+  const ICON = { done: "✓", failed: "✕", skipped: "–", running: "", pending: "" };
+  function renderSteps(steps) {
+    $("#runSteps").innerHTML = (steps || []).map((st) => `<li class="${st.status}"><span class="step-ico" aria-hidden="true">${ICON[st.status] || ""}</span>
+      <span>${esc(st.label)}${st.detail ? `<span class="step-detail">${esc(st.detail)}</span>` : ""}</span></li>`).join("");
+  }
+  async function followRun(job_id, t0) {
     const card = $("#runCard");
     card.hidden = false; card.className = "status-card is-progress";
-    $("#runTitle").textContent = "Running the analysis"; $("#runResult").innerHTML = ""; $("#runLog").textContent = "";
+    $("#runTitle").textContent = "Running the analysis"; $("#runResult").innerHTML = "";
     $("#runBtn").disabled = true; $("#stopBtn").hidden = false;
-    const t0 = Date.now();
+    S.runJob = job_id; localStorage.setItem("lasda_run_job", job_id);
     try {
-      const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
-        approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions,
-        analysis_name: $("#analysisName").value.trim(), info: collectInfo() });
-      const { job_id } = await api("/analysis/run", body);
-      S.runJob = job_id;
       const d = await pollJob(job_id, (j, lines) => {
         $("#runStage").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`;
         $("#runProgress").firstElementChild.style.width = Math.round((j.progress || 0.03) * 100) + "%";
+        renderSteps(j.steps);
         const log = $("#runLog"); log.textContent = lines.join("\n"); log.scrollTop = log.scrollHeight;
       });
       if (d.status === "done") renderResult(d.result);
       else {
         card.className = "status-card is-error";
-        $("#runTitle").textContent = d.status === "stopped" ? "Stopped" : "The run did not finish";
-        $("#runResult").innerHTML = `<div class="note is-error">${esc(d.error || "Stopped by you.")}</div>`;
+        $("#runTitle").textContent = d.status === "stopped" ? "Analysis stopped" : "The run did not finish";
+        $("#runResult").innerHTML = `<div class="note is-error">${esc(d.error || "Stopped by you. Nothing was written to the report.")}</div>`;
       }
     } catch (e) {
-      card.className = "status-card is-error"; $("#runTitle").textContent = "The run did not start";
+      card.className = "status-card is-error"; $("#runTitle").textContent = "Lost contact with the LASDA Helper";
       $("#runResult").innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
     }
-    $("#runBtn").disabled = false; $("#stopBtn").hidden = true; S.runJob = null;
+    $("#runBtn").disabled = false; $("#stopBtn").hidden = true; $("#stopBtn").disabled = false; S.runJob = null;
+    localStorage.removeItem("lasda_run_job");
   }
+  async function runAnalysis() {
+    if (!S.validated) { alert("The setup changed since it was validated. Validate it again in Step 1."); go(1); return; }
+    $("#runLog").textContent = ""; renderSteps([]);
+    try {
+      const body = Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
+        approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: S.brief.instructions,
+        analysis_name: $("#analysisName").value.trim(), info: collectInfo() });
+      const { job_id } = await api("/analysis/run", body);
+      await followRun(job_id, Date.now());
+    } catch (e) {
+      const card = $("#runCard");
+      card.hidden = false; card.className = "status-card is-error"; $("#runTitle").textContent = "The run did not start";
+      $("#runResult").innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
+    }
+  }
+  // The page was closed or reloaded while an analysis ran: the helper kept going, so pick it up again
+  async function reattachRun() {
+    const id = localStorage.getItem("lasda_run_job");
+    if (!id || S.runJob) return;
+    try {
+      const j = await api(`/jobs/${id}`);
+      unlock(4);
+      $("#step4").scrollIntoView({ block: "start" });
+      followRun(id, Date.now() - j.elapsed * 1000);
+    } catch (e) { localStorage.removeItem("lasda_run_job"); }
+  }
+  const warm = (cfg) => cfg.model && api("/llm/warm", cfg).catch(() => {});
   const fmt = (x, p) => x == null ? "" : p ? (x < 0.001 ? "< 0.001" : x.toFixed(3)) : Number.isInteger(x) ? String(x) : Math.abs(x) >= 0.001 ? x.toFixed(3) : x.toExponential(2);
   function renderResult(r) {
     $("#runCard").className = "status-card is-success";
@@ -1134,12 +1149,11 @@
   document.addEventListener("change", (e) => {
     if (e.target.name === "mode") { applyMode(); invalidate(); }
     if (e.target.name === "language") { applyLanguage(); invalidate(); if (!$("#filesBox").hidden) scan(); }
-    if (e.target.id === "localModel") { $("#localModelOther").hidden = e.target.value !== "__other__"; updateLocalModelInfo(); invalidate(); }
-    if (["cloudProvider", "cloudModel", "stataPath"].includes(e.target.id)) invalidate();
+    if (["localModel", "localWriter", "cloudProvider", "cloudModel", "cloudWriter", "stataPath"].includes(e.target.id)) invalidate();
     persist();
   });
   document.addEventListener("input", (e) => {
-    if (["localModelOther", "apiKey"].includes(e.target.id)) { invalidate(); if (e.target.id === "localModelOther") updateLocalModelInfo(); }
+    if (e.target.id === "apiKey") invalidate();
     if (["analysisName", "hypotheses", "instructions", "folder", "seed", "maxAttempts"].includes(e.target.id)) persist();
     if (e.target.id === "analysisName") updateNamePreview();
     if (["hypotheses", "instructions"].includes(e.target.id)) checkBriefChanged();
@@ -1147,18 +1161,13 @@
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t) return;
-    if (t.dataset.fix === "pull") pullModel();
-    if (t.dataset.fix === "python") runSetupJob("/setup/python", "Setting up Python");
-    if (t.dataset.fix === "r_packages") runSetupJob("/setup/r-packages", "Installing R packages");
     if (t.dataset.fix === "stata") $("#stataPath").focus();
     if (t.dataset.open) openPath(t.dataset.open, false);
     if (t.dataset.reveal) openPath(t.dataset.reveal, true);
     if (t.dataset.download) window.open(HELPER + "/download?path=" + encodeURIComponent(t.dataset.download), "_blank");
   });
-  $("#pullBtn").onclick = pullModel;
-  $("#refreshModelsBtn").onclick = refreshLocalModels;
   $("#loadCloudModelsBtn").onclick = loadCloudModels;
-  $("#pythonBtn").onclick = () => runSetupJob("/setup/python", "Setting up Python");
+  document.addEventListener("click", (e) => { if (e.target.id === "refreshModels") { e.preventDefault(); refreshLocalModels(true); } });
   $("#validateBtn").onclick = validate;
   $("#toStep2Btn").onclick = () => go(2);
   $("#browseBtn").onclick = browse;
@@ -1175,7 +1184,14 @@
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
   $("#approveBtn").onclick = approve;
   $("#runBtn").onclick = runAnalysis;
-  $("#stopBtn").onclick = () => S.runJob && api(`/jobs/${S.runJob}/stop`, {});
+  $("#stopBtn").onclick = () => {
+    if (!S.runJob || !confirm("Stop the analysis? The code written so far stays in the log folder, but no report is made.")) return;
+    $("#stopBtn").disabled = true; $("#runStage").textContent = "Stopping…";
+    api(`/jobs/${S.runJob}/stop`, {});
+  };
+  $("#planStopBtn").onclick = () => S.planJob && api(`/jobs/${S.planJob}/stop`, {});
+  // Closing or reloading the page while LASDA works: ask first (the helper finishes a run either way)
+  window.addEventListener("beforeunload", (e) => { if (S.runJob || S.planJob) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---------- When was LASDA last updated? (latest commit, and the date of each helper build) ----------
   const REPO_API = "https://api.github.com/repos/siva-insights/lasda";
@@ -1218,7 +1234,7 @@
       : [...document.querySelectorAll("#filesBody input:checked")].map((i) => i.value);
     const editorPlan = !$("#planEditor").hidden ? readPlan() : S.plan;
     return {
-      analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model,
+      analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model, writing_model: writerConfig().model,
       language: radio("language"), stata_path: $("#stataPath").value, folder: $("#folder").value.trim(), files,
       include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       max_attempts: parseInt($("#maxAttempts").value || "4", 10), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
@@ -1250,18 +1266,9 @@
     $("#analysisName").value = c.analysis_name || "";
     setRadio("mode", c.mode || "local"); setRadio("language", c.language || "python");
     applyMode(); applyLanguage();
-    if (c.mode === "cloud") {
-      $("#cloudProvider").value = c.provider;
-      const sel = $("#cloudModel");
-      if (c.model && ![...sel.options].some((o) => o.value === c.model)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(c.model)}">${esc(c.model)}</option>`);
-      sel.value = c.model || "";
-    } else if (c.model) {
-      const sel = $("#localModel");
-      if ([...sel.options].some((o) => o.value === c.model)) sel.value = c.model;
-      else { sel.value = "__other__"; $("#localModelOther").value = c.model; }
-      $("#localModelOther").hidden = sel.value !== "__other__";
-      updateLocalModelInfo();
-    }
+    const setSel = (id, v) => { const sel = $(id); if (!v) return; if (![...sel.options].some((o) => o.value === v)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; };
+    if (c.mode === "cloud") { $("#cloudProvider").value = c.provider; setSel("#cloudModel", c.model); setSel("#cloudWriter", c.writing_model || c.model); }
+    else { setSel("#localModel", c.model); setSel("#localWriter", c.writing_model || c.model); }
     $("#stataPath").value = c.stata_path || "";
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
     $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || "";
@@ -1350,8 +1357,8 @@
   function issueTechnicalDetails() {
     const lines = [`- LASDA version: ${LASDA_VERSION}`, `- Page: ${location.host || "local file"}`, `- Browser: ${navigator.userAgent}`];
     const mode = document.querySelector('input[name="mode"]:checked')?.value || "?";
-    const model = mode === "local" ? (document.getElementById("localModel").value === "__other__" ? document.getElementById("localModelOther").value : document.getElementById("localModel").value)
-      : `${document.getElementById("cloudProvider").value} / ${document.getElementById("cloudModel").value}`;
+    const model = mode === "local" ? `${document.getElementById("localModel").value} (code), ${document.getElementById("localWriter").value} (writing)`
+      : `${document.getElementById("cloudProvider").value} / ${document.getElementById("cloudModel").value} (code), ${document.getElementById("cloudWriter").value} (writing)`;
     lines.push(`- LLM: ${mode} / ${model || "not selected"}`, `- Analysis language: ${document.querySelector('input[name="language"]:checked')?.value || "?"}`);
     lines.push(`- Helper: ${document.getElementById("helperPill").classList.contains("is-on") ? "connected" : "not connected"}`);
     const card = document.getElementById("runCard");

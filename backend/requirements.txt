@@ -5,4 +5,6 @@ requests
 python-docx
 anthropic
 pydantic
+pywebview
+Pillow
 pyinstaller

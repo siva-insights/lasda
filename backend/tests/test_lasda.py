@@ -128,7 +128,8 @@ def _run(job_lang, prof, body, tool, tmp_path):
     script.write_text(codegen.header(job_lang, prof, "test model", 42, 0.05) + body, encoding="utf-8")
 
     class Job:
-        proc = None
+        procs = set()
+        stop_flag = False
         def check_stop(self): pass
         def say(self, line): pass
     ok, log = codegen.run_script(Job(), job_lang, script, tool, 120)

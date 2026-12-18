@@ -4,13 +4,16 @@ import json
 import re
 import shutil
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
 from . import analysis_info, codegen, prompts
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from .env_manager import analysis_python, rscript_path, stata_path
-from .llm import LLMConfig, chat, chat_json
+from .jobs import StopRequested
+from .llm import LLMConfig, chat, chat_json, warm
 from .profiler import all_column_names, profile_for_prompt
 from .report import build_report
 
@@ -101,13 +104,15 @@ def plan_warnings(plan, prof):
 
 
 def make_plan(job, cfg: LLMConfig, prof, hypotheses, instructions, language, alpha, seed, include_samples):
+    """The writing model drafts the plan (statistical reasoning in plain words)."""
     data_text = profile_for_prompt(prof, include_samples)
-    job.set_stage(f"Asking {cfg.describe()} for an analysis plan", 0.2)
-    raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM,
-                       prompts.plan_prompt(data_text, hypotheses, instructions, language, alpha), seed=seed)
+    job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
+    job.step("plan", "running", "waiting for the model")
+    raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, hypotheses, instructions, language, alpha),
+                       seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=not hypotheses.strip())
     warnings = plan_warnings(plan, prof)
-    job.set_stage("Plan ready for review", 1.0)
+    job.step("plan", "done", "")
     return {"plan": plan, "warnings": warnings}
 
 
@@ -136,15 +141,18 @@ class _Conversation:
 
     def __init__(self, path):
         self.path = path
+        self.lock = threading.Lock()
 
     def add(self, step, system, user, reply):
-        with open(self.path, "a", encoding="utf-8") as f:
+        with self.lock, open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"time": datetime.now().isoformat(timespec="seconds"), "step": step,
                                 "system": system, "prompt": user, "reply": reply}) + "\n")
 
 
 def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instructions, include_samples,
-                 stata_user_path=None, max_attempts=4, timeout=1800, brief=None, info_config=None):
+                 stata_user_path=None, max_attempts=4, timeout=1800, brief=None, info_config=None, writer=None):
+    """cfg is the code model; writer (default: the same model) drafts the report text."""
+    writer = writer or cfg
     tool = _tool(language, stata_user_path)
     info_config = info_config or {}
     names = analysis_info.file_names(info_config.get("analysis_name"))
@@ -153,55 +161,84 @@ def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instruc
     rep = run_dir / "replication"
     log_dir = rep / "lasda_log"
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
+    models = cfg.describe() if writer.describe() == cfg.describe() else f"{cfg.describe()} for code and {writer.describe()} for writing"
     (rep / "analysis_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     # The researcher's own words, exactly as entered, with the approval time: they go into the report verbatim
     (rep / "researcher_brief.json").write_text(json.dumps({
         "hypotheses_as_entered": brief.get("hypotheses", ""), "general_instructions_as_entered": brief.get("instructions", ""),
-        "plan_approved_at": brief.get("approved_at"), "model": cfg.describe(), "analysis_language": codegen.LANG_LABEL[language],
+        "plan_approved_at": brief.get("approved_at"), "model": models, "analysis_language": codegen.LANG_LABEL[language],
         "significance_level": alpha, "seed": seed, "example_rows_shared_with_model": bool(include_samples),
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     job.say(f"Output folder: {run_dir}")
 
-    head = codegen.header(language, prof, cfg.describe(), seed, alpha)
-    script = rep / f"analysis.{codegen.EXT[language]}"
+    hyps = plan["hypotheses"]
+    job.define_steps([("prepare", f"Loading {cfg.describe()}"), ("setup", "Data preparation and descriptive statistics")]
+                     + [(h["id"], f"Hypothesis {h['id']}") for h in hyps]
+                     + [("final", "Running the finished script from a clean start"), ("text", "Writing the report text"),
+                        ("report", "Building the Word report and replication package")])
 
-    # 1-2. Write, run and repair the code one section at a time (prep + descriptives, then each hypothesis)
-    sections = [{"key": "setup", "title": "Data preparation and descriptive statistics", "hyp": None}]
-    sections += [{"key": h["id"], "title": f"Hypothesis {h['id']}", "hyp": h} for h in plan["hypotheses"]]
+    # Load the code model now (and the writing model in the background) so no step waits for a model to load
+    job.step("prepare", "running")
+    if cfg.provider == "ollama":
+        chat(cfg, "Reply with OK.", "OK", job=job)
+    if writer.describe() != cfg.describe():
+        warm(writer)
+    job.step("prepare", "done")
+
+    head = codegen.header(language, prof, models, seed, alpha)
+    script = rep / f"analysis.{codegen.EXT[language]}"
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": alpha, "seed": seed,
-           "script": script, "rep": rep, "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo,
-           "max_attempts": max_attempts}
-    accepted, failed, attempts = [], {}, 0
-    for i, sec in enumerate(sections):
-        job.set_stage(f"{sec['title']}: writing code with {cfg.describe()}", 0.05 + 0.7 * i / len(sections))
-        prior = "".join(code for _, code in accepted)
-        code, ok, problem, tries = _section(ctx, sec, prior)
-        attempts += tries
-        if ok:
-            accepted.append((sec, code))
-            job.say(f"{sec['title']}: done ({tries} attempt{'s' if tries > 1 else ''})")
-        elif sec["key"] == "setup":
-            raise RuntimeError(f"The data preparation code failed after {tries} attempts: {problem}\nEvery attempt and "
-                               f"its log are in {log_dir}. Try a stronger model, or simplify the data preparation.")
-        else:
-            failed[sec["key"]] = problem
-            job.say(f"{sec['title']}: could not be analysed after {tries} attempts; continuing with the rest.")
-    if len(failed) == len(plan["hypotheses"]):
-        raise RuntimeError(f"No hypothesis could be tested automatically. Every attempt and its log are in {log_dir}. "
-                           "Try a stronger model (for example qwen2.5-coder:14b or a cloud model).")
+           "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts}
+
+    # 1. Data preparation + descriptives: every hypothesis builds on it
+    setup_sec = {"key": "setup", "title": "Data preparation and descriptive statistics", "hyp": None}
+    setup_code, ok, problem, attempts = _section(ctx, setup_sec, "")
+    if not ok:
+        job.step("setup", "failed", problem.splitlines()[0])
+        raise RuntimeError(f"The data preparation code failed after {attempts} attempts: {problem}\nEvery attempt and "
+                           f"its log are in {log_dir}. Try a stronger code model, or simplify the data preparation.")
+
+    # 2. Hypotheses: independent of each other, so they are written, run and repaired in parallel
+    workers = 1 if language == "stata" else (2 if cfg.is_local else 4)
+    accepted, failed = {}, {}
+
+    def one(h):
+        sec = {"key": h["id"], "title": f"Hypothesis {h['id']}", "hyp": h}
+        try:
+            return h["id"], _section(ctx, sec, setup_code)
+        except StopRequested:
+            raise
+        except Exception as e:  # e.g. the model stopped answering: report it for this hypothesis, finish the others
+            job.step(h["id"], "failed", str(e)[:160])
+            return h["id"], ("", False, str(e), 0)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for hid, (code, ok, problem, tries) in pool.map(one, hyps):
+            attempts += tries
+            if ok:
+                accepted[hid] = code
+            else:
+                failed[hid] = problem
+    job.check_stop()
+    if len(failed) == len(hyps):
+        first = next(iter(failed.values()), "")
+        raise RuntimeError(f"No hypothesis could be tested automatically ({first.splitlines()[0] if first else 'unknown'}). "
+                           f"Every attempt and its log are in {log_dir}. Try a stronger code model.")
 
     # Final clean run of the finished script, so every output comes from exactly the code in the package
-    job.set_stage("Running the finished script from a clean start", 0.78)
-    script.write_text(head + "".join(code for _, code in accepted), encoding="utf-8")
+    job.step("final", "running")
+    script.write_text(head + setup_code + "".join(accepted[h["id"]] for h in hyps if h["id"] in accepted), encoding="utf-8")
     shutil.rmtree(rep / "output", ignore_errors=True)
     ran, log_text = codegen.run_script(job, language, script, tool, timeout)
     (log_dir / "final_run_log.txt").write_text(log_text, encoding="utf-8")
     if not ran:
+        job.step("final", "failed")
         raise RuntimeError("The finished script failed on its final clean run. See " + str(log_dir / "final_run_log.txt"))
+    job.step("final", "done")
     results = codegen.read_results(rep) or []
 
-    # 3. Narrative
-    job.set_stage("Writing the report text", 0.8)
+    # 3. Narrative (writing model)
+    job.step("text", "running", f"with {writer.describe()}")
     tables = _read_tables(rep)
     decisions = decide(plan, results, alpha, failed)
     results_text = _results_text(plan, decisions)
@@ -209,18 +246,23 @@ def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instruc
     data_summary = profile_for_prompt(prof, include_samples=False, max_cols=60)
     user = prompts.narrative_prompt(plan, results_text, tables_text, data_summary, instructions, alpha)
     try:
-        narrative, reply = chat_json(cfg, prompts.NARRATIVE_SYSTEM, user, seed=seed)
+        narrative, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job,
+                                     on_progress=lambda n: job.step("text", detail=f"{n} tokens written"))
         convo.add("narrative", prompts.NARRATIVE_SYSTEM, user, reply)
+        job.step("text", "done", "")
+    except StopRequested:
+        raise
     except Exception as e:  # the numbers stand on their own; a report without prose is still useful
+        job.step("text", "failed", "the report will hold tables only")
         job.say(f"The model could not write the report text ({e}); the report will hold tables only.")
         narrative = {}
 
     allowed = _allowed_numbers(results, tables, prof, alpha, seed)
 
     # 4. Report + package
-    job.set_stage("Building the Word report", 0.9)
+    job.step("report", "running")
     versions = codegen.runtime_versions(language, tool)
-    meta = {"model": cfg.describe(), "language": codegen.LANG_LABEL[language], "versions": versions,
+    meta = {"model": models, "language": codegen.LANG_LABEL[language], "versions": versions,
             "alpha": alpha, "seed": seed, "attempts": attempts, "lasda_version": LASDA_VERSION,
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"), "folder": prof["folder"],
             "script": script.name, "local": cfg.is_local, "brief": brief, "include_samples": include_samples}
@@ -236,7 +278,7 @@ def run_analysis(job, cfg: LLMConfig, prof, plan, language, alpha, seed, instruc
     analysis_info.build(info_path, {**info_config, "plan": plan, "approved_at": brief.get("approved_at")})
     shutil.copy2(info_path, rep / names["info"])
     zip_path = Path(shutil.make_archive(str(run_dir / names["zip"]), "zip", root_dir=rep))
-    job.set_stage("Done", 1.0)
+    job.step("report", "done")
     return {
         "run_dir": str(run_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
         "replication_zip": str(zip_path), "script": str(script), "attempts": attempts,
@@ -290,15 +332,22 @@ def _section_problems(rep, sec):
 
 
 def _section(ctx, sec, prior):
-    """Write one section, run header + earlier sections + it, and repair it until it works."""
+    """Write one section, run header + prior code + it in the section's own folder, and repair it until it works.
+    Returns (code with banner, ok, last problem, attempts)."""
     job, lang, head, plan, alpha = ctx["job"], ctx["language"], ctx["head"], ctx["plan"], ctx["alpha"]
-    ext = codegen.EXT[lang]
+    key, ext, n_max = sec["key"], codegen.EXT[lang], ctx["max_attempts"]
+    work = ctx["log_dir"] / "work" / key          # own folder: sections can run side by side
+    work.mkdir(parents=True, exist_ok=True)
+    script = work / f"analysis.{ext}"
+    progress = lambda what: (lambda n: job.step(key, detail=f"{what} ({n} tokens)"))   # noqa: E731
+
+    job.step(key, "running", "writing the code")
     user = prompts.section_prompt(lang, head, prior, plan, sec, alpha)
-    reply = chat(ctx["cfg"], prompts.CODE_SYSTEM, user, seed=ctx["seed"])
-    ctx["convo"].add(f"{sec['key']}_code", prompts.CODE_SYSTEM, user, reply)
+    reply = chat(ctx["cfg"], prompts.CODE_SYSTEM, user, seed=ctx["seed"], job=job, on_progress=progress("writing the code"))
+    ctx["convo"].add(f"{key}_code", prompts.CODE_SYSTEM, user, reply)
     body = _clean_body(codegen.extract_code(reply), lang)
     problem, log_text = "", ""
-    for attempt in range(1, ctx["max_attempts"] + 1):
+    for attempt in range(1, n_max + 1):
         job.check_stop()
         if lang == "python":
             body, fixed = codegen.autofix_python(body)
@@ -315,35 +364,35 @@ def _section(ctx, sec, prior):
             log_text = ""
         else:
             banner = _banner(lang, sec["title"])
-            text = head + prior + banner + body
-            ctx["script"].write_text(text, encoding="utf-8")
-            shutil.copy2(ctx["script"], ctx["log_dir"] / f"{sec['key']}_attempt_{attempt}.{ext}")
-            shutil.rmtree(ctx["rep"] / "output", ignore_errors=True)
-            job.stage = f"{sec['title']}: running (attempt {attempt} of {ctx['max_attempts']})"
-            job.say(job.stage)
-            ran, log_text = codegen.run_script(job, lang, ctx["script"], ctx["tool"], ctx["timeout"])
-            (ctx["log_dir"] / f"{sec['key']}_attempt_{attempt}_log.txt").write_text(log_text, encoding="utf-8")
+            script.write_text(head + prior + banner + body, encoding="utf-8")
+            shutil.copy2(script, ctx["log_dir"] / f"{key}_attempt_{attempt}.{ext}")
+            shutil.rmtree(work / "output", ignore_errors=True)
+            job.step(key, detail=f"running the code (attempt {attempt} of {n_max})")
+            ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
+            (ctx["log_dir"] / f"{key}_attempt_{attempt}_log.txt").write_text(log_text, encoding="utf-8")
             if ran:
-                problems = _section_problems(ctx["rep"], sec)
+                problems = _section_problems(work, sec)
                 if not problems:
+                    job.step(key, "done", f"{attempt} attempt{'s' if attempt > 1 else ''}")
                     return banner + body, True, "", attempt
                 problem = "The section ran but: " + " ".join(problems)
             else:
                 offset = len((head + prior + banner).splitlines())
                 problem = "The script stopped with an error." + _locate_error(log_text, offset, body, lang)
         job.say(f"{sec['title']}, attempt {attempt}: {problem.splitlines()[0]}")
-        if attempt == ctx["max_attempts"]:
+        if attempt == n_max:
             break
-        job.stage = f"{sec['title']}: asking the model to fix the code"
-        if attempt == ctx["max_attempts"] - 1 and sec.get("hyp"):
+        if attempt == n_max - 1 and sec.get("hyp"):
             # Last chance: a working test matters more than a chart, so drop figures from this section
             problem += ("\nTHIS IS THE LAST ATTEMPT: rewrite the section WITHOUT any figures or plots. Only prepare the "
                         "data, run the test, call record_result and save the model table.")
         user = prompts.section_repair_prompt(lang, head, prior, plan, sec, body, problem, _tail(log_text, 40), alpha)
-        reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + attempt)  # new seed: no identical retry
-        ctx["convo"].add(f"{sec['key']}_repair_{attempt}", prompts.REPAIR_SYSTEM, user, reply)
+        reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + attempt, job=job,   # new seed: no identical retry
+                     on_progress=progress(f"fixing the code (attempt {attempt + 1})"))
+        ctx["convo"].add(f"{key}_repair_{attempt}", prompts.REPAIR_SYSTEM, user, reply)
         body = _clean_body(codegen.extract_code(reply), lang)
-    return body, False, problem, ctx["max_attempts"]
+    job.step(key, "failed", f"not analysed after {n_max} attempts")
+    return body, False, problem, n_max
 
 
 def _read_tables(rep):

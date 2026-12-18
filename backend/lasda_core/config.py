@@ -18,9 +18,10 @@ for _d in (APP_DIR, TOOLS_DIR):
 ANALYSIS_PYTHON_VERSION = "3.12"
 # Packages generated Python analyses may use; the replication README lists the same set
 ANALYSIS_PACKAGES = [
-    "pandas", "numpy", "scipy", "statsmodels", "matplotlib",
-    "openpyxl", "pyreadstat", "pyarrow", "scikit-learn",
+    "pandas", "numpy", "scipy", "statsmodels", "matplotlib", "openpyxl", "pyreadstat",
 ]
+# Installed only when a Parquet file is used (it alone is about 125 MB)
+PARQUET_PACKAGE = "pyarrow"
 # R packages LASDA installs (base R covers the statistics; these read Excel/SPSS/Stata files)
 R_PACKAGES = ["readxl", "haven"]
 

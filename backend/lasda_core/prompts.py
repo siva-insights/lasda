@@ -60,7 +60,7 @@ Reply with JSON in exactly this shape:
 
 LANG_RULES = {
     "python": """- Allowed libraries: pandas, numpy, scipy, statsmodels (statsmodels.formula.api as smf is best for models),
-  matplotlib, scikit-learn, plus the Python standard library. Nothing else; do not install anything.
+  matplotlib, plus the Python standard library. Nothing else; do not install anything.
 - The header already imported numpy as np, pandas as pd, matplotlib.pyplot as plt.
 - record_result(hypothesis_id, test, estimate=, std_error=, statistic=, df=, p_value=, ci_lower=, ci_upper=, n=,
   effect_size=, effect_size_name=, note=)   # pass plain numbers

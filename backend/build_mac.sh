@@ -10,11 +10,16 @@ source build-venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 python write_build_info.py
+python make_icons.py
 
 pyinstaller \
   --windowed \
   --name "LASDA Helper" \
   --add-data "../index.html:." \
+  --add-data "../helper.html:." \
+  --icon icon.icns \
+  --osx-bundle-identifier org.lasda.helper \
+  --collect-all webview \
   --hidden-import=build_info \
   --hidden-import=tkinter \
   --collect-submodules uvicorn \

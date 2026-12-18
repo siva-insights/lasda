@@ -69,7 +69,8 @@ def build(path, cfg):
     _h(doc, "LLM setup", 1)
     provider = cfg.get("provider", "ollama")
     _kv(doc, "Model source", PROVIDERS.get(provider, provider))
-    _kv(doc, "Model", cfg.get("model", ""))
+    _kv(doc, "Code model", cfg.get("model", ""))
+    _kv(doc, "Writing model", cfg.get("writing_model") or cfg.get("model", ""))
     _kv(doc, "Analysis language", LANGS.get(cfg.get("language", "python"), cfg.get("language", "")))
     if cfg.get("stata_path"):
         _kv(doc, "Stata path", cfg["stata_path"])
@@ -168,7 +169,8 @@ def parse(path):
             src = kv.get("model source", "")
             cfg["provider"] = next((k for k, v in PROVIDERS.items() if v.lower() == src.lower() or k == src.lower()), "ollama")
             cfg["mode"] = "local" if cfg["provider"] == "ollama" else "cloud"
-            cfg["model"] = kv.get("model", "")
+            cfg["model"] = kv.get("code model") or kv.get("model", "")
+            cfg["writing_model"] = kv.get("writing model") or cfg["model"]
             lang = kv.get("analysis language", "Python")
             cfg["language"] = next((k for k, v in LANGS.items() if v.lower() == lang.lower()), "python")
             cfg["stata_path"] = kv.get("stata path", "")

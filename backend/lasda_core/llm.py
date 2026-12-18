@@ -3,24 +3,67 @@
 API keys arrive with each request from the page and are never written to disk or to the run logs.
 """
 import json
+import platform
 import re
+import shutil
+import subprocess
+import threading
 
 import requests
 
-from .config import OLLAMA_URL
+from .config import IS_MAC, IS_WINDOWS, OLLAMA_URL
+from .jobs import StopRequested
 
 PROVIDERS = {"ollama", "anthropic", "openai", "gemini", "openrouter"}
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 
-# Local models suggested in the dropdown (name, download size, note). Users can type any Ollama model name.
-RECOMMENDED_OLLAMA_MODELS = [
-    {"name": "qwen2.5-coder:7b", "size": "4.7 GB", "note": "Good code writer for 16 GB machines"},
-    {"name": "qwen2.5-coder:14b", "size": "9.0 GB", "note": "Better code, needs 24 GB+ memory"},
-    {"name": "qwen2.5-coder:32b", "size": "20 GB", "note": "Best local code quality, needs 48 GB+"},
-    {"name": "llama3.1:8b", "size": "4.9 GB", "note": "General model, fine for writing"},
-    {"name": "gemma3:12b", "size": "8.1 GB", "note": "General model"},
-    {"name": "gpt-oss:20b", "size": "14 GB", "note": "Reasoning model, slower"},
+KEEP_ALIVE = "30m"   # keep a local model in memory between calls (loading it again costs 5-30 seconds)
+
+# Suggested local models by memory: a light, accurate code model and a model that writes well.
+# (name, download size). Users can install any Ollama model by name.
+MODEL_TIERS = [
+    (12, {"code": ("qwen2.5-coder:3b", "1.9 GB"), "writing": ("gemma3:4b", "3.3 GB"),
+          "note": "Small models: fine for simple designs; a cloud model gives better results on this computer."}),
+    (24, {"code": ("qwen2.5-coder:7b", "4.7 GB"), "writing": ("gemma3:12b", "8.1 GB"),
+          "note": "Good balance of speed and quality for 16 GB computers."}),
+    (48, {"code": ("qwen2.5-coder:14b", "9.0 GB"), "writing": ("gemma3:27b", "17 GB"),
+          "note": "Higher quality; the writing model loads only for the plan and the report text."}),
+    (10 ** 6, {"code": ("qwen3-coder:30b", "19 GB"), "writing": ("gemma3:27b", "17 GB"),
+               "note": "Best local quality; qwen3-coder is a mixture-of-experts model, so it is also fast."}),
 ]
+OTHER_SUGGESTIONS = ["qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen3-coder:30b", "gemma3:12b", "gemma3:27b",
+                     "llama3.1:8b", "gpt-oss:20b"]
+
+
+def memory_gb():
+    try:
+        if IS_MAC:
+            return round(int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 2 ** 30)
+        if IS_WINDOWS:
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = MS()
+            m.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return round(m.ullTotalPhys / 2 ** 30)
+        import os
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30)
+    except Exception:
+        return None
+
+
+def recommended_models():
+    gb = memory_gb() or 16
+    tier = next(t for limit, t in MODEL_TIERS if gb < limit)
+    return {"memory_gb": gb, "code": {"name": tier["code"][0], "size": tier["code"][1]},
+            "writing": {"name": tier["writing"][0], "size": tier["writing"][1]}, "note": tier["note"],
+            "others": OTHER_SUGGESTIONS, "machine": platform.machine()}
 
 
 class LLMError(RuntimeError):
@@ -50,12 +93,17 @@ class LLMConfig:
         return cls(d.get("provider", "ollama"), d.get("model"), d.get("api_key"), d.get("num_ctx"))
 
 
-def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, timeout=1800):
-    """Send one system + user prompt; return the reply text."""
+def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, timeout=1800, job=None, on_progress=None):
+    """Send one system + user prompt; return the reply text.
+
+    Local and Claude replies stream: on_progress(tokens_so_far) is called as text arrives, and a stopped job ends the
+    call at once instead of waiting for the model to finish."""
     if cfg.provider == "ollama":
-        return _ollama(cfg, system, user, want_json, seed, timeout)
+        return _ollama(cfg, system, user, want_json, seed, timeout, job, on_progress)
     if cfg.provider == "anthropic":
-        return _anthropic(cfg, system, user, timeout)
+        return _anthropic(cfg, system, user, timeout, job, on_progress)
+    if job:
+        job.check_stop()
     if cfg.provider in ("openai", "openrouter"):
         return _openai_style(cfg, system, user, want_json, seed, timeout)
     if cfg.provider == "gemini":
@@ -63,9 +111,9 @@ def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, tim
     raise LLMError("Unknown provider")
 
 
-def chat_json(cfg, system, user, seed=None, retries=1):
+def chat_json(cfg, system, user, seed=None, retries=1, job=None, on_progress=None):
     """chat() and parse a JSON object from the reply, asking once more if the reply is not JSON."""
-    reply = chat(cfg, system, user, want_json=True, seed=seed)
+    reply = chat(cfg, system, user, want_json=True, seed=seed, job=job, on_progress=on_progress)
     for attempt in range(retries + 1):
         try:
             return parse_json_object(reply), reply
@@ -73,7 +121,8 @@ def chat_json(cfg, system, user, seed=None, retries=1):
             if attempt == retries:
                 raise LLMError("The model did not return valid JSON. Reply started with: " + reply[:300])
             reply = chat(cfg, system, user + "\n\nYour previous reply was not valid JSON. "
-                         "Reply with one JSON object only, no prose, no code fences.", want_json=True, seed=seed)
+                         "Reply with one JSON object only, no prose, no code fences.", want_json=True, seed=seed,
+                         job=job, on_progress=on_progress)
 
 
 def parse_json_object(text):
@@ -101,9 +150,9 @@ def _estimate_ctx(*texts):
 
 # ---------- Ollama ----------
 
-def _ollama(cfg, system, user, want_json, seed, timeout):
+def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=None):
     body = {
-        "model": cfg.model, "stream": False,
+        "model": cfg.model, "stream": True, "keep_alive": KEEP_ALIVE,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "options": {"temperature": 0.2, "num_ctx": cfg.num_ctx or _estimate_ctx(system, user)},
     }
@@ -112,14 +161,83 @@ def _ollama(cfg, system, user, want_json, seed, timeout):
     if want_json:
         body["format"] = "json"
     try:
-        r = requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=(10, timeout))
+        r = requests.post(f"{OLLAMA_URL}/api/chat", json=body, stream=True, timeout=(10, timeout))
     except requests.ConnectionError:
         raise LLMError("Ollama is not running. Open the Ollama app and try again.")
     if r.status_code == 404:
         raise LLMError(f"Model {cfg.model} is not downloaded in Ollama.")
     if r.status_code != 200:
         raise LLMError(f"Ollama error {r.status_code}: {r.text[:300]}")
-    return (r.json().get("message") or {}).get("content", "")
+    parts, tokens = [], 0
+    with r:
+        for line in r.iter_lines():
+            if job is not None and job.stop_flag:
+                raise StopRequested()   # closing the stream makes Ollama stop generating
+            if not line:
+                continue
+            msg = json.loads(line)
+            if msg.get("error"):
+                raise LLMError(msg["error"])
+            piece = (msg.get("message") or {}).get("content", "")
+            if piece:
+                parts.append(piece)
+                tokens += 1
+                if on_progress and tokens % 20 == 0:
+                    on_progress(tokens)
+            if msg.get("done"):
+                break
+    return "".join(parts)
+
+
+def warm(cfg):
+    """Load a local model into memory in the background, so the next call starts at once."""
+    if cfg.provider != "ollama":
+        return
+    threading.Thread(target=lambda: requests.post(f"{OLLAMA_URL}/api/generate",
+                                                  json={"model": cfg.model, "keep_alive": KEEP_ALIVE}, timeout=300),
+                     daemon=True).start()
+
+
+def ollama_installed():
+    if shutil.which("ollama") or (IS_MAC and __import__("os").path.exists("/Applications/Ollama.app")):
+        return True
+    if IS_WINDOWS:
+        import os
+        return os.path.exists(os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama app.exe"))
+    return False
+
+
+def start_ollama():
+    """Start Ollama if it is installed but not running (as the OLSEDG Helper does)."""
+    if ollama_status()[0] or not ollama_installed():
+        return False
+    try:
+        if IS_MAC:
+            subprocess.Popen(["open", "-g", "-a", "Ollama"])
+        elif IS_WINDOWS:
+            import os
+            app = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama app.exe")
+            subprocess.Popen([app] if os.path.exists(app) else ["ollama", "serve"], creationflags=0x08000000)
+        else:
+            subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:
+        return False
+
+
+def ollama_models_detail():
+    try:
+        r = requests.get(f"{OLLAMA_URL}/api/tags", timeout=4)
+        r.raise_for_status()
+        return [{"name": m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1)} for m in r.json().get("models", [])]
+    except Exception:
+        return []
+
+
+def ollama_delete(model):
+    r = requests.delete(f"{OLLAMA_URL}/api/delete", json={"model": model}, timeout=60)
+    if r.status_code != 200:
+        raise LLMError(f"Could not delete {model}: {r.text[:200]}")
 
 
 def ollama_status():
@@ -159,7 +277,7 @@ def ollama_pull(job, model):
 
 # ---------- Anthropic (Claude) ----------
 
-def _anthropic(cfg, system, user, timeout):
+def _anthropic(cfg, system, user, timeout, job=None, on_progress=None):
     import anthropic
     client = anthropic.Anthropic(api_key=cfg.api_key, timeout=timeout)
     params = dict(model=cfg.model, max_tokens=64000, system=system,
@@ -167,13 +285,18 @@ def _anthropic(cfg, system, user, timeout):
     # Server-side fallback keeps a run going if the model declines; Haiku has none.
     use_fallback = any(cfg.model.startswith(p) for p in ("claude-opus-5", "claude-sonnet-5-5", "claude-fable-5"))
     try:
-        if use_fallback:
-            with client.beta.messages.stream(**params, output_config={"effort": "high"},
-                                             betas=["server-side-fallback-2026-07-01"], fallbacks="default") as s:
-                msg = s.get_final_message()
-        else:
-            with client.messages.stream(**params) as s:
-                msg = s.get_final_message()
+        stream = (client.beta.messages.stream(**params, output_config={"effort": "high"},
+                                              betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+                  if use_fallback else client.messages.stream(**params))
+        with stream as s:
+            n = 0
+            for _ in s.text_stream:
+                n += 1
+                if job is not None and job.stop_flag:
+                    raise StopRequested()
+                if on_progress and n % 20 == 0:
+                    on_progress(n)
+            msg = s.get_final_message()
     except anthropic.AuthenticationError:
         raise LLMError("The Anthropic API key was rejected.")
     except anthropic.NotFoundError:

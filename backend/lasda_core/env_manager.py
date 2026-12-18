@@ -11,8 +11,8 @@ from pathlib import Path
 
 import requests
 
-from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, IS_MAC, IS_WINDOWS, PYTHON_ENV_DIR,
-                     R_PACKAGES, TOOLS_DIR)
+from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, IS_MAC, IS_WINDOWS, PARQUET_PACKAGE,
+                     PYTHON_ENV_DIR, R_PACKAGES, TOOLS_DIR)
 from .jobs import _no_window, run_streamed
 
 # Apps started from Finder get a bare PATH, so look in the usual install places too
@@ -125,12 +125,25 @@ def python_status():
     py = analysis_python()
     if not py:
         return {"ok": False, "detail": "LASDA's Python environment is not installed yet."}
-    mods = ["pandas", "numpy", "scipy", "statsmodels", "matplotlib", "openpyxl", "pyreadstat", "pyarrow", "sklearn"]
+    mods = ["pandas", "numpy", "scipy", "statsmodels", "matplotlib", "openpyxl", "pyreadstat"]
     code, out = _run([py, "-c", "import sys, " + ", ".join(mods) + "; print(sys.version.split()[0])"], timeout=90)
     if code != 0:
         missing = out.strip().splitlines()[-1] if out.strip() else "unknown error"
         return {"ok": False, "detail": "Python environment is incomplete (" + missing + "). Run setup again."}
     return {"ok": True, "detail": f"Python {out.strip()} with analysis packages", "path": py}
+
+
+def ensure_parquet_support():
+    """Install pyarrow into the analysis Python the first time a Parquet file is used."""
+    py = analysis_python()
+    if not py or _run([py, "-c", "import pyarrow"], timeout=60)[0] == 0:
+        return
+    uv = uv_path()
+    if not uv:
+        raise RuntimeError("Parquet support is missing and uv is not available to install it.")
+    code, out = _run([uv, "pip", "install", "--python", py, PARQUET_PACKAGE], timeout=900)
+    if code != 0:
+        raise RuntimeError("Could not install Parquet support:\n" + out[-800:])
 
 
 # ---------- R ----------
