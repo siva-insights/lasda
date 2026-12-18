@@ -574,8 +574,8 @@
               <span><span class="option-title">Diagnostic</span><span class="option-desc">Why did it happen? Your hypotheses tested formally, with model checks and robustness checks.</span></span></label>
             <label class="option-card"><input type="checkbox" name="insight" value="explore">
               <span><span class="option-title">Explore patterns</span><span class="option-desc">No hypothesis yet? Segments, strongest associations, unusual cases, top drivers; each re-checked in a second half of the data.</span></span></label>
-            <label class="option-card is-soon"><input type="checkbox" name="insight" value="predictive" disabled>
-              <span><span class="option-title">Predictive <span class="badge no">coming next</span></span><span class="option-desc">What is likely to happen? Prediction models checked on held-out data, forecasts.</span></span></label>
+            <label class="option-card"><input type="checkbox" name="insight" value="predictive">
+              <span><span class="option-title">Predictive</span><span class="option-desc">What is likely to happen? Predicts an outcome for new cases, scored on held-out data against a baseline, with leakage checks. Python.</span></span></label>
             <label class="option-card is-soon"><input type="checkbox" name="insight" value="prescriptive" disabled>
               <span><span class="option-title">Prescriptive <span class="badge no">coming next</span></span><span class="option-desc">What should we do? What-if scenarios and the best use of a budget, under stated assumptions.</span></span></label>
           </div>
@@ -709,6 +709,9 @@
             <div class="list-title">Explore patterns <span class="hint" style="margin:0">no hypothesis; re-checked in a second half of the data</span></div>
             <div id="explCards"></div>
             <div class="add-row"><button type="button" id="addExplBtn">+ Add an exploration</button></div>
+            <div class="list-title">Predictive <span class="hint" style="margin:0">what is likely to happen; scored on held-out cases against a baseline</span></div>
+            <div id="predCards"></div>
+            <div class="add-row"><button type="button" id="addPredBtn">+ Add a prediction</button></div>
             <div id="planWarnings" class="note is-warn" hidden></div>
           </div>
         </div>
@@ -849,7 +852,7 @@
 
   <script>
   "use strict";
-  const HELPER = location.port === "8765" ? location.origin : "http://localhost:8765";
+  const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1199,8 +1202,12 @@
       ${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}
       <div class="grid-2">
         <div class="span-2"><label>Question</label><input type="text" data-f="question" value="${val("question")}"></div>
-        <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>
-        ${kind === "descriptive" ? `
+        ${kind === "predictive" ? `
+        <div><label>Outcome to predict</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
+        <div><label>Time order (optional)</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="date variable: test on the latest cases"></div>
+        <div class="span-2"><label>Predictors (comma separated; only what is known before the outcome)</label><input type="text" data-f="variables" value="${val("variables")}"></div>` : `
+        <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>`}
+        ${kind === "predictive" ? "" : kind === "descriptive" ? `
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
         <div><label>Trend over</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="optional date or year"></div>` : `
         <div><label>Kind of pattern</label><select data-f="kind">${[["associations", "Strongest associations"], ["segments", "Segments (clusters)"], ["anomalies", "Unusual cases"], ["drivers", "Top drivers of an outcome"]]
@@ -1219,7 +1226,9 @@
       const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
       return Object.assign({ id: f("id"), question: f("question"), variables: split(f("variables")), enabled: f("enabled"),
         suggested: !!c.querySelector(".badge.warn") },
-        c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() } : { kind: f("kind"), outcome: f("outcome").trim() });
+        c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() }
+          : c.dataset.kind === "predictive" ? { outcome: f("outcome").trim(), time_var: f("time_var").trim() }
+          : { kind: f("kind"), outcome: f("outcome").trim() });
     });
   }
   function renderPlan(plan, warnings) {
@@ -1232,11 +1241,15 @@
     plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
     $("#descCards").innerHTML = ""; (plan.descriptive || []).forEach((x) => $("#descCards").appendChild(itemCard(x, "descriptive")));
     $("#explCards").innerHTML = ""; (plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
+    $("#predCards").innerHTML = ""; (plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
     S.figures = plan.figures || [];
     showWarnings(warnings);
     $("#approveBtn").disabled = false; $("#recheckBtn").disabled = false;
   }
   function showWarnings(w) {
+    const lang = (document.querySelector('input[name="language"]:checked') || {}).value;
+    if (lang && lang !== "python" && $("#predCards").children.length)
+      w = w.concat(["Predictive items run in Python for now: choose Python in Step 1.3, or they are skipped."]);
     const el = $("#planWarnings");
     el.hidden = !w.length;
     el.innerHTML = w.length ? "<b>Check before approving:</b><br>" + w.map(esc).join("<br>") : "";
@@ -1246,7 +1259,7 @@
     return {
       title: $("#planTitle").value, data_preparation: $("#planPrep").value, descriptives: $("#planDesc").value,
       figures: S.figures || [],
-      descriptive: readItems("descCards"), explore: readItems("explCards"),
+      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"),
       hypotheses: [...document.querySelectorAll(".hyp-card")].map((c) => {
         const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el.type === "checkbox" ? el.checked : el.value; };
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
@@ -1272,6 +1285,7 @@
     d.plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
     $("#descCards").innerHTML = ""; (d.plan.descriptive || []).forEach((x) => $("#descCards").appendChild(itemCard(x, "descriptive")));
     $("#explCards").innerHTML = ""; (d.plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
+    $("#predCards").innerHTML = ""; (d.plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
     showWarnings(d.warnings);
     return d;
   }
@@ -1559,6 +1573,7 @@
     planChanged();
   };
   $("#addDescBtn").onclick = () => $("#descCards").appendChild(itemCard({ id: "D" + ($("#descCards").children.length + 1), variables: [] }, "descriptive"));
+  $("#addPredBtn").onclick = () => $("#predCards").appendChild(itemCard({ id: "P" + ($("#predCards").children.length + 1), variables: [] }, "predictive"));
   $("#addExplBtn").onclick = () => $("#explCards").appendChild(itemCard({ id: "E" + ($("#explCards").children.length + 1), variables: [], kind: "associations" }, "explore"));
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
   $("#approveBtn").onclick = approve;

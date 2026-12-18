@@ -419,16 +419,21 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         shown_tables.add("descriptives")
     items_text = narrative.get("items") or {}
 
-    def show_item(x, exploratory):
+    def show_item(x, exploratory, note=""):
         doc.add_paragraph().add_run(f"{x['id']}: {x.get('question') or ''}").bold = True
         if exploratory:
-            doc.add_paragraph("Exploratory: found in one half of the data and re-checked in the other; a pattern here "
-                              "suggests a hypothesis to test on new data, it does not prove it.").runs[0].italic = True
+            note = ("Exploratory: found in one half of the data and re-checked in the other; a pattern here "
+                    "suggests a hypothesis to test on new data, it does not prove it.")
+        if note:
+            doc.add_paragraph(note).runs[0].italic = True
         if items_text.get(x["id"]):
             _para(doc, items_text[x["id"]], allowed, flagged)
         key = x["id"].lower() + "_"
-        for t in tables:
-            if t["name"] not in shown_tables and t["name"].lower().startswith(key):
+        first = ("test", "models", "importance", "checks")   # predictive: the honest score first
+        mine = sorted((t for t in tables if t["name"].lower().startswith(key)),
+                      key=lambda t: (first.index(t["name"].lower()[len(key):]) if t["name"].lower()[len(key):] in first else 9, t["name"]))
+        for t in mine:
+            if t["name"] not in shown_tables:
                 doc.add_paragraph().add_run(f"Table: {t['name'][len(key):].replace('_', ' ')}").bold = True
                 _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:26]])
                 shown_tables.add(t["name"])
@@ -475,6 +480,13 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                               _fmt(r.get("n")), str(r.get("note", ""))[:80]])
             doc.add_paragraph().add_run("Secondary tests and checks").bold = True
             _table(doc, rrows)
+    if meta.get("predictive"):
+        _heading(doc, "Predictive models: what is likely to happen", level=2)
+        for x in meta["predictive"]:
+            show_item(x, False, f"Predicts {x.get('outcome')} for cases the model has not seen. Models were compared by "
+                      "cross-validation on the training cases; the chosen model was scored once on held-out test cases, "
+                      "next to a baseline that ignores every predictor. Importance and partial dependence show what the "
+                      "model relies on, not what would happen if a predictor were changed.")
     if meta.get("explore"):
         _heading(doc, "Exploratory patterns (no hypothesis)", level=2)
         for x in meta["explore"]:

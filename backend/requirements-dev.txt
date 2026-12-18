@@ -6,3 +6,4 @@ pyflakes
 pandas
 statsmodels
 matplotlib
+scikit-learn

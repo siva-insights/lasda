@@ -60,7 +60,9 @@ def _fail(e):
 def _html(name):
     for p in (resource_path(name), resource_path("../" + name)):
         if p.exists():
-            return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+            # The page served here talks to this helper, whatever its port (the online page uses 8765)
+            html = p.read_text(encoding="utf-8").replace("<head>", '<head>\n<meta name="lasda-helper" content="self">', 1)
+            return HTMLResponse(html, headers={"Cache-Control": "no-store"})
     return HTMLResponse("<p>LASDA Helper is running.</p>")
 
 
@@ -507,7 +509,7 @@ def analysis_generate(req: RunRequest):
     if not req.run_dir or not (Path(req.run_dir) / "replication" / "lasda_log" / "prepare.json").exists():
         _fail("Prepare the data in Step 3 first.")
     plan = engine.normalize_plan(req.plan)
-    if not any(x.get("enabled", True) for x in plan["hypotheses"] + plan["descriptive"] + plan["explore"]):
+    if not any(x.get("enabled", True) for x in plan["hypotheses"] + engine.plan_items(plan)):
         _fail("No analysis is included in the plan. Tick at least one item.")
     writer = _writer(req, cfg)
 

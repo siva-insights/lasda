@@ -100,6 +100,12 @@ PLAN_SCHEMA = """{
      "variables": ["exact variable names"], "outcome": "exact variable name (for drivers) or empty",
      "suggested": false, "why": "one sentence"}
   ],
+  "predictive": [
+    {"id": "P1", "question": "what to predict for new cases, in plain words", "outcome": "exact variable name to predict",
+     "predictors": ["exact variable names known BEFORE the outcome happens (never the outcome or parts of it)"],
+     "time_var": "exact date/time variable if cases are ordered in time (the test cases are then the latest), else empty",
+     "suggested": false, "why": "one sentence"}
+  ],
   "figures": ["one short description per figure"]
 }"""
 
@@ -108,6 +114,8 @@ INSIGHTS = {
     "diagnostic": "Diagnostic (why did it happen?): the researcher's hypotheses tested formally -> the \"hypotheses\" list",
     "explore": ("Explore patterns (no hypothesis): segments, strongest associations, unusual cases, top drivers of an "
                 "outcome -> the \"explore\" list"),
+    "predictive": ("Predictive (what is likely to happen?): how well an outcome can be predicted for new cases, tested on "
+                   "held-out cases against a baseline -> the \"predictive\" list"),
 }
 
 
@@ -132,8 +140,9 @@ whether to include them. Leave lists for kinds that were not asked for empty unl
 - Analysis language: {LANG_LABEL[language]}
 - Significance level: {alpha}
 
-Keep the researcher's hypothesis numbering (ids H1, H2, ...); ids D1, D2, ... for descriptive and E1, E2, ... for
-explore items. Use expected_direction "positive" or "negative" when the
+Keep the researcher's hypothesis numbering (ids H1, H2, ...); ids D1, D2, ... for descriptive, E1, E2, ... for
+explore and P1, P2, ... for predictive items. Predictors of a predictive item must be known before the outcome (no
+variable measured after it or computed from it). Use expected_direction "positive" or "negative" when the
 hypothesis predicts the sign of the key quantity, "difference" when it predicts a difference or association without a
 sign, and "none" for exploratory questions. Reply with JSON in exactly this shape:
 {PLAN_SCHEMA}"""
@@ -375,8 +384,17 @@ def narrative_part_prompt(part, plan, results_text, tables_text, data_summary, i
 
 
 def item_text_prompt(item, tables_text, instructions):
-    explore = "kind" in item
-    return f"""Interpret this {'exploratory' if explore else 'descriptive'} analysis for the report.
+    kind = "predictive" if "outcome" in item and "kind" not in item and "group_by" not in item else \
+        "exploratory" if "kind" in item else "descriptive"
+    extra = {
+        "exploratory": " These are exploratory findings: say which patterns held up in the confirmation half of the data "
+                       "(column 'confirmed'), and that they suggest hypotheses to test on new data rather than prove anything.",
+        "predictive": " Report the chosen model's score on the held-out test cases with its 95% CI and the baseline's score "
+                      "(table _test), whether it beats the baseline, which predictors matter most (table _importance), and "
+                      "every check marked 'Check' (table _checks). Say that importance and partial dependence describe "
+                      "associations the model uses, not effects of changing a predictor.",
+        "descriptive": ""}[kind]
+    return f"""Interpret this {kind} analysis for the report.
 
 ## The question
 {item.get('question', '')}
@@ -387,9 +405,7 @@ def item_text_prompt(item, tables_text, instructions):
 ## The researcher's instructions
 {instructions.strip() or "(none)"}
 
-Write "interpretation": one paragraph on what the tables show, citing numbers exactly as given.""" + (
-        " These are exploratory findings: say which patterns held up in the confirmation half of the data (column "
-        "'confirmed'), and that they suggest hypotheses to test on new data rather than prove anything." if explore else "") + """
+Write "interpretation": one paragraph on what the tables show, citing numbers exactly as given.{extra}
 Plain text, no markdown. Reply with one JSON object with the key "interpretation"."""
 
 

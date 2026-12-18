@@ -11,7 +11,7 @@ from pathlib import Path
 
 import requests
 
-from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, IS_MAC, IS_WINDOWS, PARQUET_PACKAGE,
+from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, IS_MAC, IS_WINDOWS, PARQUET_PACKAGE, PREDICT_PACKAGE,
                      PYTHON_ENV_DIR, R_PACKAGES, TOOLS_DIR)
 from .jobs import _no_window, run_streamed
 
@@ -133,17 +133,26 @@ def python_status():
     return {"ok": True, "detail": f"Python {out.strip()} with analysis packages", "path": py}
 
 
-def ensure_parquet_support():
-    """Install pyarrow into the analysis Python the first time a Parquet file is used."""
+def _ensure_package(module, package, what):
     py = analysis_python()
-    if not py or _run([py, "-c", "import pyarrow"], timeout=60)[0] == 0:
+    if not py or _run([py, "-c", f"import {module}"], timeout=60)[0] == 0:
         return
     uv = uv_path()
     if not uv:
-        raise RuntimeError("Parquet support is missing and uv is not available to install it.")
-    code, out = _run([uv, "pip", "install", "--python", py, PARQUET_PACKAGE], timeout=900)
+        raise RuntimeError(f"{what} support is missing and uv is not available to install it.")
+    code, out = _run([uv, "pip", "install", "--python", py, package], timeout=900)
     if code != 0:
-        raise RuntimeError("Could not install Parquet support:\n" + out[-800:])
+        raise RuntimeError(f"Could not install {what} support:\n" + out[-800:])
+
+
+def ensure_parquet_support():
+    """Install pyarrow into the analysis Python the first time a Parquet file is used."""
+    _ensure_package("pyarrow", PARQUET_PACKAGE, "Parquet")
+
+
+def ensure_predict_support():
+    """Install scikit-learn (about 45 MB) the first time a predictive analysis is included."""
+    _ensure_package("sklearn", PREDICT_PACKAGE, "Predictive analysis")
 
 
 # ---------- R ----------

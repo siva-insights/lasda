@@ -508,6 +508,10 @@ lasda_explore <- function(item_id, kind, data, variables = names(data), outcome 
   } else if (kind == "drivers") {
     preds <- utils::head(setdiff(variables, outcome), 8)
     d <- stats::na.omit(data[c(outcome, preds)])
+    if (!is.numeric(d[[outcome]])) {   # a yes/no outcome: share of explained variance of the 0/1 version
+      if (length(unique(d[[outcome]])) != 2) stop(outcome, ": drivers need a numeric or yes/no outcome")
+      d[[outcome]] <- .lasda_binary(d[[outcome]])$y
+    }
     r2 <- function(S) if (!length(S)) 0 else summary(stats::lm(stats::reformulate(vapply(S, function(v) .lasda_term(d, v), ""), outcome), d))$r.squared
     P <- length(preds)
     share <- vapply(preds, function(p) {

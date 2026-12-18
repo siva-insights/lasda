@@ -134,6 +134,13 @@ def build(path, cfg):
             _kv(doc, "Variables", ", ".join(x.get("variables") or []))
             _kv(doc, "Outcome", x.get("outcome", ""))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+        for x in plan.get("predictive", []):
+            _h(doc, f"Predictive {x['id']}", 2)
+            _kv(doc, "Question", x.get("question", ""))
+            _kv(doc, "Outcome", x.get("outcome", ""))
+            _kv(doc, "Predictors", ", ".join(x.get("variables") or []))
+            _kv(doc, "Time variable", x.get("time_var", ""))
+            _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
         for h in plan.get("hypotheses", []):
             _h(doc, f"Hypothesis {h.get('id', '')}", 2)
             _kv(doc, "Included", "yes" if h.get("enabled", True) else "no")
@@ -245,10 +252,14 @@ def parse(path):
                 plan["descriptives"] = _text(lines).strip("\n")
             elif key == "figures":
                 plan["figures"] = [x for x in lines if x.strip()]
-            elif key.startswith("descriptive ") or key.startswith("explore "):
+            elif key.startswith(("descriptive ", "explore ", "predictive ")):
                 item = {"id": head.split(" ", 1)[1].strip(), "question": kv.get("question", ""),
-                        "variables": _split(kv.get("variables")), "enabled": kv.get("included", "yes").startswith("y")}
-                if key.startswith("descriptive "):
+                        "variables": _split(kv.get("variables") or kv.get("predictors")),
+                        "enabled": kv.get("included", "yes").startswith("y")}
+                if key.startswith("predictive "):
+                    item.update(outcome=kv.get("outcome", ""), time_var=kv.get("time variable", ""))
+                    plan.setdefault("predictive", []).append(item)
+                elif key.startswith("descriptive "):
                     item.update(group_by=kv.get("group by", ""), time_var=kv.get("time variable", ""))
                     plan.setdefault("descriptive", []).append(item)
                 else:
@@ -264,7 +275,7 @@ def parse(path):
                     "key_quantity": kv.get("key quantity", ""), "assumption_checks": kv.get("assumption checks", ""),
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
-    if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore")):
+    if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore") or plan.get("predictive")):
         cfg["plan"] = plan
     return cfg
 

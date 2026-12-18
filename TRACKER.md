@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (insights block, pushed to https://github.com/siva-insights/lasda)
+Last updated: 2026-12-18 (predictive block + helper components; see "Done in the last block")
 
 ## Where things stand
 
@@ -21,27 +21,38 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
    + model results review (flags only) -> report text in parts -> Part 2 appended to the same Word report.
    Also "Interpret results I ran myself".
 
-## Done in the last block (insights, analysis list, descriptive / explore / model checks)
+## Done in the last block (predictive, helper components, upload buttons)
 
-- Step 2 insight cards: Descriptive, Diagnostic, Explore patterns (Predictive, Prescriptive shown as "coming next").
-  The hypotheses box takes hypotheses or plain questions.
-- Step 4 analysis list: the interpretation model proposes descriptive items (D1..), hypothesis tests (H1..) and
-  explorations (E1..); items beyond what was asked are "Suggested" and unticked; asked-for kinds are never left empty
-  (LASDA adds a default). Every item has Include; the researcher approves the set. Only included items run.
-- Library (Python + R, tested on simulated data with known patterns): `lasda_describe` (Table 1, group means with
-  CIs, cross-tabs, trend), `lasda_explore` (associations with FDR + split-half confirmation, k-means segments chosen by
-  silhouette, robust-z anomalies, Shapley R2 drivers), and automatic model checks `<id>_checks` in every `lasda_test`
-  (Breusch-Pagan, normality, RESET, Cook's D, VIF, overdispersion, Hosmer-Lemeshow, separation, Levene, small cells,
-  skew). Failed checks become flagged concerns in Step 5.
-- Report: chapters "Descriptive findings", "Hypothesis tests", "Exploratory patterns" (labelled exploratory).
-- Fixes found by browser tests: prep/EDA code may not call record_result; preparation may not silently drop columns;
-  outlier flags hidden from the plan and refused by the rules; constant variables refused; reports work without
-  hypothesis results; numbers inside text table cells count for the number check.
+- **Predictive (Python)**: `lasda_predict(id, data, outcome, predictors, time_var=None)` in the library. Test set held
+  out first (random, stratified, or the latest cases by time_var); baseline + ridge/lasso (or ridge logistic) + random
+  forest + gradient boosting compared by k-fold CV on training cases only (preprocessing inside the folds), simplest
+  model within 1 SE chosen; scored once on test cases vs baseline with bootstrap CIs; leakage checks (outcome-like
+  names, ID-like predictors, single predictor near-perfect, train/test duplicates, test far better/worse than CV,
+  beats baseline); permutation importance; partial dependence (shared axis); calibration / actual-vs-predicted /
+  confusion matrix. scikit-learn installed on demand (`ensure_predict_support`, ~36 MB). Tests:
+  `tests/test_library_predict.py` (signal found, noise does not beat baseline, planted leak + ID caught, time split).
+- Plumbing: plan list `predictive` (P1..), Step 2 card enabled, Step 4 "Predictive" list with outcome / predictors /
+  time order, `_ensure_insights` default from the first hypothesis outcome, failed `<id>_checks` flagged in Step 5,
+  report chapter "Predictive models: what is likely to happen", Analysis Info save/load, R/Stata skipped with a note.
+- Helper Components: Install (opens download page) / Ready / Update for Ollama, LASDA's Python, R, Stata, SPSS
+  (`lasda_core/components.py`; newest Ollama from GitHub releases, newest R from CRAN, every 6 h). Helper starts
+  Ollama at launch and when it gets installed while open. Ollama download removed from the page. "Open offline copy"
+  removed; "Open LASDA" opens the helper's copy when offline. Page served by the helper talks to that helper on any port
+  (`<meta name="lasda-helper">`).
+- Load Analysis Config / Interpret results I ran myself: upload arrow + "?" bubble saying what files they accept.
+- Browser tests (churn data with a planted leak `refund_issued`, gemma4:e2b): the small model put the leak (and once
+  a prep-made `churned_flag`) in the predictors; LASDA now catches it three ways (single-predictor lookup >= 90%,
+  near-perfect score resting on one predictor, outcome-like names warned at plan approval) and Step 5 flags it; a
+  leaked score never counts as "beats the baseline". Also fixed: kinds not asked for are only suggestions; copied
+  schema placeholders replaced by real questions; `drivers` takes a yes/no outcome (Python + R).
 
 ## Next tasks (in order)
 
 1. [x] CI build for commit 04613a9 succeeded: release build-9 has both apps.
 1b. [x] CI build for the insights commit (ac53726) succeeded: release build-10.
+1c. [ ] CI build for the predictive + components commit; then check the helper window on the built app.
+1d. [ ] Predictive next: `lasda_predict` in R (glmnet-free: ridge via MASS::lm.ridge / base glm, randomForest is not
+       in base R -> decide), and forecasting (`lasda_forecast`: ETS/ARIMA vs seasonal naive, rolling origin).
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs
        Steps 3-5 with a given model pair, and reports per pair: model chosen correctly, estimate sign/significance
@@ -62,9 +73,8 @@ the researcher approves; every module validated on simulated data with known ans
   VIF, Cook's distance, RESET, overdispersion, Hosmer-Lemeshow, proportional odds) with plain verdicts and suggested
   alternatives; **descriptive module** (Table 1 overall and by group, grouped summaries with CIs, cross-tabs, trends,
   segment profiles, survey weights).
-- Phase 2: **predictive** (lasso/ridge, random forest, gradient boosting; train/test + k-fold CV with fixed seeds,
-  baseline, AUC/accuracy/calibration/RMSE, leakage checks, permutation importance, partial dependence) and
-  **forecasting** (ARIMA/ETS vs seasonal naive). Needs a `record_metric` result type and a report section.
+- Phase 2: **predictive** DONE for Python (see above). Still to do: `lasda_predict` in R; **forecasting**
+  (ARIMA/ETS vs seasonal naive, rolling-origin evaluation) as a second predictive kind.
 - Phase 3: **diagnostic drivers** (relative importance / Shapley R2, subgroup heterogeneity, Oaxaca-Blinder).
 - Phase 4: **prescriptive** (what-if scenarios from a fitted model with intervals; constrained optimization of a
   budget over response curves; targeting only with experimental data) gated by an explicit causal assumption the
@@ -77,7 +87,8 @@ the researcher approves; every module validated on simulated data with known ans
 ## Waiting on Siva (not code)
 
 - [ ] SPSS as an analysis language: choose (1) experimental build, (2) SPSS syntax translation file, (3) wait for an
-      SPSS machine. LASDA already reads `.sav` files.
+      SPSS machine. LASDA already reads `.sav` files. (SPSS is now listed in the helper's Components: detected,
+      Install opens IBM's page; it is not used to run analyses.)
 - [ ] GoatCounter: sign up at goatcounter.com with site code `lasda` (visitor counts; script already on the page).
 - [ ] Community "Join the conversation": turn on Discussions, create category "Join the conversation", install the
       giscus app, send the `data-category-id` from giscus.app -> put it in `GISCUS.categoryId` in index.html.

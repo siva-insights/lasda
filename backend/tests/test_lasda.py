@@ -314,3 +314,30 @@ def test_allowed_numbers_read_text_cells():
     vals = engine._allowed_numbers([], [{"name": "d1_table1", "rows": [["variable", "overall"], ["spend", "469.17 (60.20); 470.00 [420.68, 522.87]"]]}],
                                    {"datasets": []}, 0.05, 42)
     assert {469.17, 420.68, 522.87} <= vals
+
+
+def test_predictive_plan_rules():
+    prof = {"datasets": [{"columns": [{"name": n} for n in ("churned", "tenure", "tickets", "churned_flag", "customer_id")]}]}
+    raw = {"hypotheses": [{"id": "H1", "statement": "s", "dependent_variable": "churned", "independent_variables": ["tickets"]}],
+           "explore": [{"id": "E1", "question": "The pattern to look for, in plain words", "kind": "drivers", "outcome": "churned",
+                        "variables": ["tenure"]}],
+           "predictive": [{"id": "P1", "question": "What to predict for new cases, in plain words", "outcome": "churned",
+                           "predictors": ["tenure", "tickets", "churned_flag", "churned"]}]}
+    plan = engine._ensure_insights(engine.normalize_plan(raw), prof, ["diagnostic", "predictive"])
+    e1, p1 = plan["explore"][0], plan["predictive"][0]
+    assert e1["suggested"] and not e1["enabled"]                 # explore was not asked for: only a suggestion
+    assert p1["enabled"] and not p1["suggested"]
+    assert p1["question"] == "How well can churned be predicted for new cases?"   # copied placeholder replaced
+    assert e1["question"] == "What drives churned?"
+    w = engine.plan_warnings(plan, prof)
+    assert "churned" not in p1["variables"]                      # the outcome itself is never a predictor
+    assert any("churned_flag" in x and "leakage" in x for x in w)
+
+
+def test_predictive_default_item():
+    prof = {"datasets": [{"columns": [{"name": n} for n in ("spend", "age", "visits", "customer_id")]}]}
+    raw = {"hypotheses": [{"id": "H1", "statement": "s", "dependent_variable": "spend", "independent_variables": ["age"]}]}
+    plan = engine._ensure_insights(engine.normalize_plan(raw), prof, ["diagnostic", "predictive"])
+    p = plan["predictive"][0]
+    assert p["outcome"] == "spend" and set(p["variables"]) == {"age", "visits"}   # IDs left out
+    assert "lasda_predict(\"P1\", analysis_data, 'spend', ['age', 'visits'], time_var=None)" in engine._item_body("predictive", p, "python")

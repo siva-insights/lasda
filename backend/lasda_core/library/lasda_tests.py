@@ -704,7 +704,10 @@ def lasda_explore(item_id, kind, data, variables=(), outcome=None):
         d = data[[outcome] + preds].dropna()
         X = _pd.get_dummies(d[preds], drop_first=True).astype(float)
         groups = {p: [c for c in X.columns if c == p or c.startswith(p + "_")] for p in preds}
-        y = d[outcome].astype(float).values
+        if not _numeric(d[outcome]) or d[outcome].nunique() == 2:   # a yes/no outcome: its 0/1 version
+            y = _as_binary(d[outcome])[0].values
+        else:
+            y = d[outcome].astype(float).values
 
         def r2(cols):
             if not cols:
@@ -734,3 +737,294 @@ def lasda_explore(item_id, kind, data, variables=(), outcome=None):
         save_figure(fig, f"{key}_drivers")
     else:
         raise ValueError(f"Unknown exploration {kind}: associations, segments, anomalies or drivers")
+
+
+# ---------- predictive (held-out test set, baseline, leakage checks) ----------
+
+def _predict_task(y):
+    if _numeric(y) and y.nunique() > 2:
+        return "regression"
+    return "binary" if y.nunique() == 2 else "multiclass"
+
+
+def _predict_models(task, seed):
+    """Candidate models, simplest first (the one-standard-error rule prefers the earlier ones)."""
+    from sklearn import dummy, ensemble, linear_model
+    from sklearn.model_selection import GridSearchCV
+    if task == "regression":
+        return [("Baseline (training mean)", dummy.DummyRegressor(strategy="mean")),
+                ("Ridge regression", linear_model.RidgeCV(alphas=_np.logspace(-3, 3, 13))),
+                ("Lasso regression", linear_model.LassoCV(cv=5, random_state=seed, max_iter=5000)),
+                ("Random forest", ensemble.RandomForestRegressor(n_estimators=200, min_samples_leaf=5, random_state=seed, n_jobs=-1)),
+                ("Gradient boosting", ensemble.HistGradientBoostingRegressor(max_iter=200, learning_rate=0.05, random_state=seed))]
+    logit = linear_model.LogisticRegression(max_iter=3000)
+    # scikit-learn renamed C (inverse strength) to alpha (strength) in 1.10: tune whichever this version has
+    grid = {"alpha": list(_np.logspace(-3, 3, 7))} if "alpha" in logit.get_params() else {"C": list(1 / _np.logspace(-3, 3, 7))}
+    return [("Baseline (most common class)", dummy.DummyClassifier(strategy="prior")),
+            ("Logistic regression (ridge)", GridSearchCV(logit, grid, cv=5, scoring="neg_log_loss")),
+            ("Random forest", ensemble.RandomForestClassifier(n_estimators=200, min_samples_leaf=5, random_state=seed, n_jobs=-1)),
+            ("Gradient boosting", ensemble.HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, random_state=seed))]
+
+
+def _predict_score(task, y, pred, proba, classes):
+    from sklearn import metrics as m
+    if task == "regression":
+        rmse = float(_np.sqrt(m.mean_squared_error(y, pred)))
+        return {"RMSE": rmse, "MAE": float(m.mean_absolute_error(y, pred)), "R2": float(m.r2_score(y, pred))}
+    out = {"accuracy": float(m.accuracy_score(y, pred)), "balanced_accuracy": float(m.balanced_accuracy_score(y, pred))}
+    if len(set(y)) < 2:
+        return out
+    if task == "binary":
+        p1 = proba[:, 1]
+        out.update({"AUC": float(m.roc_auc_score(y == classes[1], p1)), "Brier": float(m.brier_score_loss(y == classes[1], p1))})
+    else:
+        out["AUC"] = float(m.roc_auc_score(y, proba, multi_class="ovr", average="macro", labels=classes))
+    return out
+
+
+def lasda_predict(item_id, data, outcome, predictors=(), time_var=None, test_share=0.2, folds=5):
+    """Predict an outcome from predictors and say honestly how well it works on cases the model has not seen.
+
+    - A test set (test_share of the cases) is set aside before anything is fitted: at random (stratified for a
+      categorical outcome) or, with time_var, the latest cases, so the model never sees the future.
+    - Candidate models (baseline, regularised linear/logistic, random forest, gradient boosting) are compared by
+      k-fold cross-validation on the training set only; imputation, scaling and dummy coding happen inside each
+      fold. The simplest model within one standard error of the best is chosen.
+    - The chosen model is scored once on the test set next to the baseline that ignores every predictor, with
+      bootstrap 95% confidence intervals.
+    - Leakage checks: a predictor that alone predicts almost perfectly, ID-like predictors, predictor names that
+      contain the outcome name, rows that appear in both training and test sets, a test score far above the
+      cross-validated score, and overfitting (training far better than test).
+    - Permutation importance on the test set and partial dependence for the top numeric predictors.
+    Saves tables <id>_models, <id>_test, <id>_importance, <id>_checks and figures <id>_importance, <id>_dependence,
+    <id>_fit. Predictions describe association in this data, not what would happen if a predictor were changed."""
+    from sklearn.base import clone
+    from sklearn.compose import ColumnTransformer
+    from sklearn.impute import SimpleImputer
+    from sklearn.inspection import permutation_importance
+    from sklearn.model_selection import KFold, StratifiedKFold, TimeSeriesSplit, cross_val_score
+    from sklearn.pipeline import Pipeline, make_pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+    key = str(item_id).lower()
+    seed = int(globals().get("SEED", 42))
+    rng = _np.random.default_rng(seed)
+    predictors = [p for p in dict.fromkeys(predictors or [c for c in data.columns if c != outcome])
+                  if p in data.columns and p not in (outcome, time_var) and not str(p).endswith("_outlier")]
+    if outcome not in data.columns:
+        raise KeyError(f"Not in the data: {outcome}")
+    if not predictors:
+        raise ValueError("No predictors to use.")
+    d = data[[outcome] + predictors + ([time_var] if time_var else [])].dropna(subset=[outcome]).copy()
+    d = d[[c for c in d.columns if d[c].notna().any()]]
+    predictors = [p for p in predictors if p in d.columns]
+    task = _predict_task(d[outcome])
+    y = d[outcome].astype(float) if task == "regression" else d[outcome].astype(str)
+    classes = sorted(y.unique()) if task != "regression" else None
+    if task != "regression" and min(y.value_counts()) < 10:
+        raise ValueError(f"{outcome}: every category needs at least 10 cases to predict it; merge rare categories.")
+
+    # 1. Set the test cases aside
+    if time_var:
+        t = _pd.to_datetime(d[time_var], errors="coerce") if not _numeric(d[time_var]) else d[time_var]
+        order = _np.argsort(t.values, kind="stable")
+        cut = int(round(len(d) * (1 - test_share)))
+        tr_idx, te_idx = order[:cut], order[cut:]
+        cv = TimeSeriesSplit(n_splits=folds)
+        split_text = f"latest {100 * test_share:.0f}% of cases by {time_var} (training on earlier cases only)"
+    else:
+        idx = rng.permutation(len(d))
+        if task != "regression":   # stratified: each class keeps its share in the test set
+            te_idx = _np.concatenate([idx[y.values[idx] == c][:max(1, int(round((y.values == c).sum() * test_share)))] for c in classes])
+            tr_idx = _np.setdiff1d(idx, te_idx)
+        else:
+            n_te = int(round(len(d) * test_share))
+            te_idx, tr_idx = idx[:n_te], idx[n_te:]
+        cv = (StratifiedKFold if task != "regression" else KFold)(n_splits=folds, shuffle=True, random_state=seed)
+        split_text = f"random {100 * test_share:.0f}% of cases" + (" (stratified by outcome)" if task != "regression" else "")
+    X = d[predictors]
+    Xtr, Xte, ytr, yte = X.iloc[tr_idx], X.iloc[te_idx], y.iloc[tr_idx], y.iloc[te_idx]
+    if time_var:   # cross-validation folds must also respect time order
+        Xtr, ytr = Xtr.reset_index(drop=True), ytr.reset_index(drop=True)
+
+    nums = [p for p in predictors if _numeric(X[p])]
+    cats = [p for p in predictors if p not in nums]
+    prep = ColumnTransformer([("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), nums),
+                              ("cat", make_pipeline(SimpleImputer(strategy="most_frequent"),
+                                                    OneHotEncoder(handle_unknown="ignore", min_frequency=5)), cats)],
+                             sparse_threshold=0)   # dense: gradient boosting does not take sparse input
+
+    # 2. Compare models by cross-validation on the training cases only
+    scoring = {"regression": "neg_root_mean_squared_error", "binary": "roc_auc", "multiclass": "roc_auc_ovr"}[task]
+    metric = {"regression": "RMSE", "binary": "AUC", "multiclass": "AUC"}[task]
+    sign = -1 if task == "regression" else 1
+    rows, fitted = [], {}
+    for name, est in _predict_models(task, seed):
+        pipe = Pipeline([("prep", clone(prep)), ("model", est)])
+        s = sign * cross_val_score(pipe, Xtr, ytr, cv=cv, scoring=scoring)
+        rows.append({"model": name, f"cv_{metric}_mean": round(float(s.mean()), 4),
+                     f"cv_{metric}_se": round(float(s.std(ddof=1) / _np.sqrt(len(s))), 4), "chosen": False})
+        fitted[name] = pipe
+    tab = _pd.DataFrame(rows)
+    better = (lambda a, b: a < b) if task == "regression" else (lambda a, b: a > b)
+    cand = tab.iloc[1:]
+    best = cand.loc[cand[f"cv_{metric}_mean"].idxmin() if task == "regression" else cand[f"cv_{metric}_mean"].idxmax()]
+    limit = best[f"cv_{metric}_mean"] - sign * best[f"cv_{metric}_se"]
+    chosen = next(r["model"] for _, r in cand.iterrows() if not better(limit, r[f"cv_{metric}_mean"]))
+    tab.loc[tab.model == chosen, "chosen"] = True
+    save_table(tab, f"{key}_models")
+
+    # 3. Score the chosen model and the baseline once on the test cases
+    def fit_score(name, Xa, ya, Xb, yb):
+        pipe = fitted[name].fit(Xa, ya)
+        pred = pipe.predict(Xb)
+        proba = pipe.predict_proba(Xb) if task != "regression" else None
+        return pipe, pred, proba
+    base_name = tab.model.iloc[0]
+    model, pred, proba = fit_score(chosen, Xtr, ytr, Xte, yte)
+    _, bpred, bproba = fit_score(base_name, Xtr, ytr, Xte, yte)
+    yv = yte.values
+    sc, bsc = _predict_score(task, yv, pred, proba, classes), _predict_score(task, yv, bpred, bproba, classes)
+    trn = _predict_score(task, ytr.values, model.predict(Xtr), model.predict_proba(Xtr) if task != "regression" else None, classes)
+    boots = {k: [] for k in sc}
+    diff = []
+    for _ in range(1000):
+        b = rng.integers(0, len(yv), len(yv))
+        if task != "regression" and len(set(yv[b])) < len(classes):
+            continue
+        s1 = _predict_score(task, yv[b], pred[b], None if proba is None else proba[b], classes)
+        s0 = _predict_score(task, yv[b], bpred[b], None if bproba is None else bproba[b], classes)
+        for k in sc:
+            boots[k].append(s1[k])
+        diff.append(s1[metric] - s0[metric])
+    test_rows = []
+    for k in sc:
+        lo, hi = _np.percentile(boots[k], [2.5, 97.5])
+        test_rows.append({"metric": k, "chosen_model": round(sc[k], 4), "ci_lower": round(float(lo), 4), "ci_upper": round(float(hi), 4),
+                          "baseline": round(bsc[k], 4) if k in bsc else None, "training_cases": round(trn[k], 4)})
+    lo, hi = _np.percentile(diff, [2.5, 97.5])
+    test_rows.append({"metric": f"{metric} gain over baseline", "chosen_model": round(sc[metric] - bsc[metric], 4),
+                      "ci_lower": round(float(lo), 4), "ci_upper": round(float(hi), 4), "baseline": None, "training_cases": None})
+    test = _pd.DataFrame(test_rows)
+    test.insert(0, "model", chosen)
+    test["n_train"], test["n_test"], test["test_set"] = len(ytr), len(yte), split_text
+    save_table(test, f"{key}_test")
+
+    # 4. Leakage and overfitting checks
+    checks = []
+    names_hit = [p for p in predictors if str(outcome).lower() in str(p).lower()]
+    checks.append(_row("Predictor names that contain the outcome name", len(names_hit), None, not names_hit,
+                       f"{', '.join(names_hit)}: make sure these are not the outcome itself or computed from it."))
+    def id_like(p):
+        s, nm = X[p].dropna(), str(p).lower()
+        if nm == "id" or nm.endswith("_id") or nm.startswith("id_"):
+            return True
+        if s.nunique() < 0.95 * len(s) or not len(s):
+            return False
+        if not _numeric(s):
+            return True
+        return s.dtype.kind in "iu" and s.max() - s.min() + 1 == s.nunique()   # a running number
+    ids = [p for p in predictors if id_like(p)]
+    checks.append(_row("ID-like predictors (a different value for almost every case)", len(ids), None, not ids,
+                       f"{', '.join(ids)}: identifiers do not generalise; remove them from the predictors."))
+    solo = []
+    for p in predictors:
+        dd = d[[p]].join(y.rename("_y")).dropna()
+        if len(dd) < 20:
+            continue
+        if task == "regression" and _numeric(dd[p]):
+            r = abs(_np.corrcoef(dd[p], dd["_y"])[0, 1])
+        else:
+            grp = dd.groupby(p if not _numeric(dd[p]) or dd[p].nunique() <= 20 else _pd.qcut(dd[p], 20, duplicates="drop"), observed=True)["_y"]
+            r = (grp.agg(lambda s: s.value_counts(normalize=True).iloc[0]).mul(grp.size()).sum() / len(dd)) if task != "regression" else \
+                _np.sqrt(max(0.0, 1 - (dd["_y"] - grp.transform("mean")).var() / dd["_y"].var()))
+            if task != "regression":   # share of cases a single-variable lookup gets right, above the majority share
+                maj = dd["_y"].value_counts(normalize=True).iloc[0]
+                r = (r - maj) / (1 - maj) if maj < 1 else 0
+        if r > (0.95 if task == "regression" else 0.9):
+            solo.append(p)
+    checks.append(_row("A single predictor predicts the outcome almost perfectly", len(solo), None, not solo,
+                       f"{', '.join(solo)}: this is usually leakage (the predictor is measured after, or is part of, the outcome)."))
+    if not time_var:
+        key_cols = predictors + [outcome]
+        tr_set = set(map(tuple, d.iloc[tr_idx][key_cols].astype(str).values))
+        dup = sum(tuple(r) in tr_set for r in d.iloc[te_idx][key_cols].astype(str).values)
+        checks.append(_row("Test cases that also appear in the training cases", dup, None, dup <= 0.01 * len(te_idx),
+                           "Duplicate rows inflate the test score; remove duplicates in data preparation."))
+    cv_best = float(tab.loc[tab.model == chosen, f"cv_{metric}_mean"].iloc[0])
+    cv_se = float(tab.loc[tab.model == chosen, f"cv_{metric}_se"].iloc[0])
+    tol = 3 * cv_se + 0.02 * abs(cv_best) + 0.02 * abs(bsc[metric])   # noise in the CV score, on the outcome's scale
+    surprising = better(sc[metric], cv_best) and abs(sc[metric] - cv_best) > tol
+    checks.append(_row(f"Test {metric} far better than cross-validated {metric}", sc[metric] - cv_best, None, not surprising,
+                       "A lucky or leaky test set: check how the test cases were chosen and for duplicates."))
+    worse = better(cv_best, sc[metric]) and abs(sc[metric] - cv_best) > tol + 0.03 * abs(cv_best)
+    checks.append(_row(f"Test {metric} far worse than cross-validated {metric}", sc[metric] - cv_best, None, not worse,
+                       "The test cases differ from the training cases" + (" (the pattern changed over time)" if time_var else "")
+                       + "; the test score is the honest one."))
+
+    # 5. What the model relies on: permutation importance on the test cases
+    pi = permutation_importance(model, Xte, yte, scoring=scoring, n_repeats=10, random_state=seed)
+    imp = _pd.DataFrame({"predictor": predictors, "importance": _np.round(pi.importances_mean, 4),
+                         "sd": _np.round(pi.importances_std, 4)}).sort_values("importance", ascending=False)
+    save_table(imp, f"{key}_importance")
+    pos = imp.importance.clip(lower=0)
+    near_perfect = sc[metric] >= 0.97 if task != "regression" else sc["R2"] >= 0.95
+    dominant = [imp.predictor.iloc[0]] if near_perfect and pos.sum() > 0 and pos.iloc[0] >= 0.8 * pos.sum() else []
+    checks.append(_row("A near-perfect test score that rests on one predictor", pos.iloc[0] / pos.sum() if pos.sum() > 0 else 0,
+                       None, not dominant, f"{', '.join(dominant)}: real outcomes are rarely this predictable from one "
+                       "variable; check that it is measured before the outcome and is not a consequence of it."))
+    solo = list(dict.fromkeys(solo + dominant))
+    beats = diff and _np.percentile(diff, 2.5 if task != "regression" else 97.5) * sign > 0
+    checks.append(_row("The chosen model beats the baseline on the test cases (with no leaking predictor)",
+                       sc[metric] - bsc[metric], None, bool(beats) and not solo,
+                       f"The score comes from a leaking predictor ({', '.join(solo)}): remove it and run again; this score "
+                       "cannot be trusted." if solo else
+                       "The predictors add no reliable predictive value over the baseline in this data."))
+    save_table(_pd.DataFrame(checks), f"{key}_checks")
+    top = imp.head(12)
+    fig, ax = plt.subplots(figsize=(6, 3.8))
+    ax.barh(top.predictor[::-1], top.importance[::-1], xerr=top.sd[::-1], color="#2346c4")
+    ax.set_xlabel(f"drop in test {metric} when the predictor is shuffled" if task != "regression" else "rise in test RMSE when the predictor is shuffled")
+    ax.set_title(f"What the {chosen.lower()} relies on")
+    save_figure(fig, f"{key}_importance")
+
+    # 6. Partial dependence for the top numeric predictors (average prediction as one predictor varies)
+    tops = [p for p in imp.predictor if p in nums][:3]
+    if tops:
+        fig, axes = plt.subplots(1, len(tops), figsize=(3.2 * len(tops), 3.2), squeeze=False, sharey=True)   # one scale: sizes compare
+        sample = Xtr.sample(min(len(Xtr), 500), random_state=seed)
+        for ax, p in zip(axes[0], tops):
+            grid = _np.unique(_np.quantile(Xtr[p].dropna(), _np.linspace(0.05, 0.95, 15)))
+            vals = []
+            for g in grid:
+                s = sample.copy()
+                s[p] = g
+                vals.append(model.predict(s).mean() if task == "regression" else model.predict_proba(s)[:, -1].mean())
+            ax.plot(grid, vals, color="#2346c4")
+            ax.set_xlabel(p)
+        axes[0][0].set_ylabel(f"predicted {outcome}" if task == "regression" else f"P({outcome} = {classes[-1]})")
+        fig.suptitle("Partial dependence (association in this data, not a causal effect)")
+        save_figure(fig, f"{key}_dependence")
+
+    # 7. Fit on the test cases: actual vs predicted, or calibration
+    fig, ax = plt.subplots(figsize=(5, 4))
+    if task == "regression":
+        ax.scatter(yv, pred, s=10, alpha=0.5, color="#2346c4")
+        lims = [min(yv.min(), pred.min()), max(yv.max(), pred.max())]
+        ax.plot(lims, lims, color="#667085", lw=1)
+        ax.set_xlabel(f"actual {outcome}"); ax.set_ylabel("predicted"); ax.set_title("Test cases: actual vs predicted")
+    elif task == "binary":
+        p1 = proba[:, 1]
+        bins = _pd.qcut(p1, 10, duplicates="drop")
+        cal = _pd.DataFrame({"p": p1, "y": (yv == classes[1]).astype(float)}).groupby(bins, observed=True).mean()
+        ax.plot([0, 1], [0, 1], color="#667085", lw=1)
+        ax.plot(cal.p, cal.y, marker="o", color="#2346c4")
+        ax.set_xlabel("predicted probability"); ax.set_ylabel("observed share"); ax.set_title("Test cases: calibration")
+    else:
+        from sklearn.metrics import confusion_matrix
+        cm = confusion_matrix(yv, pred, labels=classes)
+        ax.imshow(cm, cmap="Blues")
+        ax.set_xticks(range(len(classes)), classes, rotation=45); ax.set_yticks(range(len(classes)), classes)
+        ax.set_xlabel("predicted"); ax.set_ylabel("actual"); ax.set_title("Test cases: confusion matrix")
+    save_figure(fig, f"{key}_fit")
+    return model

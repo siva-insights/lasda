@@ -22,6 +22,8 @@ ANALYSIS_PACKAGES = [
 ]
 # Installed only when a Parquet file is used (it alone is about 125 MB)
 PARQUET_PACKAGE = "pyarrow"
+# Installed only when a predictive analysis is included (about 45 MB)
+PREDICT_PACKAGE = "scikit-learn"
 # R packages LASDA installs (base R covers the statistics; these read Excel/SPSS/Stata files)
 R_PACKAGES = ["readxl", "haven"]
 
