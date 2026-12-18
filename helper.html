@@ -91,7 +91,6 @@
       </div>
       <div class="actions">
         <button class="primary" data-url="https://siva-insights.github.io/lasda/">Open LASDA</button>
-        <button class="ghost" data-url="http://localhost:8765/" title="The same LASDA page, served by this app (works offline and in Safari)">Open offline copy</button>
       </div>
     </section>
 
@@ -157,7 +156,7 @@
   }
 
   function comp(ok, name, detail, action) {
-    return `<div class="row"><span class="dot ${ok === true ? "ok" : ok === "wait" ? "wait" : "bad"}"></span>
+    return `<div class="row"><span class="dot ${ok === true ? "ok" : ok === "wait" ? "wait" : ok === null ? "" : "bad"}"></span>
       <div class="grow"><div class="name">${name}</div><div class="detail">${detail}</div></div>${action || ""}</div>`;
   }
   function jobOf(kind) { return state.jobs.find((j) => j.kind === kind && j.status === "running"); }
@@ -173,18 +172,28 @@
     $("#activity").innerHTML = running.map((j) => `<div class="row"><span class="dot wait"></span><div class="grow"><div class="name">${esc(KINDS[j.kind] || j.kind)}</div>
       <div class="detail">${esc(j.stage || "Working…")}</div><div class="progress"><div style="width:${Math.round((j.progress || 0.03) * 100)}%"></div></div></div></div>`).join("");
 
-    // Components
-    const py = jobOf("python_setup");
-    const rj = jobOf("r_packages");
+    // Components: Install opens the program's download page; installed ones show Ready, or Update when a newer one is out
+    const C = s.components, py = jobOf("python_setup"), rj = jobOf("r_packages");
+    const btn = (label, url, primary) => `<button class="${primary ? "primary" : ""}" data-url="${esc(url)}">${label}</button>`;
+    const ready = `<span class="detail" style="color:var(--success);font-weight:600">✓ Ready</span>`;
+    const o = C.ollama, r = C.r;
+    const upd = (name, have, latest) => `${esc(name)} ${esc(have)} installed · <strong>${esc(latest)} is available</strong>`;
     $("#components").innerHTML =
-      comp(s.ollama.running, "Ollama (runs local models)", s.ollama.running ? "Running" : s.ollama.installed ? "Installed but not running" : "Not installed",
-        s.ollama.running ? "" : s.ollama.installed ? `<button data-act="ollama">Start</button>` : `<button data-url="https://ollama.com/download">Download</button>`) +
-      comp(py ? "wait" : s.python.ok, "LASDA's Python (about 290 MB, installed once)",
-        py ? esc(py.stage || "Installing…") + `<div class="progress"><div style="width:${Math.round((py.progress || 0.05) * 100)}%"></div></div>` : esc(s.python.detail),
-        py || s.python.ok ? "" : `<button data-act="python">Install</button>`) +
-      comp(rj ? "wait" : s.r.ok ? true : s.r.path ? "wait" : false, "R (only for analyses in R)", rj ? esc(rj.stage) : esc(s.r.detail),
-        rj || s.r.ok ? "" : s.r.path ? `<button data-act="rpk">Install packages</button>` : `<button data-url="https://cloud.r-project.org">Get R</button>`) +
-      comp(s.stata.ok ? true : "wait", "Stata (only for analyses in Stata)", s.stata.ok ? esc(s.stata.detail) : "Not found. Needs a licensed Stata 16 or newer.", "");
+      comp(o.running ? true : o.installed ? "wait" : false, "Ollama (runs local models; not needed with a cloud key)",
+        o.running ? (o.update ? upd("Version", o.version, o.latest) : `Running${o.version ? " · version " + esc(o.version) : ""}`)
+          : o.starting ? "Starting…" : o.installed ? "Installed, not running" : "Not installed. After installing, LASDA starts it for you.",
+        o.running ? (o.update ? btn("Update", C.pages.ollama, true) : ready)
+          : o.starting ? "" : o.installed ? `<button data-act="ollama">Start</button>` : btn("Install", C.pages.ollama, true)) +
+      comp(py ? "wait" : C.python.ok, "LASDA's Python (about 290 MB, installed once)",
+        py ? esc(py.stage || "Installing…") + `<div class="progress"><div style="width:${Math.round((py.progress || 0.05) * 100)}%"></div></div>` : esc(C.python.detail),
+        py ? "" : C.python.ok ? ready : `<button class="primary" data-act="python">Install</button>`) +
+      comp(rj ? "wait" : r.ok ? true : r.installed ? "wait" : null, "R (only for analyses in R)",
+        rj ? esc(rj.stage) : r.update ? upd("R", r.version, r.latest) + (r.ok ? "" : " · " + esc(r.detail)) : r.installed ? esc(r.detail) : "Not installed",
+        rj ? "" : !r.installed ? btn("Install", C.pages.r) : !r.ok ? `<button data-act="rpk">Install packages</button>` : r.update ? btn("Update", C.pages.r, true) : ready) +
+      comp(C.stata.installed ? true : null, "Stata (only for analyses in Stata; needs a licence)",
+        C.stata.installed ? esc(C.stata.detail) : "Not installed", C.stata.installed ? ready : btn("Install", C.pages.stata)) +
+      comp(C.spss.installed ? true : null, "SPSS (optional; needs a licence)", esc(C.spss.detail),
+        C.spss.installed ? ready : btn("Install", C.pages.spss));
 
     // Models
     const rec = s.recommended, installed = s.models.map((m) => m.name);
@@ -197,7 +206,7 @@
     $("#models").innerHTML = (pulling.map((j) => `<div class="row"><span class="dot wait"></span><div class="grow"><div class="name">Downloading…</div>
         <div class="detail">${esc(j.stage)}</div><div class="progress"><div style="width:${Math.round((j.progress || 0) * 100)}%"></div></div></div></div>`).join("")) +
       (s.models.length ? s.models.map((m) => `<div class="row"><span class="dot ok"></span><div class="grow"><div class="name">${esc(m.name)}</div><div class="detail">${m.size_gb} GB</div></div>
-        <button class="danger" data-del="${esc(m.name)}">Delete</button></div>`).join("") : `<p class="hint">${s.ollama.running ? "No models installed yet. Install the recommended pair above." : "Start Ollama to see and install models."}</p>`);
+        <button class="danger" data-del="${esc(m.name)}">Delete</button></div>`).join("") : `<p class="hint">${s.ollama.running ? "No models installed yet. Install the recommended pair above." : s.ollama.installed ? "Ollama is starting; models appear here when it runs." : "Install Ollama (Components, above) to download models."}</p>`);
     $("#suggest").innerHTML = rec.others.map((m) => `<option value="${esc(m)}">`).join("");
   }
 

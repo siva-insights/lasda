@@ -98,6 +98,35 @@
     @media (hover: hover) and (pointer: fine) { .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     .btn-lg { min-height: 46px; padding: 10px 22px; font-size: var(--text-base); font-weight: 600; border-radius: var(--r-md); }
     .btn-sm { min-height: 32px; padding: 5px 11px; font-size: var(--text-sm); }
+    /* Upload arrow drawn in CSS (as in SEDG): the buttons rewrite their text while loading, which would drop an <svg> */
+    .btn-upload::before {
+      content: ""; width: 16px; height: 16px; flex: none; background-color: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15.5V4M7 9l5-5 5 5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    #loadConfigBtn { min-width: 178px; }
+    /* "?" help bubbles (as in SEDG): hover or focus shows the text, a click pins it, Esc or a click elsewhere closes it */
+    .tooltip {
+      position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+      width: 18px; height: 18px; margin: -4px 0 -4px 4px; vertical-align: 2px;
+      border-radius: 50%; border: 1.5px solid currentColor; color: var(--text-4);
+      font-size: 0.6875rem; font-weight: 700; line-height: 1; font-style: normal; cursor: help; user-select: none; -webkit-user-select: none;
+    }
+    .tooltip::after { content: ""; position: absolute; inset: -8px; }
+    .tooltip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .tooltip.is-open, .tooltip:hover { color: var(--accent); }
+    .tooltip .tooltip-text {
+      position: fixed; left: var(--tt-x, 12px); top: var(--tt-y, 12px); z-index: 1200;
+      width: max-content; max-width: min(340px, calc(100vw - 24px));
+      padding: 10px 12px; border-radius: var(--r-md); background: #101828; color: #f2f4f7;
+      box-shadow: 0 12px 32px rgba(16, 24, 40, 0.22);
+      font-size: var(--text-sm); font-weight: 400; line-height: 1.5; text-align: left; white-space: normal;
+      cursor: auto; pointer-events: none; opacity: 0; visibility: hidden; transform: scale(0.97);
+      transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out), visibility 0s linear 120ms;
+    }
+    .tooltip .tooltip-text strong { color: #fff; }
+    .tooltip.is-open .tooltip-text { opacity: 1; visibility: visible; transform: none; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s; }
+    .tooltip.is-open[data-pinned] .tooltip-text { pointer-events: auto; }
     .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-3); }
     .btn-danger-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--danger); }
     .icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; }
@@ -419,13 +448,7 @@
           </div>
 
           <div id="localBox" style="margin-top:16px">
-            <div class="download-grid">
-              <a class="download-card" href="https://ollama.com/download" target="_blank" rel="noopener">
-                <span class="download-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></span>
-                <span><div class="download-title">Download Ollama</div><div class="download-subtitle">ollama.com/download (free). Open it once installed.</div></span>
-              </a>
-            </div>
-            <div class="grid-2" style="margin-top:14px">
+            <div class="grid-2">
               <div>
                 <label for="localModel">Code model</label>
                 <select id="localModel"></select>
@@ -508,7 +531,12 @@
           <p class="panel-desc">Name the analysis, choose the folder with your data (CSV, TSV, Excel, Stata .dta, SPSS .sav; Parquet for Python) and write your hypotheses.</p>
         </div>
         <div class="panel-head-actions">
-          <button type="button" class="btn-sm" id="loadConfigBtn" title="Restore every input from a Download Analysis Info (.docx) file">Load Analysis Config</button>
+          <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Analysis Config</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Load Analysis Config">?
+            <span class="tooltip-text" role="tooltip">
+              Upload a <strong>Download Analysis Info</strong> file (.docx, made by LASDA in Step 4) to restore every input: the analysis name, LLM setup, language, folder, files, insights, hypotheses, instructions, preparation plan and analysis list. API keys are never in it, so paste yours again. Accepts only LASDA's Analysis Info .docx.
+            </span>
+          </span>
           <input type="file" id="configFile" accept=".docx" hidden>
         </div>
       </div>
@@ -716,7 +744,12 @@
           <p class="panel-desc">LASDA runs the finished code from a clean start, compares the robustness checks, and the writing model interprets the results in a Word report with the replication package.</p>
         </div>
         <div class="panel-head-actions">
-          <button type="button" class="btn-sm" id="ownResultsBtn" title="You ran the LASDA code yourself: choose that folder and LASDA writes the report from your results">Interpret results I ran myself</button>
+          <button type="button" class="btn-sm btn-upload" id="ownResultsBtn">Interpret results I ran myself</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Interpret results I ran myself">?
+            <span class="tooltip-text" role="tooltip">
+              You downloaded the code in Step 4 and ran it yourself. Choose the <strong>folder</strong> you unzipped the LASDA code package into (it holds <strong>analysis_plan.json</strong> and the script, and after your run an <strong>output</strong> folder with hypothesis_results.csv, tables and figures). A LASDA_outputs folder from an earlier run also works. LASDA reads your results without running anything and writes the Word report.
+            </span>
+          </span>
         </div>
       </div>
       <div class="panel-body">
@@ -936,7 +969,7 @@
       fill($("#localModel"), $("#localModel").value || saved.localModel, rec.code.name);
       fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
       const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
-      info.innerHTML = (!d.running ? "Ollama is not running. The LASDA Helper starts it when it opens." + refresh
+      info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
         : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (Models). " + pair + refresh
         : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (Models). ` + pair + refresh);
       if (fromLink) invalidate();
@@ -980,11 +1013,11 @@
     ul.hidden = false;
     ul.innerHTML = checks.map((c) => {
       const mark = c.ok === null ? '<span class="check-mark wait">…</span>' : c.ok ? '<span class="check-mark ok">✓</span>' : '<span class="check-mark bad">✕</span>';
-      const fixes = { ollama: '<a class="btn btn-sm" href="https://ollama.com/download" target="_blank" rel="noopener">Get Ollama</a>',
+      const fixes = { ollama: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
         pull: '<span class="hint" style="margin:0">In the LASDA Helper: Models</span>',
         python: '<span class="hint" style="margin:0">The LASDA Helper installs it</span>',
         r_packages: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
-        r: '<a class="btn btn-sm" href="https://cloud.r-project.org" target="_blank" rel="noopener">Get R</a>',
+        r: '<span class="hint" style="margin:0">In the LASDA Helper: Components</span>',
         stata: '<button type="button" class="btn-sm" data-fix="stata">Enter Stata path</button>' };
       return `<li>${mark}<div class="check-text"><div class="check-label">${esc(c.label)}</div><div class="check-detail">${esc(c.detail || "")}</div></div>${!c.ok && c.fix ? fixes[c.fix] || "" : ""}</li>`;
     }).join("");
@@ -1684,6 +1717,27 @@
   $("#loadConfigBtn").onclick = () => $("#configFile").click();
   $("#configFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadConfig(f); };
   $("#downloadInfoBtn").onclick = downloadInfo;
+
+  // ---------- "?" help bubbles: hover or focus shows, click pins, Esc or a click elsewhere closes ----------
+  function placeTip(tip) {
+    const box = tip.querySelector(".tooltip-text"), r = tip.getBoundingClientRect();
+    tip.classList.add("is-open");
+    const w = box.offsetWidth, h = box.offsetHeight;
+    const x = Math.max(12, Math.min(r.right - w, window.innerWidth - w - 12));
+    const y = r.bottom + 8 + h > window.innerHeight - 12 ? r.top - h - 8 : r.bottom + 8;
+    tip.style.setProperty("--tt-x", x + "px"); tip.style.setProperty("--tt-y", Math.max(12, y) + "px");
+  }
+  const closeTips = (except) => document.querySelectorAll(".tooltip.is-open").forEach((t) => { if (t !== except) { t.classList.remove("is-open"); delete t.dataset.pinned; } });
+  document.querySelectorAll(".tooltip").forEach((tip) => {
+    tip.addEventListener("mouseenter", () => { closeTips(tip); placeTip(tip); });
+    tip.addEventListener("mouseleave", () => { if (!tip.dataset.pinned) tip.classList.remove("is-open"); });
+    tip.addEventListener("focus", () => placeTip(tip));
+    tip.addEventListener("blur", () => { if (!tip.dataset.pinned) tip.classList.remove("is-open"); });
+    tip.addEventListener("click", (e) => { e.stopPropagation(); if (tip.dataset.pinned) { closeTips(); return; } closeTips(tip); tip.dataset.pinned = "1"; placeTip(tip); });
+  });
+  document.addEventListener("click", () => closeTips());
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTips(); });
+  window.addEventListener("scroll", () => closeTips(), { passive: true });
 
   // ---------- Cite this tool (as in SEDG) ----------
   const citeModal = $("#citationModal");

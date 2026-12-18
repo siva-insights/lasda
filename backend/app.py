@@ -9,12 +9,14 @@ import uuid
 import webbrowser
 from pathlib import Path
 
+import requests
+
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, components, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -101,23 +103,27 @@ def _start_setup(kind, fn, *args):
     return job
 
 
+_RECHECKED = set()
+
+
 @app.get("/helper/state", dependencies=guard)
 def helper_state():
-    running, _ = llm.ollama_status()
-    py = env_manager.python_status() if not _python_job_running() else {
-        "ok": False, "detail": "The LASDA Helper is installing it now (see its window)."} if not _python_job_running() else {"ok": False, "detail": "Installing…"}
-    r = env_manager.r_status()
-    st = env_manager.stata_status()
+    py = env_manager.python_status() if not _python_job_running() else {"ok": False, "detail": "Installing…"}
     jobs = []
     for j in JOBS.values():
         if j.status == "running" or time.time() - j.started < 600:
             jobs.append({"id": j.id, "kind": j.kind, "status": j.status, "stage": j.stage, "progress": j.progress,
                          "error": j.error})
+    for j in jobs:   # an R package install just finished: detect R again (once per job)
+        if j["kind"] == "r_packages" and j["status"] != "running" and j["id"] not in _RECHECKED:
+            _RECHECKED.add(j["id"])
+            components.invalidate()
+    comp = components.status(py)
     return {"version": LASDA_VERSION, "build_date": BUILD_DATE, "update": _update_view(),
-            "ollama": {"running": running, "installed": llm.ollama_installed()},
-            "models": llm.ollama_models_detail(), "recommended": llm.recommended_models(),
-            "python": py, "r": r, "stata": st, "jobs": sorted(jobs, key=lambda j: j["status"] != "running"),
-            "setup_jobs": SETUP_JOBS}
+            "components": comp, "ollama": comp["ollama"],
+            "models": llm.ollama_models_detail() if comp["ollama"]["running"] else [],
+            "recommended": llm.recommended_models(),
+            "jobs": sorted(jobs, key=lambda j: j["status"] != "running"), "setup_jobs": SETUP_JOBS}
 
 
 def _python_job_running():
@@ -126,7 +132,7 @@ def _python_job_running():
 
 
 OPENABLE_URLS = ("https://siva-insights.github.io/lasda", "http://localhost:", "https://ollama.com", "https://cloud.r-project.org",
-                 "https://github.com/siva-insights/lasda")
+                 "https://github.com/siva-insights/lasda", "https://www.stata.com/", "https://www.ibm.com/products/spss-statistics")
 
 
 class UrlBody(BaseModel):
@@ -138,13 +144,19 @@ def helper_open_url(req: UrlBody):
     """The helper window opens links in the default browser (only LASDA's own and its download pages)."""
     if not req.url.startswith(OPENABLE_URLS):
         _fail("Not an allowed link.")
-    webbrowser.open(req.url)
+    url = req.url
+    if url.startswith(LASDA_WEB):   # no internet: open the same page served by this app
+        try:
+            requests.head(LASDA_WEB, timeout=3)
+        except Exception:
+            url = f"http://localhost:{PORT}/"
+    webbrowser.open(url)
     return {"opened": True}
 
 
 @app.post("/helper/start-ollama", dependencies=guard)
 def helper_start_ollama():
-    return {"started": llm.start_ollama()}
+    return {"started": components.start_ollama()}
 
 
 class ModelName(BaseModel):
@@ -195,7 +207,7 @@ def setup_status(language: str = "python", provider: str = "ollama", model: str 
         running, installed = llm.ollama_status()
         checks.append({"id": "ollama", "label": "Ollama is running", "ok": running,
                        "detail": f"{len(installed)} model(s) installed" if running else
-                       "Install Ollama from ollama.com/download and open it.", "fix": None if running else "ollama"})
+                       "Install Ollama in the LASDA Helper app (Components); the helper starts it.", "fix": None if running else "ollama"})
         tags = {_model_tag(m) for m in installed}
         for role, name in (("Code model", model), ("Writing model", model2 or model)):
             has = bool(name) and _model_tag(name) in tags
@@ -229,7 +241,8 @@ def setup_r_packages():
 @app.get("/ollama/models", dependencies=guard)
 def ollama_models():
     running, installed = llm.ollama_status()
-    return {"running": running, "installed": installed, "recommended": llm.recommended_models(),
+    return {"running": running, "installed": installed, "ollama_installed": running or llm.ollama_installed(),
+            "recommended": llm.recommended_models(),
             "sizes": {m: llm.model_size_b(m) for m in installed}}
 
 
@@ -655,7 +668,7 @@ def _port_in_use():
 
 def _on_start():
     """What the helper does by itself at launch: start Ollama, install its Python once, look for updates."""
-    llm.start_ollama()
+    threading.Thread(target=components.watch_ollama, daemon=True).start()   # starts Ollama, checks versions
     if not env_manager.analysis_python() or not env_manager.python_status()["ok"]:
         _start_setup("python_setup", env_manager.setup_python_env)
     updater.background_loop(_quit, busy_jobs)

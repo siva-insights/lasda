@@ -174,8 +174,8 @@ def r_status():
     missing = [m for m in missing.strip().split(",") if m]
     if missing:
         return {"ok": False, "detail": f"R {version} found; missing packages: {', '.join(missing)}",
-                "path": rs, "missing_packages": missing}
-    return {"ok": True, "detail": f"R {version} with readxl and haven", "path": rs}
+                "path": rs, "missing_packages": missing, "version": version}
+    return {"ok": True, "detail": f"R {version} with readxl and haven", "path": rs, "version": version}
 
 
 def install_r_packages(job):
