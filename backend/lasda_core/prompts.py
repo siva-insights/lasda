@@ -104,6 +104,8 @@ PLAN_SCHEMA = """{
     {"id": "P1", "question": "what to predict for new cases, in plain words", "outcome": "exact variable name to predict",
      "predictors": ["exact variable names known BEFORE the outcome happens (never the outcome or parts of it)"],
      "time_var": "exact date/time variable if cases are ordered in time (the test cases are then the latest), else empty",
+     "kind": "predict (an outcome for new cases from predictors) | forecast (one outcome over time from its own past)",
+     "horizon": "forecast only: how many periods ahead, or empty", "agg": "forecast only: sum | mean per period",
      "suggested": false, "why": "one sentence"}
   ],
   "figures": ["one short description per figure"]
@@ -114,8 +116,8 @@ INSIGHTS = {
     "diagnostic": "Diagnostic (why did it happen?): the researcher's hypotheses tested formally -> the \"hypotheses\" list",
     "explore": ("Explore patterns (no hypothesis): segments, strongest associations, unusual cases, top drivers of an "
                 "outcome -> the \"explore\" list"),
-    "predictive": ("Predictive (what is likely to happen?): how well an outcome can be predicted for new cases, tested on "
-                   "held-out cases against a baseline -> the \"predictive\" list"),
+    "predictive": ("Predictive (what is likely to happen?): how well an outcome can be predicted for new cases, or a "
+                   "forecast of an outcome over time, tested on held-out data against a baseline -> the \"predictive\" list"),
 }
 
 
@@ -383,9 +385,9 @@ def narrative_part_prompt(part, plan, results_text, tables_text, data_summary, i
 {asks} Plain text, no markdown. Reply with one JSON object with exactly those keys."""
 
 
-def item_text_prompt(item, tables_text, instructions):
-    kind = "predictive" if "outcome" in item and "kind" not in item and "group_by" not in item else \
-        "exploratory" if "kind" in item else "descriptive"
+def item_text_prompt(item, list_key, tables_text, instructions):
+    kind = {"explore": "exploratory", "predictive": "forecast" if item.get("kind") == "forecast" else "predictive"}.get(
+        list_key, "descriptive")
     extra = {
         "exploratory": " These are exploratory findings: say which patterns held up in the confirmation half of the data "
                        "(column 'confirmed'), and that they suggest hypotheses to test on new data rather than prove anything.",
@@ -393,6 +395,10 @@ def item_text_prompt(item, tables_text, instructions):
                       "(table _test), whether it beats the baseline, which predictors matter most (table _importance), and "
                       "every check marked 'Check' (table _checks). Say that importance and partial dependence describe "
                       "associations the model uses, not effects of changing a predictor.",
+        "forecast": " Report which method was chosen (table _models), its error on the held-out recent periods next to "
+                    "the seasonal naive baseline (table _test; MASE below 1 means better than the baseline), the forecasts "
+                    "with their 80% and 95% intervals (table _forecast), and every check marked 'Check'. Say that forecasts "
+                    "assume the past pattern continues.",
         "descriptive": ""}[kind]
     return f"""Interpret this {kind} analysis for the report.
 

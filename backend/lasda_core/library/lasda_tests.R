@@ -531,3 +531,441 @@ lasda_explore <- function(item_id, kind, data, variables = names(data), outcome 
       las = 1, col = "#2346c4", xlab = "% of explained variance (Shapley)", main = sprintf("What drives %s (R2 = %.2f)", outcome, full)))
   } else stop(paste("Unknown exploration", kind))
 }
+
+# ---------- predictive (held-out test set, baseline, leakage checks) ----------
+# Same steps, tables and checks as the Python library. Uses glmnet (ridge/lasso) and ranger (random forest), which
+# LASDA installs on first use; gradient boosting is in the Python library only.
+
+.lasda_prep_fit <- function(train, preds) {
+  # Imputation values and category levels learned on the training cases only; returns a function that turns any
+  # rows into a numeric model matrix with the same columns
+  info <- lapply(preds, function(p) {
+    x <- train[[p]]
+    if (is.numeric(x)) list(num = TRUE, fill = stats::median(x, na.rm = TRUE))
+    else {
+      x <- as.character(x); tab <- sort(table(x), decreasing = TRUE)
+      lv <- names(tab)[tab >= 5]; if (!length(lv)) lv <- names(tab)[1]
+      list(num = FALSE, fill = names(tab)[1], levels = lv)
+    }
+  })
+  names(info) <- preds
+  function(d) {
+    cols <- lapply(preds, function(p) {
+      i <- info[[p]]; x <- d[[p]]
+      if (i$num) { x <- as.numeric(x); x[is.na(x)] <- i$fill; m <- matrix(x, ncol = 1, dimnames = list(NULL, p)); return(m) }
+      x <- as.character(x); x[is.na(x)] <- i$fill; x[!x %in% i$levels] <- i$levels[1]
+      m <- sapply(i$levels[-1], function(l) as.numeric(x == l))
+      if (!length(i$levels[-1])) return(NULL)
+      m <- matrix(m, nrow = length(x)); colnames(m) <- paste0(p, "_", i$levels[-1]); m
+    })
+    do.call(cbind, Filter(Negate(is.null), cols))
+  }
+}
+
+.lasda_auc <- function(y01, p) {
+  r <- rank(p); n1 <- sum(y01 == 1); n0 <- sum(y01 == 0)
+  if (!n1 || !n0) return(NA_real_)
+  (sum(r[y01 == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+}
+
+.lasda_pscore <- function(task, y, pred, proba, classes) {
+  if (task == "regression") {
+    return(c(RMSE = sqrt(mean((y - pred)^2)), MAE = mean(abs(y - pred)), R2 = 1 - sum((y - pred)^2) / sum((y - mean(y))^2)))
+  }
+  out <- c(accuracy = mean(pred == y), balanced_accuracy = mean(sapply(classes, function(c) if (any(y == c)) mean(pred[y == c] == c) else NA), na.rm = TRUE))
+  if (length(unique(y)) < 2) return(out)
+  if (task == "binary") {
+    p1 <- proba[, classes[2]]; y1 <- as.numeric(y == classes[2])
+    out <- c(out, AUC = .lasda_auc(y1, p1), Brier = mean((p1 - y1)^2))
+  } else {
+    out <- c(out, AUC = mean(sapply(classes, function(c) .lasda_auc(as.numeric(y == c), proba[, c])), na.rm = TRUE))
+  }
+  out
+}
+
+.lasda_pmodels <- function(task) {
+  fam <- if (task == "regression") "gaussian" else if (task == "binary") "binomial" else "multinomial"
+  glm_fit <- function(alpha) function(X, y, seed) {
+    set.seed(seed)
+    f <- glmnet::cv.glmnet(X, if (task == "regression") y else factor(y), family = fam, alpha = alpha, nfolds = 5)
+    function(Xn) {
+      if (task == "regression") return(list(pred = as.numeric(stats::predict(f, Xn, s = "lambda.min"))))
+      pr <- stats::predict(f, Xn, s = "lambda.min", type = "response")
+      pr <- if (task == "binary") cbind(1 - as.numeric(pr), as.numeric(pr)) else pr[, , 1]
+      colnames(pr) <- levels(factor(y)); list(pred = colnames(pr)[max.col(pr, ties.method = "first")], proba = pr)
+    }
+  }
+  base <- function(X, y, seed) {
+    if (task == "regression") { m <- mean(y); return(function(Xn) list(pred = rep(m, nrow(Xn)))) }
+    pr <- prop.table(table(factor(y))); top <- names(pr)[which.max(pr)]
+    function(Xn) list(pred = rep(top, nrow(Xn)), proba = matrix(rep(as.numeric(pr), each = nrow(Xn)), nrow(Xn), dimnames = list(NULL, names(pr))))
+  }
+  rf <- function(X, y, seed) {
+    d <- data.frame(X, check.names = TRUE); d$.y <- if (task == "regression") y else factor(y)
+    f <- ranger::ranger(.y ~ ., data = d, num.trees = 200, min.node.size = 5, seed = seed,
+                        probability = task != "regression", num.threads = 1)
+    function(Xn) {
+      p <- stats::predict(f, data.frame(Xn, check.names = TRUE))$predictions
+      if (task == "regression") return(list(pred = as.numeric(p)))
+      list(pred = colnames(p)[max.col(p, ties.method = "first")], proba = p)
+    }
+  }
+  if (task == "regression")
+    return(list("Baseline (training mean)" = base, "Ridge regression" = glm_fit(0), "Lasso regression" = glm_fit(1), "Random forest" = rf))
+  list("Baseline (most common class)" = base, "Logistic regression (ridge)" = glm_fit(0), "Random forest" = rf)
+}
+
+lasda_predict <- function(item_id, data, outcome, predictors = setdiff(names(data), outcome), time_var = NULL,
+                          test_share = 0.2, folds = 5) {
+  # Predict an outcome for cases the model has not seen, honestly: test cases set aside first (random, stratified, or
+  # the latest by time_var); models compared by k-fold CV on the training cases with preprocessing learned inside each
+  # fold; the simplest model within one standard error of the best is chosen and scored once on the test cases next
+  # to a baseline, with bootstrap 95% CIs; leakage checks; permutation importance; partial dependence.
+  for (pk in c("glmnet", "ranger")) if (!requireNamespace(pk, quietly = TRUE))
+    stop("The R package ", pk, " is needed for predictive analysis: install.packages(\"", pk, "\")")
+  key <- tolower(item_id)
+  seed <- if (exists("SEED")) SEED else 42
+  set.seed(seed)
+  if (!outcome %in% names(data)) stop("Not in the data: ", outcome)
+  predictors <- unique(Filter(function(p) p %in% names(data) && p != outcome && !identical(p, time_var) && !grepl("_outlier$", p), predictors))
+  d <- data[!is.na(data[[outcome]]), c(outcome, predictors, time_var), drop = FALSE]
+  predictors <- Filter(function(p) any(!is.na(d[[p]])), predictors)
+  yr <- d[[outcome]]
+  task <- if (is.numeric(yr) && length(unique(yr)) > 2) "regression" else if (length(unique(yr)) == 2) "binary" else "multiclass"
+  y <- if (task == "regression") as.numeric(yr) else as.character(yr)
+  classes <- if (task == "regression") NULL else sort(unique(y))
+  if (task != "regression" && min(table(y)) < 10) stop(outcome, ": every category needs at least 10 cases to predict it; merge rare categories.")
+  n <- nrow(d)
+
+  # 1. Set the test cases aside
+  if (!is.null(time_var)) {
+    tt <- d[[time_var]]; if (!is.numeric(tt)) tt <- as.numeric(as.Date(as.character(tt)))
+    ord <- order(tt); cut <- round(n * (1 - test_share)); tr <- ord[seq_len(cut)]; te <- ord[(cut + 1):n]
+    split_text <- sprintf("latest %.0f%% of cases by %s (training on earlier cases only)", 100 * test_share, time_var)
+  } else {
+    idx <- sample(n)
+    if (task != "regression") {
+      te <- unlist(lapply(classes, function(c) { i <- idx[y[idx] == c]; i[seq_len(max(1, round(length(i) * test_share)))] }))
+      tr <- setdiff(idx, te)
+    } else { nt <- round(n * test_share); te <- idx[seq_len(nt)]; tr <- idx[-seq_len(nt)] }
+    split_text <- sprintf("random %.0f%% of cases%s", 100 * test_share, if (task != "regression") " (stratified by outcome)" else "")
+  }
+  Dtr <- d[tr, , drop = FALSE]; Dte <- d[te, , drop = FALSE]; ytr <- y[tr]; yte <- y[te]
+  metric <- if (task == "regression") "RMSE" else "AUC"
+  sign <- if (task == "regression") -1 else 1
+  better <- function(a, b) if (task == "regression") a < b else a > b
+
+  # 2. Compare models by cross-validation on the training cases only (preprocessing learned inside each fold)
+  ntr <- length(tr)
+  fold_of <- if (!is.null(time_var)) {
+    blk <- cut(seq_len(ntr), folds + 1, labels = FALSE); blk   # expanding window: train on blocks 1..k, test on k+1
+  } else if (task != "regression") {
+    f <- integer(ntr); for (c in classes) { i <- which(ytr == c); f[i] <- sample(rep_len(seq_len(folds), length(i))) }; f
+  } else sample(rep_len(seq_len(folds), ntr))
+  models <- .lasda_pmodels(task)
+  fit_predict <- function(m, A, ya, B) {
+    prep <- .lasda_prep_fit(A, predictors)
+    pf <- models[[m]](prep(A), ya, seed)
+    pf(prep(B))
+  }
+  rows <- lapply(names(models), function(m) {
+    ks <- if (!is.null(time_var)) seq_len(folds) else seq_len(folds)
+    s <- sapply(ks, function(k) {
+      tri <- if (!is.null(time_var)) which(fold_of <= k) else which(fold_of != k)
+      tei <- if (!is.null(time_var)) which(fold_of == k + 1) else which(fold_of == k)
+      r <- fit_predict(m, Dtr[tri, , drop = FALSE], ytr[tri], Dtr[tei, , drop = FALSE])
+      .lasda_pscore(task, ytr[tei], r$pred, r$proba, classes)[[metric]]
+    })
+    data.frame(model = m, mean = round(mean(s, na.rm = TRUE), 4), se = round(stats::sd(s, na.rm = TRUE) / sqrt(sum(!is.na(s))), 4))
+  })
+  tab <- do.call(rbind, rows)
+  cand <- tab[-1, ]
+  best <- cand[if (task == "regression") which.min(cand$mean) else which.max(cand$mean), ]
+  limit <- best$mean - sign * best$se
+  chosen <- cand$model[which(!sapply(cand$mean, function(v) better(limit, v)))[1]]
+  out_tab <- data.frame(model = tab$model, tab$mean, tab$se, chosen = tab$model == chosen)
+  names(out_tab)[2:3] <- c(paste0("cv_", metric, "_mean"), paste0("cv_", metric, "_se"))
+  save_table(out_tab, paste0(key, "_models"))
+
+  # 3. Score the chosen model and the baseline once on the test cases
+  prep <- .lasda_prep_fit(Dtr, predictors)
+  Xtr <- prep(Dtr); Xte <- prep(Dte)
+  model <- models[[chosen]](Xtr, ytr, seed); basem <- models[[1]](Xtr, ytr, seed)
+  r <- model(Xte); b <- basem(Xte); rt <- model(Xtr)
+  sc <- .lasda_pscore(task, yte, r$pred, r$proba, classes); bsc <- .lasda_pscore(task, yte, b$pred, b$proba, classes)
+  trn <- .lasda_pscore(task, ytr, rt$pred, rt$proba, classes)
+  boots <- matrix(NA, 1000, length(sc), dimnames = list(NULL, names(sc))); diff <- rep(NA, 1000)
+  for (i in 1:1000) {
+    j <- sample(length(yte), replace = TRUE)
+    if (task != "regression" && length(unique(yte[j])) < length(classes)) next
+    s1 <- .lasda_pscore(task, yte[j], r$pred[j], if (is.null(r$proba)) NULL else r$proba[j, , drop = FALSE], classes)
+    s0 <- .lasda_pscore(task, yte[j], b$pred[j], if (is.null(b$proba)) NULL else b$proba[j, , drop = FALSE], classes)
+    boots[i, ] <- s1[names(sc)]; diff[i] <- s1[[metric]] - s0[[metric]]
+  }
+  q <- function(x) stats::quantile(x, c(0.025, 0.975), na.rm = TRUE)
+  test <- do.call(rbind, lapply(names(sc), function(k) data.frame(metric = k, chosen_model = round(sc[[k]], 4),
+    ci_lower = round(q(boots[, k])[[1]], 4), ci_upper = round(q(boots[, k])[[2]], 4), baseline = round(bsc[[k]], 4),
+    training_cases = round(trn[[k]], 4))))
+  test <- rbind(test, data.frame(metric = paste(metric, "gain over baseline"), chosen_model = round(sc[[metric]] - bsc[[metric]], 4),
+    ci_lower = round(q(diff)[[1]], 4), ci_upper = round(q(diff)[[2]], 4), baseline = NA, training_cases = NA))
+  test <- cbind(model = chosen, test, n_train = length(ytr), n_test = length(yte), test_set = split_text)
+  save_table(test, paste0(key, "_test"))
+
+  # 4. Leakage and overfitting checks
+  checks <- list()
+  hit <- Filter(function(p) grepl(tolower(outcome), tolower(p), fixed = TRUE), predictors)
+  checks[[1]] <- .lasda_row("Predictor names that contain the outcome name", length(hit), NA, !length(hit),
+    paste0(paste(hit, collapse = ", "), ": make sure these are not the outcome itself or computed from it."))
+  id_like <- function(p) {
+    s <- stats::na.omit(d[[p]]); nm <- tolower(p)
+    if (nm == "id" || grepl("_id$", nm) || grepl("^id_", nm)) return(TRUE)
+    if (!length(s) || length(unique(s)) < 0.95 * length(s)) return(FALSE)
+    if (!is.numeric(s)) return(TRUE)
+    all(s == round(s)) && max(s) - min(s) + 1 == length(unique(s))
+  }
+  ids <- Filter(id_like, predictors)
+  checks[[2]] <- .lasda_row("ID-like predictors (a different value for almost every case)", length(ids), NA, !length(ids),
+    paste0(paste(ids, collapse = ", "), ": identifiers do not generalise; remove them from the predictors."))
+  solo <- Filter(function(p) {
+    dd <- stats::na.omit(data.frame(x = d[[p]], y = y))
+    if (nrow(dd) < 20) return(FALSE)
+    if (task == "regression" && is.numeric(dd$x)) return(abs(stats::cor(dd$x, dd$y)) > 0.95)
+    g <- if (is.numeric(dd$x) && length(unique(dd$x)) > 20) cut(rank(dd$x, ties.method = "first"), 20) else as.character(dd$x)
+    if (task == "regression") return(sqrt(max(0, 1 - stats::var(dd$y - stats::ave(dd$y, g)) / stats::var(dd$y))) > 0.95)
+    hitr <- sum(tapply(dd$y, g, function(v) max(table(v)))) / nrow(dd)
+    maj <- max(table(dd$y)) / nrow(dd)
+    maj < 1 && (hitr - maj) / (1 - maj) > 0.9
+  }, predictors)
+  checks[[3]] <- .lasda_row("A single predictor predicts the outcome almost perfectly", length(solo), NA, !length(solo),
+    paste0(paste(solo, collapse = ", "), ": this is usually leakage (the predictor is measured after, or is part of, the outcome)."))
+  if (is.null(time_var)) {
+    keyc <- c(predictors, outcome)
+    trk <- do.call(paste, c(lapply(Dtr[keyc], as.character), sep = "\r"))
+    dup <- sum(do.call(paste, c(lapply(Dte[keyc], as.character), sep = "\r")) %in% trk)
+    checks[[length(checks) + 1]] <- .lasda_row("Test cases that also appear in the training cases", dup, NA, dup <= 0.01 * length(te),
+      "Duplicate rows inflate the test score; remove duplicates in data preparation.")
+  }
+  cv_best <- tab$mean[tab$model == chosen]; cv_se <- tab$se[tab$model == chosen]
+  tol <- 3 * cv_se + 0.02 * abs(cv_best) + 0.02 * abs(bsc[[metric]])
+  checks[[length(checks) + 1]] <- .lasda_row(sprintf("Test %s far better than cross-validated %s", metric, metric), sc[[metric]] - cv_best, NA,
+    !(better(sc[[metric]], cv_best) && abs(sc[[metric]] - cv_best) > tol),
+    "A lucky or leaky test set: check how the test cases were chosen and for duplicates.")
+  checks[[length(checks) + 1]] <- .lasda_row(sprintf("Test %s far worse than cross-validated %s", metric, metric), sc[[metric]] - cv_best, NA,
+    !(better(cv_best, sc[[metric]]) && abs(sc[[metric]] - cv_best) > tol + 0.03 * abs(cv_best)),
+    paste0("The test cases differ from the training cases", if (!is.null(time_var)) " (the pattern changed over time)" else "",
+           "; the test score is the honest one."))
+
+  # 5. Permutation importance on the test cases
+  imp <- do.call(rbind, lapply(predictors, function(p) {
+    drops <- sapply(1:10, function(i) {
+      D2 <- Dte; D2[[p]] <- D2[[p]][sample(nrow(D2))]
+      r2 <- model(prep(D2)); s2 <- .lasda_pscore(task, yte, r2$pred, r2$proba, classes)[[metric]]
+      sign * (sc[[metric]] - s2)
+    })
+    data.frame(predictor = p, importance = round(mean(drops), 4), sd = round(stats::sd(drops), 4))
+  }))
+  imp <- imp[order(-imp$importance), ]
+  save_table(imp, paste0(key, "_importance"))
+  pos <- pmax(imp$importance, 0)
+  near <- if (task == "regression") sc[["R2"]] >= 0.95 else sc[[metric]] >= 0.97
+  dominant <- if (near && sum(pos) > 0 && pos[1] >= 0.8 * sum(pos)) imp$predictor[1] else character(0)
+  checks[[length(checks) + 1]] <- .lasda_row("A near-perfect test score that rests on one predictor", if (sum(pos) > 0) pos[1] / sum(pos) else 0,
+    NA, !length(dominant), paste0(paste(dominant, collapse = ", "), ": real outcomes are rarely this predictable from one variable; ",
+                                  "check that it is measured before the outcome and is not a consequence of it."))
+  solo <- unique(c(solo, dominant))
+  beats <- if (task == "regression") q(diff)[[2]] < 0 else q(diff)[[1]] > 0
+  checks[[length(checks) + 1]] <- .lasda_row("The chosen model beats the baseline on the test cases (with no leaking predictor)",
+    sc[[metric]] - bsc[[metric]], NA, isTRUE(beats) && !length(solo),
+    if (length(solo)) paste0("The score comes from a leaking predictor (", paste(solo, collapse = ", "), "): remove it and run again; this score cannot be trusted.")
+    else "The predictors add no reliable predictive value over the baseline in this data.")
+  save_table(do.call(rbind, checks), paste0(key, "_checks"))
+  top <- utils::head(imp, 12)
+  save_figure(paste0(key, "_importance"), function() {
+    graphics::par(mar = c(4, 10, 3, 1))
+    graphics::barplot(rev(top$importance), names.arg = rev(top$predictor), horiz = TRUE, las = 1, col = "#2346c4",
+      xlab = if (task == "regression") "rise in test RMSE when the predictor is shuffled" else paste("drop in test", metric, "when the predictor is shuffled"),
+      main = paste("What the", tolower(chosen), "relies on"))
+  })
+
+  # 6. Partial dependence for the top numeric predictors (one shared scale)
+  tops <- utils::head(Filter(function(p) is.numeric(d[[p]]), imp$predictor), 3)
+  if (length(tops)) {
+    smp <- Dtr[sample(nrow(Dtr), min(nrow(Dtr), 500)), , drop = FALSE]
+    curves <- lapply(tops, function(p) {
+      grid <- unique(stats::quantile(Dtr[[p]], seq(0.05, 0.95, length.out = 15), na.rm = TRUE))
+      v <- sapply(grid, function(g) { s <- smp; s[[p]] <- g; r2 <- model(prep(s))
+        if (task == "regression") mean(r2$pred) else mean(r2$proba[, ncol(r2$proba)]) })
+      list(p = p, grid = grid, v = v)
+    })
+    yl <- range(unlist(lapply(curves, `[[`, "v")))
+    save_figure(paste0(key, "_dependence"), function() {
+      graphics::par(mfrow = c(1, length(curves)), oma = c(0, 0, 2, 0))
+      for (cv in curves) graphics::plot(cv$grid, cv$v, type = "l", col = "#2346c4", lwd = 2, ylim = yl, xlab = cv$p,
+        ylab = if (task == "regression") paste("predicted", outcome) else paste0("P(", outcome, " = ", utils::tail(classes, 1), ")"))
+      graphics::mtext("Partial dependence (association in this data, not a causal effect)", outer = TRUE)
+    }, width = 3.2 * length(curves) + 1, height = 3.6)
+  }
+
+  # 7. Fit on the test cases
+  save_figure(paste0(key, "_fit"), function() {
+    if (task == "regression") {
+      graphics::plot(yte, r$pred, pch = 16, cex = 0.6, col = grDevices::adjustcolor("#2346c4", 0.5),
+        xlab = paste("actual", outcome), ylab = "predicted", main = "Test cases: actual vs predicted"); graphics::abline(0, 1, col = "#667085")
+    } else if (task == "binary") {
+      p1 <- r$proba[, classes[2]]; br <- unique(stats::quantile(p1, seq(0, 1, 0.1)))
+      g <- cut(p1, br, include.lowest = TRUE)
+      graphics::plot(tapply(p1, g, mean), tapply(yte == classes[2], g, mean), type = "b", pch = 16, col = "#2346c4",
+        xlim = c(0, 1), ylim = c(0, 1), xlab = "predicted probability", ylab = "observed share", main = "Test cases: calibration")
+      graphics::abline(0, 1, col = "#667085")
+    } else {
+      cm <- table(factor(yte, classes), factor(r$pred, classes))
+      graphics::image(seq_along(classes), seq_along(classes), t(cm)[, rev(seq_along(classes))], col = grDevices::hcl.colors(20, "Blues", rev = TRUE),
+        axes = FALSE, xlab = "predicted", ylab = "actual", main = "Test cases: confusion matrix")
+      graphics::axis(1, seq_along(classes), classes); graphics::axis(2, seq_along(classes), rev(classes), las = 1)
+    }
+  })
+  invisible(model)
+}
+
+# ---------- forecasting (one series over time; base R: arima and HoltWinters) ----------
+
+.lasda_period <- function(t, f) {
+  switch(f, D = t, W = t - (as.integer(format(t, "%u")) - 1),
+         M = as.Date(format(t, "%Y-%m-01")),
+         Q = as.Date(sprintf("%s-%02d-01", format(t, "%Y"), (as.integer(format(t, "%m")) - 1) %/% 3 * 3 + 1)),
+         Y = as.Date(format(t, "%Y-01-01")))
+}
+.lasda_plabel <- function(p, f) switch(f, D = format(p), W = format(p), M = format(p, "%Y-%m"),
+  Q = paste0(format(p, "%Y"), "-Q", (as.integer(format(p, "%m")) - 1) %/% 3 + 1), Y = format(p, "%Y"))
+.lasda_pby <- c(D = "day", W = "week", M = "month", Q = "quarter", Y = "year")
+
+lasda_forecast <- function(item_id, data, outcome, time_var, horizon = NULL, agg = "sum", freq = NULL, origins = 3) {
+  # Forecast one series honestly: the outcome summed (or averaged) per period; the last `horizon` periods held out;
+  # naive, seasonal naive, exponential smoothing (Holt-Winters) and ARIMA compared by rolling origin on the earlier
+  # periods; the best scored once on the held-out periods next to the seasonal naive baseline; then refitted on all
+  # periods to forecast ahead with 80% and 95% intervals. Same tables and figure as the Python library.
+  key <- tolower(item_id)
+  d <- data[!is.na(data[[outcome]]) & !is.na(data[[time_var]]), c(time_var, outcome)]
+  tt <- d[[time_var]]
+  t <- if (is.numeric(tt) && all(tt >= 1000 & tt <= 3000) && all(tt == round(tt))) as.Date(paste0(tt, "-01-01")) else as.Date(as.character(tt))
+  d <- d[!is.na(t), ]; t <- t[!is.na(t)]
+  if (is.null(freq)) {
+    freq <- "Y"
+    for (f in c("D", "W", "M", "Q", "Y")) {
+      p <- .lasda_period(t, f); span <- length(seq(min(p), max(p), by = .lasda_pby[[f]]))
+      if (length(unique(p)) >= 0.9 * span) { freq <- f; break }
+    }
+  }
+  unit <- .lasda_pby[[freq]]; m <- c(D = 7, W = 52, M = 12, Q = 4, Y = 1)[[freq]]
+  p <- .lasda_period(t, freq)
+  s <- tapply(d[[outcome]], p, if (agg == "mean") mean else sum)
+  full <- seq(min(p), max(p), by = unit)
+  y_all <- as.numeric(s[format(full)]); filled <- sum(is.na(y_all))
+  if (filled) y_all <- stats::approx(seq_along(y_all), y_all, seq_along(y_all), rule = 2)$y
+  n <- length(y_all)
+  if (n < 12) stop(outcome, ": ", n, " ", unit, "s is too short to forecast honestly (needs at least 12).")
+  seasonal <- m > 1 && n >= 3 * m
+  h <- if (!is.null(horizon)) horizon else if (m > 1 && m <= 12) m else if (m == 1) 4 else min(m, 13)
+  h <- max(1, min(h, n %/% 4))
+  lag <- if (seasonal) m else 1
+  aorder <- NULL
+  naive <- function(y, h) list(f = rep(utils::tail(y, 1), h), se = stats::sd(diff(y)) * sqrt(seq_len(h)))
+  snaive <- function(y, h) {
+    if (!seasonal) return(naive(y, h))
+    e <- y[(m + 1):length(y)] - y[1:(length(y) - m)]
+    list(f = rep_len(utils::tail(y, m), h), se = stats::sd(e) * sqrt(floor((seq_len(h) - 1) / m) + 1))
+  }
+  hw <- function(y, h) {
+    fit <- stats::HoltWinters(stats::ts(y, frequency = if (seasonal) m else 1), gamma = if (seasonal) NULL else FALSE)
+    pr <- stats::predict(fit, h, prediction.interval = TRUE, level = 0.95)
+    list(f = as.numeric(pr[, "fit"]), se = as.numeric(pr[, "upr"] - pr[, "fit"]) / 1.96)
+  }
+  sarg <- if (seasonal && m <= 12) list(order = c(0, 1, 1), period = m) else list(order = c(0, 0, 0))
+  ar <- function(y, h) {
+    if (is.null(aorder)) {   # the order is chosen once, by AIC on the training periods
+      best <- NULL; bestaic <- Inf
+      for (pp in 0:2) for (dd in 0:1) for (qq in 0:1) {
+        f <- tryCatch(suppressWarnings(stats::arima(y, order = c(pp, dd, qq), seasonal = sarg, method = "ML")), error = function(e) NULL)
+        if (!is.null(f) && f$aic < bestaic) { bestaic <- f$aic; best <- c(pp, dd, qq) }
+      }
+      aorder <<- best
+    }
+    pr <- stats::predict(suppressWarnings(stats::arima(y, order = aorder, seasonal = sarg, method = "ML")), n.ahead = h)
+    list(f = as.numeric(pr$pred), se = as.numeric(pr$se))
+  }
+  methods <- list("Naive (last value)" = naive)
+  if (seasonal) methods[["Seasonal naive (same period last cycle)"]] <- snaive
+  methods[["Exponential smoothing (Holt-Winters)"]] <- hw
+  methods[["ARIMA (order chosen by AIC)"]] <- ar
+  train <- y_all[1:(n - h)]; test <- y_all[(n - h + 1):n]
+  scale <- mean(abs(diff(train, lag = lag))); if (!is.finite(scale) || scale == 0) scale <- 1
+  invisible(tryCatch(ar(train, 1), error = function(e) NULL))
+
+  # 1. Rolling origin on the training periods
+  starts <- Filter(function(st) st >= max(2 * lag + 2, 8), length(train) - h * (origins:1))
+  tab <- do.call(rbind, lapply(names(methods), function(nm) {
+    errs <- sapply(starts, function(st) tryCatch({
+      fc <- methods[[nm]](train[1:st], h)$f; obs <- train[(st + 1):min(st + h, length(train))]
+      mean(abs(obs - fc[seq_along(obs)]))
+    }, error = function(e) NA))
+    data.frame(method = nm, rolling_origin_MAE = if (all(is.na(errs))) NA else round(mean(errs, na.rm = TRUE), 4),
+               origins = length(starts), chosen = FALSE,
+               detail = if (nm == "ARIMA (order chosen by AIC)" && !is.null(aorder))
+                 paste0("order (", paste(aorder, collapse = " "), ")", if (seasonal && m <= 12) paste0(" with seasonal (0 1 1) every ", m) else "") else "")
+  }))
+  ok <- tab[!is.na(tab$rolling_origin_MAE), ]
+  chosen <- if (nrow(ok)) ok$method[which.min(ok$rolling_origin_MAE)] else "Naive (last value)"
+  tab$chosen <- tab$method == chosen
+  save_table(tab, paste0(key, "_models"))
+
+  # 2. Held-out periods
+  base_name <- if (seasonal) "Seasonal naive (same period last cycle)" else "Naive (last value)"
+  r <- methods[[chosen]](train, h); b <- methods[[base_name]](train, h)
+  score <- function(f) c(MAE = mean(abs(test - f)), RMSE = sqrt(mean((test - f)^2)), MASE = mean(abs(test - f)) / scale)
+  sc <- score(r$f); bsc <- score(b$f)
+  cover <- if (all(is.finite(r$se))) mean(abs(test - r$f) <= 1.96 * r$se) else NA
+  labels <- .lasda_plabel(full, freq)
+  tt2 <- data.frame(method = chosen, metric = c(names(sc), "95% interval coverage of held-out periods"),
+                    chosen_method = round(c(sc, cover), 4), baseline = c(round(bsc, 4), NA), baseline_method = base_name,
+                    held_out = sprintf("last %d %ss (%s to %s)", h, unit, labels[n - h + 1], labels[n]))
+  save_table(tt2, paste0(key, "_test"))
+
+  # 3. Forecast ahead from all periods
+  fut <- methods[[chosen]](y_all, h)
+  ahead <- seq(max(full), by = unit, length.out = h + 1)[-1]
+  fdf <- data.frame(period = .lasda_plabel(ahead, freq), forecast = round(fut$f, 4),
+                    lower_80 = round(fut$f - 1.2816 * fut$se, 4), upper_80 = round(fut$f + 1.2816 * fut$se, 4),
+                    lower_95 = round(fut$f - 1.96 * fut$se, 4), upper_95 = round(fut$f + 1.96 * fut$se, 4))
+  names(fdf)[1] <- unit
+  save_table(fdf, paste0(key, "_forecast"))
+
+  # 4. Checks
+  checks <- rbind(
+    .lasda_row("Length of the series", n, NA, if (m > 1) n >= max(24, 2 * m + h) else n >= 15,
+      sprintf("Only %d %ss: forecasts and their intervals are unreliable; seasonality needs at least 2-3 full cycles.", n, unit)),
+    .lasda_row("Missing periods filled by interpolation", filled, NA, filled <= 0.05 * n,
+      sprintf("%d of %d %ss had no data and were interpolated; check whether they are true zeros or gaps.", filled, n, unit)),
+    .lasda_row("The chosen method beats the baseline on the held-out periods", sc[["MAE"]] - bsc[["MAE"]], NA, sc[["MAE"]] < bsc[["MAE"]],
+      if (chosen == base_name) "No method beat the simple baseline in the rolling-origin comparison, so the baseline forecast is shown: the series has no pattern beyond its last values."
+      else "The simple baseline forecasts as well on the held-out periods: treat these forecasts with caution."),
+    .lasda_row("Held-out periods inside the 95% intervals", cover, NA, is.na(cover) || cover >= 0.7,
+      "Fewer held-out values fell inside the intervals than expected: the intervals are too narrow."))
+  save_table(checks, paste0(key, "_checks"))
+
+  # 5. Figure
+  save_figure(paste0(key, "_forecast"), function() {
+    x <- seq_len(n); xf <- n + seq_len(h)
+    graphics::plot(x, y_all, type = "l", col = "#344054", xlim = c(1, n + h),
+      ylim = range(c(y_all, fut$f - 1.96 * fut$se, fut$f + 1.96 * fut$se)), xaxt = "n", xlab = "", ylab = outcome,
+      main = sprintf("%s: forecast for the next %d %ss", outcome, h, unit))
+    graphics::polygon(c(xf, rev(xf)), c(fut$f - 1.96 * fut$se, rev(fut$f + 1.96 * fut$se)), col = grDevices::adjustcolor("#2346c4", 0.15), border = NA)
+    graphics::polygon(c(xf, rev(xf)), c(fut$f - 1.2816 * fut$se, rev(fut$f + 1.2816 * fut$se)), col = grDevices::adjustcolor("#2346c4", 0.25), border = NA)
+    graphics::lines(xf, fut$f, col = "#2346c4", lwd = 2)
+    graphics::lines((n - h + 1):n, r$f, col = "#b54708", lty = 2)
+    at <- unique(round(seq(1, n + h, length.out = 6)))
+    graphics::axis(1, at, c(labels, .lasda_plabel(ahead, freq))[at], las = 2, cex.axis = 0.7)
+    graphics::legend("topleft", c(paste(outcome, "(", agg, "per", unit, ")"), "held-out test forecast", "forecast with 80% / 95% intervals"),
+      col = c("#344054", "#b54708", "#2346c4"), lty = c(1, 2, 1), bty = "n", cex = 0.7)
+  }, width = 7, height = 4)
+  invisible(fdf)
+}

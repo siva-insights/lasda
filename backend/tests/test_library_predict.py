@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from lasda_core import codegen  # noqa: E402
+from lasda_core import codegen, env_manager  # noqa: E402
 
 pytest.importorskip("sklearn")
 
@@ -29,27 +29,43 @@ def simulated(n=800, seed=11):
     return d
 
 
-BODY = '''analysis_data = pd.read_csv(DATA_DIR / "s.csv")
-lasda_predict("P1", analysis_data, "spend", ["x1", "x2", "x3", "region"])
-lasda_predict("P2", analysis_data, "churn", ["x1", "x2", "x3", "region"])
-lasda_predict("P3", analysis_data, "noise_y", ["x1", "x2", "x3", "region"])
-lasda_predict("P4", analysis_data, "spend", ["x1", "x2", "spend_total", "customer_id"])
-lasda_predict("P5", analysis_data, "spend", ["x1", "x2", "region"], time_var="date")
-lasda_predict("P6", analysis_data, "tier", ["x1", "x2", "x3"])
-lasda_predict("P7", analysis_data, "churn", ["x1", "x2", "region", "refund"], time_var="date")
-'''
+CALLS = [("P1", "spend", ["x1", "x2", "x3", "region"], None), ("P2", "churn", ["x1", "x2", "x3", "region"], None),
+         ("P3", "noise_y", ["x1", "x2", "x3", "region"], None), ("P4", "spend", ["x1", "x2", "spend_total", "customer_id"], None),
+         ("P5", "spend", ["x1", "x2", "region"], "date"), ("P6", "tier", ["x1", "x2", "x3"], None),
+         ("P7", "churn", ["x1", "x2", "region", "refund"], "date")]
 
 
-@pytest.fixture(scope="module")
-def tables(tmp_path_factory):
-    tmp = tmp_path_factory.mktemp("predict")
+def body(language):
+    if language == "python":
+        return 'analysis_data = pd.read_csv(DATA_DIR / "s.csv")\n' + "".join(
+            f'lasda_predict("{i}", analysis_data, "{y}", {x!r}, time_var={t!r})\n' for i, y, x, t in CALLS)
+    vec = lambda x: "c(" + ", ".join(f'"{v}"' for v in x) + ")"   # noqa: E731
+    return 'analysis_data <- read.csv(file.path(DATA_DIR, "s.csv"), stringsAsFactors = FALSE)\n' + "".join(
+        f'lasda_predict("{i}", analysis_data, "{y}", {vec(x)}, time_var = {chr(34) + t + chr(34) if t else "NULL"})\n'
+        for i, y, x, t in CALLS)
+
+
+def _r_ready():
+    rs = env_manager.rscript_path()
+    return bool(rs) and subprocess.run([rs, "-e", "library(glmnet); library(ranger)"], capture_output=True).returncode == 0
+
+
+LANGS = ["python", pytest.param("r", marks=pytest.mark.skipif(not _r_ready(), reason="R with glmnet and ranger not installed"))]
+
+
+@pytest.fixture(scope="module", params=LANGS)
+def tables(request, tmp_path_factory):
+    language = request.param
+    tmp = tmp_path_factory.mktemp("predict_" + language)
     simulated().to_csv(tmp / "s.csv", index=False)
-    work = tmp / "python"
+    work = tmp / language
     work.mkdir()
-    codegen.install_library(work, "python")
-    script = work / "analysis.py"
-    script.write_text(codegen.header("python", {"folder": str(tmp), "datasets": []}, "t", 42, 0.05) + BODY)
-    r = subprocess.run([sys.executable, script.name], cwd=work, capture_output=True, text=True, timeout=900)
+    codegen.install_library(work, language)
+    script = work / f"analysis.{codegen.EXT[language]}"
+    script.write_text(codegen.header(language, {"folder": str(tmp), "datasets": []}, "t", 42, 0.05) + body(language))
+    cmd = [sys.executable, script.name] if language == "python" else \
+        [env_manager.rscript_path(), "--no-save", "-e", f"source('{script.name}')"]
+    r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=1200)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-3000:]
     return work / "output"
 
@@ -119,4 +135,73 @@ def test_multiclass_and_model_choice(tables):
     test = t(tables, "p6_test").set_index("metric")
     assert test.loc["accuracy", "chosen_model"] > test.loc["accuracy", "baseline"] + 0.3
     models = t(tables, "p1_models")
-    assert models.chosen.sum() == 1 and not models.chosen.iloc[0]          # one model chosen, never the baseline
+    assert models.chosen.astype(str).str.lower().eq("true").sum() == 1     # one model chosen
+    assert str(models.chosen.iloc[0]).lower() == "false"                   # never the baseline
+
+
+def series():
+    rng = np.random.default_rng(4)
+    n = 96
+    months = pd.date_range("2017-01-01", periods=n, freq="MS")
+    y = 100 + 1.5 * np.arange(n) + 15 * np.sin(2 * np.pi * np.arange(n) / 12) + rng.normal(0, 4, n)
+    rows = []   # transaction level: four sales a month on random days, summing to the monthly value
+    for t, v in zip(months, y):
+        for part in rng.dirichlet(np.ones(4)) * v:
+            rows.append({"date": (t + pd.Timedelta(days=int(rng.integers(0, 27)))).strftime("%Y-%m-%d"), "sales": part})
+    walk = pd.DataFrame({"week": pd.date_range("2020-01-06", periods=150, freq="W-MON").strftime("%Y-%m-%d"),
+                         "price": np.cumsum(rng.normal(0, 1, 150)) + 50})
+    return pd.DataFrame(rows), walk
+
+
+FC_BODY = {
+    "python": '''sales = pd.read_csv(DATA_DIR / "sales.csv")
+lasda_forecast("F1", sales, "sales", "date")
+walk = pd.read_csv(DATA_DIR / "walk.csv")
+lasda_forecast("F2", walk, "price", "week", horizon=8, agg="mean")
+''',
+    "r": '''sales <- read.csv(file.path(DATA_DIR, "sales.csv"))
+lasda_forecast("F1", sales, "sales", "date")
+walk <- read.csv(file.path(DATA_DIR, "walk.csv"))
+lasda_forecast("F2", walk, "price", "week", horizon = 8, agg = "mean")
+'''}
+FC_LANGS = ["python", pytest.param("r", marks=pytest.mark.skipif(not env_manager.rscript_path(), reason="R not installed"))]
+
+
+@pytest.fixture(scope="module", params=FC_LANGS)
+def fc(request, tmp_path_factory):
+    language = request.param
+    tmp = tmp_path_factory.mktemp("forecast_" + language)
+    sales, walk = series()
+    sales.to_csv(tmp / "sales.csv", index=False)
+    walk.to_csv(tmp / "walk.csv", index=False)
+    work = tmp / language
+    work.mkdir()
+    codegen.install_library(work, language)
+    script = work / f"analysis.{codegen.EXT[language]}"
+    script.write_text(codegen.header(language, {"folder": str(tmp), "datasets": []}, "t", 42, 0.05) + FC_BODY[language])
+    cmd = [sys.executable, script.name] if language == "python" else \
+        [env_manager.rscript_path(), "--no-save", "-e", f"source('{script.name}')"]
+    r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-3000:]
+    return work / "output"
+
+
+def test_forecast_seasonal_series(fc):
+    test = t(fc, "f1_test").set_index("metric")
+    assert "12 months" in test.held_out.iloc[0]                      # monthly found from transaction dates
+    assert test.loc["MASE", "chosen_method"] < 0.5                     # trend + season beat the seasonal naive baseline
+    assert test.loc["MASE", "chosen_method"] < test.loc["MASE", "baseline"]
+    f = t(fc, "f1_forecast")
+    assert len(f) == 12 and f.columns[0] == "month"
+    assert (f.lower_95 < f.forecast).all() and (f.forecast < f.upper_95).all()
+    assert 230 < f.forecast.iloc[0] < 260                              # the planted level at the start of 2025
+    assert (fc / "figures" / "f1_forecast.png").exists()
+
+
+def test_forecast_random_walk_keeps_baseline(fc):
+    models = t(fc, "f2_models")
+    chosen = models[models.chosen.astype(str).str.lower() == "true"].method.iloc[0]
+    checks = t(fc, "f2_checks").set_index("check")
+    if chosen.startswith("Naive"):                                      # nothing beats the last value of a random walk
+        assert checks.loc["The chosen method beats the baseline on the held-out periods", "result"] == "Check"
+    assert len(t(fc, "f2_forecast")) == 8

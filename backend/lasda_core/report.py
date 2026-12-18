@@ -429,7 +429,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         if items_text.get(x["id"]):
             _para(doc, items_text[x["id"]], allowed, flagged)
         key = x["id"].lower() + "_"
-        first = ("test", "models", "importance", "checks")   # predictive: the honest score first
+        first = ("test", "models", "forecast", "importance", "checks")   # predictive: the honest score first
         mine = sorted((t for t in tables if t["name"].lower().startswith(key)),
                       key=lambda t: (first.index(t["name"].lower()[len(key):]) if t["name"].lower()[len(key):] in first else 9, t["name"]))
         for t in mine:
@@ -483,6 +483,11 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     if meta.get("predictive"):
         _heading(doc, "Predictive models: what is likely to happen", level=2)
         for x in meta["predictive"]:
+            if x.get("kind") == "forecast":
+                show_item(x, False, f"Forecasts {x.get('outcome')} from its own past. The last periods were held out; methods "
+                          "were compared on earlier periods only (rolling origin), and the chosen method was scored once on the "
+                          "held-out periods next to a seasonal naive baseline. Forecasts assume the past pattern continues.")
+                continue
             show_item(x, False, f"Predicts {x.get('outcome')} for cases the model has not seen. Models were compared by "
                       "cross-validation on the training cases; the chosen model was scored once on held-out test cases, "
                       "next to a baseline that ignores every predictor. Importance and partial dependence show what the "

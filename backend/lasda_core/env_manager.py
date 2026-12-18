@@ -202,6 +202,30 @@ def install_r_packages(job):
     return status
 
 
+R_PREDICT_PACKAGES = ["glmnet", "ranger"]   # ridge/lasso and random forest, installed on first predictive use
+
+
+def ensure_r_predict_support():
+    """Install glmnet and ranger into the user's R library the first time a predictive analysis runs in R."""
+    rs = rscript_path()
+    if not rs:
+        return
+    pkgs = ", ".join(f'"{p}"' for p in R_PREDICT_PACKAGES)
+    check = f"m <- setdiff(c({pkgs}), rownames(installed.packages())); cat('LASDA_MISSING', m, '\\n')"
+    code, out = _run([rs, "-e", check], timeout=60)
+    line = next((x for x in out.splitlines() if x.startswith("LASDA_MISSING")), "")
+    missing = line.split()[1:]
+    if not missing:
+        return
+    script = ("lib <- Sys.getenv('R_LIBS_USER'); dir.create(lib, recursive=TRUE, showWarnings=FALSE); "
+              ".libPaths(c(lib, .libPaths())); install.packages(c(" + ", ".join(f'"{p}"' for p in missing) + "), lib=lib, "
+              "repos='https://cloud.r-project.org')")
+    code, out = _run([rs, "-e", script], timeout=1800)
+    code, out2 = _run([rs, "-e", check], timeout=60)
+    if any(p in (next((x for x in out2.splitlines() if x.startswith("LASDA_MISSING")), "")) for p in missing):
+        raise RuntimeError("Could not install the R packages for predictive analysis (" + ", ".join(missing) + "):\n" + out[-800:])
+
+
 # ---------- Stata ----------
 
 _STATA_NAMES = ["stata-mp", "stata-se", "stata", "StataMP", "StataSE", "StataBE", "StataIC"]

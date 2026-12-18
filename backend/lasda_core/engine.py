@@ -80,9 +80,16 @@ def normalize_plan(plan, exploratory=False):
     predictive = []
     for i, x in enumerate([x for x in (plan.get("predictive") or []) if isinstance(x, dict)], start=1):
         sug = bool(x.get("suggested", False))
+        kind = "forecast" if str(x.get("kind", "")).strip().lower().startswith("forecast") else "predict"
+        try:
+            horizon = max(1, min(int(float(x.get("horizon") or 0)), 120)) or None
+        except (TypeError, ValueError):
+            horizon = None
         predictive.append({"id": str(x.get("id") or f"P{i}").strip().replace(" ", ""), "question": _join(x.get("question")),
-                           "outcome": _role(x.get("outcome")), "variables": _as_list(x.get("predictors") or x.get("variables")),
-                           "time_var": _role(x.get("time_var")), "suggested": sug,
+                           "kind": kind, "outcome": _role(x.get("outcome")),
+                           "variables": [] if kind == "forecast" else _as_list(x.get("predictors") or x.get("variables")),
+                           "time_var": _role(x.get("time_var")), "horizon": horizon,
+                           "agg": "mean" if str(x.get("agg", "")).strip().lower() == "mean" else "sum", "suggested": sug,
                            "enabled": bool(x.get("enabled", not sug)), "why": _join(x.get("why"))})
     figures = plan.get("figures") or []
     if isinstance(figures, str):
@@ -143,7 +150,8 @@ def _ensure_insights(plan, prof, insights):
                 x["why"] = x.get("why") or "Suggested by the model; you did not ask for this kind of insight."
     for x in plan_items(plan):   # small models copy the example text of the schema instead of writing a question
         if not x.get("question") or "in plain words" in x["question"].lower():
-            x["question"] = (f"How well can {x.get('outcome')} be predicted for new cases?" if x in plan.get("predictive", [])
+            x["question"] = (f"What will {x.get('outcome')} be in the coming periods?" if x.get("kind") == "forecast"
+                             else f"How well can {x.get('outcome')} be predicted for new cases?" if x in plan.get("predictive", [])
                              else f"What drives {x.get('outcome')}?" if x.get("kind") == "drivers"
                              else {"associations": "Which variables are most strongly associated?",
                                    "segments": "Are there distinct segments of cases?",
@@ -200,6 +208,8 @@ def plan_warnings(plan, prof):
         if not item.get("outcome"):
             warnings.append(f"{item['id']}: name the outcome to predict.")
             continue
+        if item.get("kind") == "forecast" and not item.get("time_var"):
+            warnings.append(f"{item['id']}: a forecast needs the date or time variable.")
         item["variables"] = [v for v in item["variables"] if v != item["outcome"]]
         stem = item["outcome"].lower()
         like = [v for v in item["variables"] if len(stem) >= 3 and stem in v.lower()]
@@ -565,12 +575,11 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, prof, plan, language, 
     job.check_stop()
     # Descriptive, explore and predictive items: LASDA library calls built from the approved plan (no model involved)
     item_code, item_sections = "", []
-    if language == "python" and any(k == "predictive" for k, _ in items):
-        env_manager.ensure_predict_support()   # scikit-learn, installed once on first use
+    if any(k == "predictive" and x.get("kind") != "forecast" for k, x in items):   # installed once, on first use
+        {"python": env_manager.ensure_predict_support, "r": env_manager.ensure_r_predict_support}.get(language, lambda: None)()
     for kind, x in items:
         sec = {"key": x["id"], "title": f"{ITEM_LABEL[kind]} {x['id']}", "item": x}
-        unavailable = ("Not available for Stata yet." if language not in ("python", "r") else
-                       "The predictive module runs in Python for now (R next)." if kind == "predictive" and language != "python" else "")
+        unavailable = "Not available for Stata yet." if language not in ("python", "r") else ""
         if unavailable:
             job.step(x["id"], "skipped", unavailable)
             item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed", "problem": unavailable})
@@ -645,7 +654,7 @@ def _prepared_profile_cached(rep):
 
 def _write_code_readme(rep, language, script_name, spss=False):
     run = {"python": "python " + script_name + "   (install the packages in requirements.txt first)",
-           "r": "Rscript " + script_name + "   (needs the readxl and haven packages for Excel / SPSS / Stata files)",
+           "r": "Rscript " + script_name + "   (needs the readxl and haven packages for Excel / SPSS / Stata files; glmnet and ranger for predictive items)",
            "stata": "do " + script_name + "   (Stata 16 or newer)"}[language]
     (rep / "README.md").write_text(f"""# LASDA analysis code
 
@@ -841,6 +850,7 @@ def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_t
     def write(item):
         part, hid, sch = item
         user = (prompts.item_text_prompt(next(x for x in plan_items(plan) if x["id"] == hid),
+                                         next(k for k in ITEM_KEYS for x in plan.get(k, []) if x["id"] == hid),
                                          item_tables.get(hid, ""), instructions)
                 if part == "item" else
                 prompts.narrative_part_prompt(part, plan, results_text, tables_text, data_summary, instructions, alpha, hid))
@@ -1097,17 +1107,26 @@ def _item_body(kind, x, language):
         call = {"descriptive": f'lasda_describe("{x["id"]}", analysis_data, {x["variables"]!r}, group_by={val(x.get("group_by"))}, '
                                f'time_var={val(x.get("time_var"))})',
                 "explore": f'lasda_explore("{x["id"]}", "{x.get("kind")}", analysis_data, {x["variables"]!r}, outcome={val(x.get("outcome"))})',
-                "predictive": f'lasda_predict("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {x["variables"]!r}, '
+                "predictive": f'lasda_forecast("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {val(x.get("time_var"))}, '
+                              f'horizon={x.get("horizon") or None}, agg={x.get("agg", "sum")!r})' if x.get("kind") == "forecast" else
+                              f'lasda_predict("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {x["variables"]!r}, '
                               f'time_var={val(x.get("time_var"))})'}[kind]
     else:
         vec = "c(" + ", ".join(f'"{v}"' for v in x["variables"]) + ")"
         val = lambda v: f'"{v}"' if v else "NULL"   # noqa: E731
-        call = (f'lasda_describe("{x["id"]}", analysis_data, {vec}, group_by = {val(x.get("group_by"))}, '
-                f'time_var = {val(x.get("time_var"))})' if kind == "descriptive" else
-                f'lasda_explore("{x["id"]}", "{x.get("kind")}", analysis_data, {vec}, outcome = {val(x.get("outcome"))})')
+        call = {"descriptive": f'lasda_describe("{x["id"]}", analysis_data, {vec}, group_by = {val(x.get("group_by"))}, '
+                               f'time_var = {val(x.get("time_var"))})',
+                "explore": f'lasda_explore("{x["id"]}", "{x.get("kind")}", analysis_data, {vec}, outcome = {val(x.get("outcome"))})',
+                "predictive": f'lasda_forecast("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {val(x.get("time_var"))}, '
+                              f'horizon = {x.get("horizon") or "NULL"}, agg = "{x.get("agg", "sum")}")' if x.get("kind") == "forecast" else
+                              f'lasda_predict("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {vec}, '
+                              f'time_var = {val(x.get("time_var"))})'}[kind]
     if kind == "descriptive":
         what = ("Describes " + ", ".join(x["variables"][:6]) + (f" by {x['group_by']}" if x.get("group_by") else "")
                 + (f" over {x['time_var']}" if x.get("time_var") else ""))
+    elif kind == "predictive" and x.get("kind") == "forecast":
+        what = (f"Forecasts {x.get('outcome')} ({x.get('agg', 'sum')} per period of {x.get('time_var')}) for the coming periods, "
+                "tested on held-out recent periods against a seasonal naive baseline")
     elif kind == "predictive":
         what = (f"Predicts {x.get('outcome')} for unseen cases (held-out test set"
                 + (f" of the latest cases by {x['time_var']}" if x.get("time_var") else "")
@@ -1325,7 +1344,7 @@ def _allowed_numbers(results, tables, prof, alpha, seed):
 
 def _write_readme(rep, language, meta, decisions):
     run = {"python": "python analysis.py   (install the packages in requirements.txt first)",
-           "r": "Rscript analysis.R   (needs the readxl and haven packages for Excel / SPSS / Stata files)",
+           "r": "Rscript analysis.R   (needs the readxl and haven packages for Excel / SPSS / Stata files; glmnet and ranger for predictive items)",
            "stata": "do analysis.do   (Stata 16 or newer)"}[language]
     lines = [
         "# Replication package", "",

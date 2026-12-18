@@ -369,3 +369,15 @@ def test_spss_syntax():
     assert "LOGISTIC REGRESSION" not in sps                          # H6 is not included
     assert "MEANS TABLES=spend BY region" in sps
     assert "P1: exploratory and predictive" in sps
+
+
+def test_forecast_item():
+    raw = {"hypotheses": [], "predictive": [{"id": "P1", "kind": "forecast", "outcome": "sales", "time_var": "date",
+                                             "horizon": "6", "agg": "sum", "predictors": ["x"]}]}
+    p = engine.normalize_plan(raw)["predictive"][0]
+    assert p["kind"] == "forecast" and p["horizon"] == 6 and p["variables"] == []
+    assert "lasda_forecast(\"P1\", analysis_data, 'sales', 'date', horizon=6, agg='sum')" in engine._item_body("predictive", p, "python")
+    assert 'lasda_forecast("P1", analysis_data, "sales", "date", horizon = 6, agg = "sum")' in engine._item_body("predictive", p, "r")
+    p.pop("time_var")
+    assert any("date or time variable" in w for w in engine.plan_warnings({"hypotheses": [], "predictive": [{**p, "time_var": ""}]},
+                                                                          {"datasets": [{"columns": [{"name": "sales"}]}]}))

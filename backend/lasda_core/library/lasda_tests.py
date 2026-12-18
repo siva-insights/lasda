@@ -1028,3 +1028,183 @@ def lasda_predict(item_id, data, outcome, predictors=(), time_var=None, test_sha
         ax.set_xlabel("predicted"); ax.set_ylabel("actual"); ax.set_title("Test cases: confusion matrix")
     save_figure(fig, f"{key}_fit")
     return model
+
+
+# ---------- forecasting (one series over time) ----------
+
+_FREQ = {"D": ("day", 7), "W": ("week", 52), "M": ("month", 12), "Q": ("quarter", 4), "Y": ("year", 1)}
+
+
+def _series(data, outcome, time_var, agg, freq):
+    """One value per period: the outcome summed (or averaged) per day/week/month/quarter/year, missing periods filled."""
+    d = data[[time_var, outcome]].dropna()
+    t = d[time_var]
+    if _numeric(t) and t.between(1000, 3000).all() and (t == t.round()).all():   # years written as numbers
+        t = _pd.to_datetime(t.astype(int).astype(str) + "-01-01")
+    else:
+        t = _pd.to_datetime(t, errors="coerce")
+    d = d.assign(_t=t).dropna(subset=["_t"])
+    if not freq:   # the finest period at which (almost) every period has data: daily, weekly, monthly, ...
+        for f in "DWMQY":
+            per = d._t.dt.to_period(f)
+            span = len(_pd.period_range(per.min(), per.max(), freq=f))
+            if per.nunique() >= 0.9 * span:
+                freq = f
+                break
+        freq = freq or "Y"
+    per = d._t.dt.to_period(freq)
+    s = d.groupby(per)[outcome].agg(agg).sort_index()
+    full = _pd.period_range(s.index.min(), s.index.max(), freq=freq)
+    filled = int(len(full) - len(s))
+    s = s.reindex(full).interpolate(limit_direction="both").astype(float)
+    return s, freq, filled, int(len(d) > len(s) + filled)
+
+
+def _fc_methods(m, seasonal):
+    from statsmodels.tsa.exponential_smoothing.ets import ETSModel
+    from statsmodels.tsa.statespace.sarimax import SARIMAX
+
+    def naive(y, h):
+        return _np.repeat(y[-1], h), _np.std(_np.diff(y), ddof=1) * _np.sqrt(_np.arange(1, h + 1))
+
+    def snaive(y, h):
+        if not seasonal:
+            return naive(y, h)
+        reps = _np.resize(y[-m:], h)
+        e = y[m:] - y[:-m]
+        return reps, _np.std(e, ddof=1) * _np.sqrt(_np.floor(_np.arange(h) / m) + 1)
+
+    def ets(y, h):
+        fit = ETSModel(_pd.Series(y), error="add", trend="add", damped_trend=True, seasonal="add" if seasonal else None,
+                       seasonal_periods=m if seasonal else None).fit(disp=False)
+        sf = fit.get_prediction(start=len(y), end=len(y) + h - 1).summary_frame(alpha=0.05)
+        return sf["mean"].values, (sf["pi_upper"].values - sf["mean"].values) / 1.96
+
+    order = {}
+
+    def arima(y, h):
+        sorder = (0, 1, 1, m) if seasonal and m <= 12 else (0, 0, 0, 0)   # weekly (52) seasonal ARIMA is too slow
+        if "best" not in order:   # the order is chosen once, by AIC on the first series it sees (the training periods)
+            aic = {}
+            for o in [(p, d, q) for p in (0, 1, 2) for d in (0, 1) for q in (0, 1)]:
+                try:
+                    aic[o] = SARIMAX(y, order=o, seasonal_order=sorder, trend="c" if o[1] == 0 else "n").fit(disp=False).aic
+                except Exception:
+                    continue
+            order["best"] = min(aic, key=aic.get)
+        o = order["best"]
+        fc = SARIMAX(y, order=o, seasonal_order=sorder, trend="c" if o[1] == 0 else "n").fit(disp=False).get_forecast(h)
+        return _np.asarray(fc.predicted_mean), _np.asarray(fc.se_mean)
+    arima.order = order
+    out = {"Naive (last value)": naive}
+    if seasonal:
+        out["Seasonal naive (same period last cycle)"] = snaive
+    out.update({"Exponential smoothing (ETS with damped trend)": ets, "ARIMA (order chosen by AIC)": arima})
+    return out
+
+
+def lasda_forecast(item_id, data, outcome, time_var, horizon=None, agg="sum", freq=None, origins=3):
+    """Forecast one series and say honestly how good the forecasts are.
+
+    The outcome is summed (agg="sum", e.g. sales) or averaged (agg="mean", e.g. a rate) per period; the period
+    (day, week, month, quarter, year) is read from the dates unless freq is given. The last `horizon` periods are held
+    out. Naive, seasonal naive, exponential smoothing and ARIMA are compared by rolling-origin evaluation on the
+    earlier periods only; the method with the lowest error is scored once on the held-out periods next to the
+    seasonal naive baseline (MASE below 1 = better than the baseline), then refitted on all periods to forecast
+    `horizon` periods ahead with 80% and 95% prediction intervals. Saves tables <id>_test, <id>_models,
+    <id>_forecast, <id>_checks and the figure <id>_forecast."""
+    key = str(item_id).lower()
+    s, freq, filled, aggregated = _series(data, outcome, time_var, agg, freq)
+    unit, m = _FREQ[freq]
+    y_all = s.values
+    n = len(y_all)
+    seasonal = m > 1 and n >= 3 * m
+    h = int(horizon or (m if 1 < m <= 12 else 4 if m == 1 else min(m, 13)))
+    h = max(1, min(h, n // 4))
+    if n < 12:
+        raise ValueError(f"{outcome}: {n} {unit}s is too short to forecast honestly (needs at least 12).")
+    methods = _fc_methods(m, seasonal)
+    train, test = y_all[:-h], y_all[-h:]
+    lag = m if seasonal else 1
+    scale = _np.mean(_np.abs(train[lag:] - train[:-lag])) or 1.0   # in-sample baseline error: the MASE scale
+
+    # 1. Rolling origin on the training periods: each method forecasts h periods from several earlier starting points
+    try:
+        methods["ARIMA (order chosen by AIC)"](train, 1)   # fixes the ARIMA order on the training periods only
+    except Exception:
+        pass
+    rows = []
+    starts = [len(train) - h * k for k in range(origins, 0, -1) if len(train) - h * k >= max(2 * lag + 2, 8)]
+    for name, f in methods.items():
+        errs = []
+        for st in starts:
+            try:
+                fc, _ = f(train[:st], h)
+                errs.append(_np.mean(_np.abs(train[st:st + h] - fc[:len(train[st:st + h])])))
+            except Exception:
+                errs.append(_np.nan)
+        rows.append({"method": name, "rolling_origin_MAE": round(float(_np.nanmean(errs)), 4) if errs and not _np.all(_np.isnan(errs)) else None,
+                     "origins": len(starts), "chosen": False,
+                     "detail": f"order {f.order.get('best')}" + (f" with seasonal (0 1 1) every {m}" if seasonal and m <= 12 else "")
+                     if hasattr(f, "order") else ""})
+    tab = _pd.DataFrame(rows)
+    ok = tab.dropna(subset=["rolling_origin_MAE"])
+    chosen = ok.loc[ok.rolling_origin_MAE.idxmin(), "method"] if len(ok) else "Naive (last value)"
+    tab.loc[tab.method == chosen, "chosen"] = True
+    save_table(tab, f"{key}_models")
+
+    # 2. Score the chosen method and the seasonal naive baseline once on the held-out periods
+    base_name = "Seasonal naive (same period last cycle)" if seasonal else "Naive (last value)"
+    fc, se = methods[chosen](train, h)
+    bfc, _ = methods[base_name](train, h)
+    def score(f):
+        e = test - f
+        return {"MAE": float(_np.mean(_np.abs(e))), "RMSE": float(_np.sqrt(_np.mean(e ** 2))), "MASE": float(_np.mean(_np.abs(e)) / scale)}
+    sc, bsc = score(fc), score(bfc)
+    cover = float(_np.mean(_np.abs(test - fc) <= 1.96 * se)) if _np.all(_np.isfinite(se)) else None
+    test_rows = [{"metric": k, "chosen_method": round(sc[k], 4), "baseline": round(bsc[k], 4)} for k in sc]
+    test_rows.append({"metric": "95% interval coverage of held-out periods", "chosen_method": None if cover is None else round(cover, 4), "baseline": None})
+    tt = _pd.DataFrame(test_rows)
+    tt.insert(0, "method", chosen)
+    tt["baseline_method"], tt["held_out"] = base_name, f"last {h} {unit}s ({s.index[-h]} to {s.index[-1]})"
+    save_table(tt, f"{key}_test")
+
+    # 3. Refit on all periods and forecast ahead
+    fut, fse = methods[chosen](y_all, h)
+    idx = _pd.period_range(s.index[-1] + 1, periods=h, freq=freq)
+    fdf = _pd.DataFrame({unit: idx.astype(str), "forecast": _np.round(fut, 4),
+                         "lower_80": _np.round(fut - 1.2816 * fse, 4), "upper_80": _np.round(fut + 1.2816 * fse, 4),
+                         "lower_95": _np.round(fut - 1.96 * fse, 4), "upper_95": _np.round(fut + 1.96 * fse, 4)})
+    save_table(fdf, f"{key}_forecast")
+
+    # 4. Checks
+    checks = [
+        _row("Length of the series", n, None, n >= max(24, 2 * m + h) if m > 1 else n >= 15,
+             f"Only {n} {unit}s: forecasts and their intervals are unreliable; seasonality needs at least 2-3 full cycles."),
+        _row("Missing periods filled by interpolation", filled, None, filled <= 0.05 * n,
+             f"{filled} of {n} {unit}s had no data and were interpolated; check whether they are true zeros or gaps."),
+        _row("The chosen method beats the baseline on the held-out periods", sc["MAE"] - bsc["MAE"], None,
+             sc["MAE"] < bsc["MAE"],
+             "No method beat the simple baseline in the rolling-origin comparison, so the baseline forecast is shown: the "
+             "series has no pattern beyond its last values." if chosen == base_name else
+             "The simple baseline forecasts as well on the held-out periods: treat these forecasts with caution."),
+        _row("Held-out periods inside the 95% intervals", cover, None, cover is None or cover >= 0.7,
+             "Fewer held-out values fell inside the intervals than expected: the intervals are too narrow."),
+    ]
+    save_table(_pd.DataFrame(checks), f"{key}_checks")
+
+    # 5. Figure: history, held-out periods with the test forecast, and the forecast ahead with its intervals
+    x = _np.arange(n)
+    xf = _np.arange(n, n + h)
+    fig, ax = plt.subplots(figsize=(7, 3.8))
+    ax.plot(x, y_all, color="#344054", lw=1.2, label=f"{outcome} ({agg} per {unit})")
+    ax.plot(x[-h:], fc, color="#b54708", lw=1.2, ls="--", label="held-out test forecast")
+    ax.fill_between(xf, fut - 1.96 * fse, fut + 1.96 * fse, color="#2346c4", alpha=0.15, label="95% interval")
+    ax.fill_between(xf, fut - 1.2816 * fse, fut + 1.2816 * fse, color="#2346c4", alpha=0.25, label="80% interval")
+    ax.plot(xf, fut, color="#2346c4", lw=1.6, label=f"forecast ({chosen.split(' (')[0]})")
+    ticks = _np.linspace(0, n + h - 1, 6).astype(int)
+    labels = list(s.index.astype(str)) + list(idx.astype(str))
+    ax.set_xticks(ticks, [labels[i] for i in ticks], rotation=30)
+    ax.legend(fontsize=7); ax.set_title(f"{outcome}: forecast for the next {h} {unit}s")
+    save_figure(fig, f"{key}_forecast")
+    return fdf

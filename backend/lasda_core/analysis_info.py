@@ -138,8 +138,11 @@ def build(path, cfg):
             _h(doc, f"Predictive {x['id']}", 2)
             _kv(doc, "Question", x.get("question", ""))
             _kv(doc, "Outcome", x.get("outcome", ""))
+            _kv(doc, "Kind", x.get("kind", "predict"))
             _kv(doc, "Predictors", ", ".join(x.get("variables") or []))
             _kv(doc, "Time variable", x.get("time_var", ""))
+            _kv(doc, "Horizon", str(x.get("horizon") or ""))
+            _kv(doc, "Per period", x.get("agg", "sum"))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
         for h in plan.get("hypotheses", []):
             _h(doc, f"Hypothesis {h.get('id', '')}", 2)
@@ -257,7 +260,8 @@ def parse(path):
                         "variables": _split(kv.get("variables") or kv.get("predictors")),
                         "enabled": kv.get("included", "yes").startswith("y")}
                 if key.startswith("predictive "):
-                    item.update(outcome=kv.get("outcome", ""), time_var=kv.get("time variable", ""))
+                    item.update(outcome=kv.get("outcome", ""), time_var=kv.get("time variable", ""),
+                                kind=kv.get("kind", "predict"), horizon=kv.get("horizon") or None, agg=kv.get("per period", "sum"))
                     plan.setdefault("predictive", []).append(item)
                 elif key.startswith("descriptive "):
                     item.update(group_by=kv.get("group by", ""), time_var=kv.get("time variable", ""))
