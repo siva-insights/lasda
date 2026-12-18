@@ -7,6 +7,11 @@ on:
       - backend/app.py
       - backend/lasda_core/**
       - backend/requirements.txt
+      - backend/requirements-dev.txt
+      - backend/tests/**
+      - backend/build_mac.sh
+      - backend/build_windows.bat
+      - .github/workflows/build.yml
       - index.html
   workflow_dispatch:
 
