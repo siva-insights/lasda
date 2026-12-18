@@ -368,7 +368,7 @@ def test_spss_syntax():
     assert "PROCESS y=spend /x=gender /m=sat" in sps
     assert "LOGISTIC REGRESSION" not in sps                          # H6 is not included
     assert "MEANS TABLES=spend BY region" in sps
-    assert "P1: exploratory and predictive" in sps
+    assert "P1: exploratory, predictive and prescriptive" in sps
 
 
 def test_forecast_item():

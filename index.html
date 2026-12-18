@@ -596,7 +596,7 @@
             <label><input type="checkbox" name="insight" value="descriptive" checked><b>Descriptive</b><span>(what happened? summaries, group comparisons with confidence intervals, cross-tabs, trends)</span></label>
             <label><input type="checkbox" name="insight" value="diagnostic" checked><b>Diagnostic</b><span>(why did it happen? your hypotheses tested formally, with model and robustness checks)</span></label>
             <label><input type="checkbox" name="insight" value="predictive"><b>Predictive</b><span>(what is likely to happen? prediction models and forecasts, tested on held-out data against a baseline)</span></label>
-            <label class="is-soon"><input type="checkbox" name="insight" value="prescriptive" disabled><b>Prescriptive</b><span>(what should we do? what-if scenarios and budgets; coming next)</span></label>
+            <label><input type="checkbox" name="insight" value="prescriptive"><b>Prescriptive</b><span>(what should we do? what-if scenarios and the best use of a budget for what you can change, with the assumption behind them stated)</span></label>
           </div>
         </div>
         <div style="margin-top:18px">
@@ -763,6 +763,9 @@
             <div class="list-title">Predictive <span class="hint" style="margin:0">what is likely to happen; scored on held-out cases against a baseline</span></div>
             <div id="predCards"></div>
             <div class="add-row"><button type="button" id="addPredBtn">+ Add a prediction or forecast</button></div>
+            <div class="list-title">Prescriptive <span class="hint" style="margin:0">what should we do; what-if scenarios and budget allocation for levers you can change</span></div>
+            <div id="prescCards"></div>
+            <div class="add-row"><button type="button" id="addPrescBtn">+ Add a what-if analysis</button></div>
             </details>
             <div id="planWarnings" class="note is-warn" hidden></div>
           </div>
@@ -1300,9 +1303,19 @@
         <div><label>Outcome</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
         <div><label data-only="predict">Time order (optional)</label><label data-only="forecast">Date or time variable</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="date variable"></div>
         <div data-only="forecast"><label>Periods ahead and per period</label><div class="row"><input type="number" data-f="horizon" min="1" max="120" value="${x.horizon || ""}" placeholder="auto" style="max-width:110px"><select data-f="agg" style="max-width:140px"><option value="sum" ${x.agg !== "mean" ? "selected" : ""}>sum</option><option value="mean" ${x.agg === "mean" ? "selected" : ""}>mean</option></select></div></div>
-        <div class="span-2" data-only="predict"><label>Predictors (comma separated; only what is known before the outcome)</label><input type="text" data-f="variables" value="${val("variables")}"></div>` : `
+        <div class="span-2" data-only="predict"><label>Predictors (comma separated; only what is known before the outcome)</label><input type="text" data-f="variables" value="${val("variables")}"></div>` : kind === "prescriptive" ? `
+        <div><label>Outcome to improve</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
+        <div><label>Goal</label><select data-f="goal"><option value="max" ${x.goal !== "min" ? "selected" : ""}>Raise it</option><option value="min" ${x.goal === "min" ? "selected" : ""}>Lower it</option></select></div>
+        <div><label>Levers <span class="muted">(numbers you can change)</span></label><input type="text" data-f="variables" value="${val("variables")}" placeholder="price, staff_hours"></div>
+        <div><label>Controls <span class="muted">(other causes of the outcome)</span></label><input type="text" data-f="controls" value="${val("controls")}" placeholder="store_size, region"></div>
+        <div class="span-2"><label>What-if scenarios <span class="muted">(one per line: name: lever +10% | -5 | =3)</span></label><textarea data-f="scenarios" style="min-height:70px" placeholder="Cut price: price -10%&#10;More staff: staff_hours +2">${esc((x.scenarios || []).map((sc) => sc.name + ": " + Object.entries(sc.changes).map(([k, v]) => k + " " + v).join(", ")).join("\n"))}</textarea></div>
+        <div><label>Budget <span class="muted">(optional: find its best use)</span></label><input type="number" data-f="budget" value="${x.budget ?? ""}" placeholder="e.g. 10000"></div>
+        <div><label>Cost per unit of each lever <span class="muted">(one per line)</span></label><textarea data-f="costs" style="min-height:56px" placeholder="staff_hours: 25&#10;ad_spend: 1">${esc(Object.entries(x.costs || {}).map(([k, v]) => k + ": " + v).join("\n"))}</textarea></div>
+        <div class="span-2"><label>Allowed change per lever <span class="muted">(optional, one per line; default 0 to one SD)</span></label><textarea data-f="bounds" style="min-height:56px" placeholder="staff_hours: 0 to 4">${esc(Object.entries(x.bounds || {}).map(([k, b]) => k + ": " + b[0] + " to " + b[1]).join("\n"))}</textarea></div>
+        <div class="span-2 note" style="margin:0"><label style="display:flex;gap:8px;align-items:flex-start;margin:0;font-weight:500"><input type="checkbox" data-f="assumption_accepted" ${x.assumption_accepted ? "checked" : ""} style="margin-top:3px">
+          <span>I accept the causal assumption: changing the levers changes the outcome, and the controls cover the other causes that also relate to the levers. <span class="muted">Without it, LASDA reports the numbers as associations, not effects.</span></span></label></div>` : `
         <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>`}
-        ${kind === "predictive" ? "" : kind === "descriptive" ? `
+        ${kind === "predictive" || kind === "prescriptive" ? "" : kind === "descriptive" ? `
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
         <div><label>Trend over</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="optional date or year"></div>` : `
         <div><label>Kind of pattern</label><select data-f="kind">${[["associations", "Strongest associations"], ["segments", "Segments (clusters)"], ["anomalies", "Unusual cases"], ["drivers", "Top drivers of an outcome"]]
@@ -1328,6 +1341,9 @@
         c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() }
           : c.dataset.kind === "predictive" ? { kind: f("kind"), outcome: f("outcome").trim(), time_var: f("time_var").trim(),
               horizon: f("horizon") ? Number(f("horizon")) : null, agg: f("agg") || "sum" }
+          : c.dataset.kind === "prescriptive" ? { outcome: f("outcome").trim(), goal: f("goal"), controls: split(f("controls")),
+              scenarios: f("scenarios"), costs: f("costs"), bounds: f("bounds"), budget: f("budget") === "" ? null : Number(f("budget")),
+              assumption_accepted: f("assumption_accepted") }
           : { kind: f("kind"), outcome: f("outcome").trim() });
     });
   }
@@ -1342,6 +1358,7 @@
     $("#descCards").innerHTML = ""; (plan.descriptive || []).forEach((x) => $("#descCards").appendChild(itemCard(x, "descriptive")));
     $("#explCards").innerHTML = ""; (plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     $("#predCards").innerHTML = ""; (plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
+    $("#prescCards").innerHTML = ""; (plan.prescriptive || []).forEach((x) => $("#prescCards").appendChild(itemCard(x, "prescriptive")));
     S.figures = plan.figures || [];
     renderPlanList();
     showWarnings(warnings);
@@ -1363,6 +1380,7 @@
     document.querySelectorAll("#explCards .item-card").forEach((c) => add(c, EXPLORE_LABEL[q(c, "kind")] || "Exploration", q(c, "question")));
     document.querySelectorAll("#predCards .item-card").forEach((c) => add(c, q(c, "kind") === "forecast" ? "Forecast (exponential smoothing, ARIMA)"
       : "Prediction model (regularised regression, random forest, gradient boosting)", q(c, "question")));
+    document.querySelectorAll("#prescCards .item-card").forEach((c) => add(c, q(c, "budget") ? "What-if scenarios and budget" : "What-if scenarios", q(c, "question")));
     ul.innerHTML = rows.length ? "" : '<li class="hint">No analyses yet.</li>';
     rows.forEach((r) => {
       const inc = r.c.querySelector('[data-f="enabled"]');
@@ -1378,8 +1396,8 @@
   }
   function showWarnings(w) {
     const lang = (document.querySelector('input[name="language"]:checked') || {}).value;
-    if (lang === "stata" && $("#predCards").children.length + $("#descCards").children.length + $("#explCards").children.length)
-      w = w.concat(["Descriptive, explore and predictive items run in Python, R or SPSS; with Stata they are skipped."]);
+    if (lang === "stata" && $("#predCards").children.length + $("#descCards").children.length + $("#explCards").children.length + $("#prescCards").children.length)
+      w = w.concat(["Descriptive, explore, predictive and prescriptive items run in Python, R or SPSS; with Stata they are skipped."]);
     const el = $("#planWarnings");
     el.hidden = !w.length;
     el.innerHTML = w.length ? "<b>Check before approving:</b><br>" + w.map(esc).join("<br>") : "";
@@ -1389,7 +1407,7 @@
     return {
       title: $("#planTitle").value, data_preparation: $("#planPrep").value, descriptives: $("#planDesc").value,
       figures: S.figures || [],
-      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"),
+      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"), prescriptive: readItems("prescCards"),
       hypotheses: [...document.querySelectorAll(".hyp-card")].map((c) => {
         const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el.type === "checkbox" ? el.checked : el.value; };
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
@@ -1814,9 +1832,10 @@
     $("#hypCards").appendChild(hypCard({ id: "H" + n, statement: "", dependent_variable: "", independent_variables: [], controls: [], test: "", expected_direction: "positive" }));
     planChanged();
   };
-  ["addDescBtn", "addExplBtn", "addPredBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
+  ["addDescBtn", "addExplBtn", "addPredBtn", "addPrescBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
   $("#addDescBtn").onclick = () => $("#descCards").appendChild(itemCard({ id: "D" + ($("#descCards").children.length + 1), variables: [] }, "descriptive"));
   $("#addPredBtn").onclick = () => $("#predCards").appendChild(itemCard({ id: "P" + ($("#predCards").children.length + 1), variables: [] }, "predictive"));
+  $("#addPrescBtn").onclick = () => $("#prescCards").appendChild(itemCard({ id: "R" + ($("#prescCards").children.length + 1), variables: [], controls: [], scenarios: [] }, "prescriptive"));
   $("#addExplBtn").onclick = () => $("#explCards").appendChild(itemCard({ id: "E" + ($("#explCards").children.length + 1), variables: [], kind: "associations" }, "explore"));
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
   $("#approveBtn").onclick = approve;

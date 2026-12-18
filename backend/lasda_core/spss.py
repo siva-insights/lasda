@@ -145,8 +145,9 @@ def syntax(plan, prof, alpha=0.05, seed=42, data_path="../data_preparation/outpu
     for h in plan.get("hypotheses", []):
         if h.get("enabled", True):
             L.append(_hypothesis(h, cols, alpha))
-    rest = [x["id"] for k in ("explore", "predictive") for x in plan.get(k, []) if x.get("enabled", True)]
+    rest = [x["id"] for k in ("explore", "predictive", "prescriptive") for x in plan.get(k, []) if x.get("enabled", True)]
     if rest:
-        L.append(f"* {', '.join(rest)}: exploratory and predictive analyses (split-half checks, cross-validation, held-out "
-                 "test sets) have no standard SPSS command; their results come from analysis.py.\n")
+        L.append(f"* {', '.join(rest)}: exploratory, predictive and prescriptive analyses (split-half checks, cross-validation, "
+                 "held-out test sets, bootstrapped what-if scenarios) have no standard SPSS command; their results come from "
+                 "analysis.py.\n")
     return "\n".join(L)

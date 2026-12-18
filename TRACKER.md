@@ -87,8 +87,15 @@ lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generat
 1b. [x] CI build for the insights commit (ac53726) succeeded: release build-10.
 1c. [ ] CI build for the predictive + components commit; then check the helper window on the built app.
 1d. [x] Predictive in R and forecasting (both languages) done.
-1e. [~] Prescriptive: `lasda_prescribe` in Python written and checked on simulated data (scenarios with bootstrap CIs,
-       greedy budget allocation, checks). Next: R version, plan items R1.., page cards, report chapter, tests.
+1e. [x] Prescriptive: `lasda_prescribe` (Python + R): regression on levers + controls, what-if scenarios
+       (g-computation, bootstrap CIs), greedy budget allocation (cost per unit, allowed change, goal max/min),
+       checks (assumption accepted, controls, lever effects, extrapolation, curved-effects sensitivity, bootstrap
+       agreement, improvement CI). Plan list `prescriptive` (R1..), default from the first hypothesis's numeric
+       predictors, repair of items a small model fills wrongly, plan warnings, page cards with the assumption tick,
+       report chapter "Prescriptive: what should we do?", Analysis Info, tests `tests/test_library_prescribe.py`.
+       Browser run with gemma4:e2b passed.
+1g. [ ] Prescriptive extras to consider: interaction of levers, non-linear (tree) model for scenarios, costs that
+       differ by case.
 1f. [ ] SPSS: test analysis.sps on a machine with SPSS; consider running it via SPSS's command line when found.
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs

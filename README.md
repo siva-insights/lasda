@@ -19,8 +19,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
    and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
    never changes approved code, it only flags problems). Click Validate setup.
-2. **Data & hypotheses.** Tick the insights you need (Explore patterns, Descriptive, Diagnostic, Predictive;
-   Prescriptive is next). Name the analysis, point LASDA at a folder and write the hypotheses or questions. LASDA
+2. **Data & hypotheses.** Tick the insights you need (Explore patterns, Descriptive, Diagnostic, Predictive,
+   Prescriptive). Name the analysis, point LASDA at a folder and write the hypotheses or questions. LASDA
    lists the files it can read and previews every variable. The model sees only this description and, if you allow
    it, five example rows; never the data files.
 3. **Prepare the data** (optional). Choose the preparation language (Python, R, Stata or SPSS) and say in plain words
@@ -35,6 +35,11 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
    you like, then **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.
+   **Prescriptive** items take levers (numbers you can change), controls (other causes of the outcome), what-if
+   scenarios (`price -10%`, `staff +2`, `budget =3`) and optionally a budget with costs per unit and allowed changes.
+   LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it
+   buys the most, and checks the causal assumption you accepted, missing controls, weak lever effects, extrapolation
+   beyond the observed values, curved effects and whether resampled data pick the same lever.
 5. **Report.** Add report instructions (audience, tone, length). The interpretation model reads the results, flags
    doubtful ones, and interprets them in one Word report (data preparation, results, discussion), with a replication
    package. **Use a results folder** writes the report from results made earlier or by code you ran yourself.

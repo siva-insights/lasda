@@ -382,7 +382,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         if items_text.get(x["id"]):
             _para(doc, items_text[x["id"]], allowed, flagged)
         key = x["id"].lower() + "_"
-        first = ("test", "models", "forecast", "importance", "checks")   # predictive: the honest score first
+        first = ("test", "models", "forecast", "scenarios", "optimum", "importance", "checks", "model")   # the answer first
         mine = sorted((t for t in tables if t["name"].lower().startswith(key)),
                       key=lambda t: (first.index(t["name"].lower()[len(key):]) if t["name"].lower()[len(key):] in first else 9, t["name"]))
         for t in mine:
@@ -445,6 +445,16 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                       "cross-validation on the training cases; the chosen model was scored once on held-out test cases, "
                       "next to a baseline that ignores every predictor. Importance and partial dependence show what the "
                       "model relies on, not what would happen if a predictor were changed.")
+    if meta.get("prescriptive"):
+        _heading(doc, "Prescriptive: what should we do?", level=2)
+        for x in meta["prescriptive"]:
+            assumption = (f"The researcher accepted the causal assumption: changing {', '.join(x['variables'])} changes "
+                          f"{x.get('outcome')}, and {', '.join(x.get('controls') or []) or 'no other variables'} cover the "
+                          "other causes. The scenarios are what would happen if that holds." if x.get("assumption_accepted") else
+                          "The causal assumption was NOT accepted: read these numbers as differences between cases with "
+                          "different lever values, not as what a change would cause.")
+            show_item(x, False, "Predicted with a regression of the outcome on the levers and the controls, averaged over "
+                      "every case (95% bootstrap CIs). " + assumption)
     if meta.get("explore"):
         _heading(doc, "Exploratory patterns (no hypothesis)", level=2)
         for x in meta["explore"]:

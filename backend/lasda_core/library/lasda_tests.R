@@ -971,3 +971,172 @@ lasda_forecast <- function(item_id, data, outcome, time_var, horizon = NULL, agg
   }, width = 7, height = 4)
   invisible(fdf)
 }
+
+# ---------- Prescriptive: what-if scenarios and budget allocation from a fitted model ----------
+.lasda_change <- function(spec) {
+  s <- gsub(" ", "", as.character(spec))
+  if (startsWith(s, "=")) return(list(op = "set", v = as.numeric(substring(s, 2))))
+  if (endsWith(s, "%")) return(list(op = "pct", v = as.numeric(sub("%$", "", s))))
+  list(op = "add", v = as.numeric(s))
+}
+.lasda_apply_changes <- function(d, changes) {
+  for (l in names(changes)) {
+    ch <- .lasda_change(changes[[l]]); x <- as.numeric(d[[l]])
+    d[[l]] <- switch(ch$op, pct = x * (1 + ch$v / 100), add = x + ch$v, set = rep(ch$v, length(x)))
+  }
+  d
+}
+.lasda_presc_fit <- function(d, outcome, levers, controls, binary, curved = FALSE) {
+  terms <- c(if (curved) paste0(levers, " + I(", levers, "^2)") else levers, vapply(controls, function(v) .lasda_term(d, v), ""))
+  f <- stats::as.formula(paste(outcome, "~", paste(terms, collapse = " + ")))
+  if (binary) stats::glm(f, stats::binomial(), d) else stats::lm(f, d)
+}
+.lasda_pmean <- function(fit, d) mean(stats::predict(fit, newdata = d, type = "response"))
+.lasda_greedy <- function(fit, d, levers, costs, bounds, budget, goal, steps = 20) {
+  sgn <- if (goal == "max") 1 else -1
+  alloc <- setNames(pmax(0, vapply(levers, function(l) bounds[[l]][1], 0)), levers)
+  spent <- sum(costs[levers] * alloc)
+  cur <- .lasda_pmean(fit, .lasda_apply_changes(d, as.list(alloc)))
+  step <- setNames(vapply(levers, function(l) (bounds[[l]][2] - max(0, bounds[[l]][1])) / steps, 0), levers)
+  for (i in seq_len(steps * length(levers))) {
+    best <- NULL; best_ratio <- 0; best_val <- NA
+    for (l in levers) {
+      if (step[l] <= 0 || alloc[l] + step[l] > bounds[[l]][2] + 1e-12 || spent + costs[l] * step[l] > budget + 1e-9) next
+      trial <- alloc; trial[l] <- trial[l] + step[l]
+      val <- .lasda_pmean(fit, .lasda_apply_changes(d, as.list(trial)))
+      gain <- sgn * (val - cur)
+      ratio <- if (costs[l] > 0) gain / (costs[l] * step[l]) else if (gain > 0) Inf else 0
+      if (gain > 1e-12 && ratio > best_ratio) { best <- l; best_ratio <- ratio; best_val <- val }
+    }
+    if (is.null(best)) break
+    alloc[best] <- alloc[best] + step[best]; spent <- spent + costs[best] * step[best]; cur <- best_val
+  }
+  list(alloc = alloc, spent = spent, value = cur)
+}
+lasda_prescribe <- function(item_id, data, outcome, levers, controls = c(), scenarios = NULL, costs = NULL, bounds = NULL,
+                            budget = NULL, goal = "max", assumption_accepted = FALSE, n_boot = 300) {
+  # What would happen if we changed what we can change? The same method, tables and checks as the Python library:
+  # scenarios list(name = list(lever = "+10%" | "-5" | "=3")); budget with costs list(lever = cost per unit) and
+  # bounds list(lever = c(min change, max change)). Causal only if the researcher's assumption holds.
+  key <- tolower(item_id)
+  seed <- if (exists("SEED")) SEED else 42; alpha <- if (exists("ALPHA")) ALPHA else 0.05
+  set.seed(seed)
+  levers <- unique(levers[nzchar(levers)])
+  controls <- setdiff(unique(controls[nzchar(controls)]), c(levers, outcome))
+  if (!length(levers)) stop("Name at least one lever: a variable the organisation can change.")
+  d <- .lasda_clean(data, c(outcome, levers, controls))
+  not_num <- levers[!vapply(levers, function(l) is.numeric(d[[l]]), TRUE)]
+  if (length(not_num)) stop(paste0("Levers must be numbers that can be changed (e.g. price, staff hours): ",
+                                   paste(not_num, collapse = ", "), " are categories."))
+  binary <- length(unique(d[[outcome]])) == 2
+  one <- NULL
+  if (binary) { b <- .lasda_binary(d[[outcome]]); d[[outcome]] <- b$y; one <- b$one }
+  else if (!is.numeric(d[[outcome]])) stop(paste(outcome, "must be a number or a yes/no outcome."))
+  if (nrow(d) < 30) stop(paste("Only", nrow(d), "complete cases: too few to fit the model."))
+  fit <- .lasda_presc_fit(d, outcome, levers, controls, binary)
+  what <- if (binary) paste0("P(", outcome, " = ", one, ")") else paste("mean", outcome)
+  base <- .lasda_pmean(fit, d)
+  co <- summary(fit)$coefficients
+  save_table(data.frame(term = rownames(co), estimate = co[, 1], std_error = co[, 2], statistic = co[, 3], p_value = co[, 4],
+                        stringsAsFactors = FALSE), paste0(key, "_model"))
+  lo <- vapply(levers, function(l) min(d[[l]]), 0); hi <- vapply(levers, function(l) max(d[[l]]), 0)
+  outside <- function(ch) mean(apply(vapply(levers, function(l) ch[[l]] < lo[l] - 1e-9 | ch[[l]] > hi[l] + 1e-9,
+                                            logical(nrow(ch))), 1, any))
+  scenarios <- Filter(length, lapply(if (is.null(scenarios)) list() else scenarios, function(ch) ch[intersect(names(ch), levers)]))
+  do_opt <- !is.null(budget) && length(costs)
+  if (do_opt) {
+    olev <- intersect(names(costs), levers)
+    costs <- setNames(vapply(olev, function(l) as.numeric(costs[[l]]), 0), olev)
+    bounds <- setNames(lapply(olev, function(l) as.numeric(if (!is.null(bounds[[l]])) bounds[[l]] else c(0, stats::sd(d[[l]])))), olev)
+    budget <- as.numeric(budget)
+    opt <- .lasda_greedy(fit, d, olev, costs, bounds, budget, goal)
+    top <- if (any(opt$alloc > 0)) names(which.max(opt$alloc * pmax(costs[olev], 1e-9))) else NULL
+  }
+  sc_vals <- vapply(scenarios, function(ch) .lasda_pmean(fit, .lasda_apply_changes(d, ch)), 0)
+  boot <- lapply(scenarios, function(x) numeric(0)); boot_opt <- numeric(0); same_top <- logical(0)
+  for (b in seq_len(n_boot)) {
+    db <- d[sample.int(nrow(d), nrow(d), replace = TRUE), , drop = FALSE]
+    fb <- tryCatch(suppressWarnings(.lasda_presc_fit(db, outcome, levers, controls, binary)), error = function(e) NULL)
+    if (is.null(fb)) next
+    bb <- .lasda_pmean(fb, d)
+    for (k in names(scenarios)) boot[[k]] <- c(boot[[k]], .lasda_pmean(fb, .lasda_apply_changes(d, scenarios[[k]])) - bb)
+    if (do_opt) {
+      boot_opt <- c(boot_opt, .lasda_pmean(fb, .lasda_apply_changes(d, as.list(opt$alloc))) - bb)
+      if (b <= 100 && !is.null(top)) {
+        ab <- .lasda_greedy(fb, d, olev, costs, bounds, budget, goal, steps = 10)$alloc
+        same_top <- c(same_top, any(ab > 0) && names(which.max(ab * pmax(costs[olev], 1e-9))) == top)
+      }
+    }
+  }
+  ci <- function(x) if (length(x) >= 20) unname(stats::quantile(x, c(0.025, 0.975))) else c(NA, NA)
+  checks <- rbind(
+    .lasda_row("Causal assumption accepted by the researcher", NA, NA, isTRUE(assumption_accepted),
+               "Not accepted: read every result here as 'cases with higher X had higher Y', not as what a change would cause."),
+    .lasda_row("Other causes of the outcome adjusted for (controls)", length(controls), NA, length(controls) > 0,
+               "No controls: anything that drives both a lever and the outcome is counted as the lever's effect."))
+  for (l in levers) {
+    p <- co[l, 4]
+    checks <- rbind(checks, .lasda_row(paste("Effect of", l, "clearly different from zero"), co[l, 1], p, p < alpha,
+                    paste0("The data cannot tell the effect of ", l, " from zero: a recommendation that rests on it is uncertain.")))
+  }
+  curved <- tryCatch(suppressWarnings(.lasda_presc_fit(d, outcome, levers, controls, binary, curved = TRUE)), error = function(e) NULL)
+  rows <- NULL
+  for (k in names(scenarios)) {
+    ch <- .lasda_apply_changes(d, scenarios[[k]]); diff <- sc_vals[[k]] - base; cc <- ci(boot[[k]]); os <- outside(ch)
+    cdiff <- if (!is.null(curved)) .lasda_pmean(curved, ch) - .lasda_pmean(curved, d) else NA
+    rows <- rbind(rows, data.frame(scenario = k, changes = paste(names(scenarios[[k]]), unlist(scenarios[[k]]), collapse = ", "),
+      outcome = what, predicted_now = round(base, 4), predicted_after = round(sc_vals[[k]], 4), difference = round(diff, 4),
+      ci_lower = round(cc[1], 4), ci_upper = round(cc[2], 4), difference_curved_model = round(cdiff, 4),
+      share_outside_observed_range = round(os, 3), stringsAsFactors = FALSE))
+    checks <- rbind(checks, .lasda_row(paste0("Scenario '", k, "' stays within the observed values"), os, NA, os <= 0.05,
+                    paste0(round(100 * os), "% of the cases get lever values never seen in the data: the model extrapolates.")))
+    if (!is.na(cdiff)) {
+      same <- sign(cdiff) == sign(diff) && abs(cdiff - diff) <= 0.5 * max(abs(diff), 1e-9)
+      checks <- rbind(checks, .lasda_row(paste0("Scenario '", k, "': same answer with curved effects"), cdiff, NA, same,
+                      "Allowing the lever effects to curve (diminishing returns) changes this answer a lot: the straight-line effect is not reliable this far out."))
+    }
+  }
+  if (!is.null(rows)) {
+    save_table(rows, paste0(key, "_scenarios"))
+    save_figure(paste0(key, "_scenarios"), function() {
+      op <- par(mar = c(4, 10, 2, 1)); on.exit(par(op))
+      y <- barplot(rev(rows$difference), names.arg = rev(rows$scenario), horiz = TRUE, las = 1, col = "#2346c4",
+                   xlim = range(c(0, rows$ci_lower, rows$ci_upper, rows$difference), na.rm = TRUE),
+                   xlab = paste("Change in", what, "vs now (95% CI)"), main = "What-if scenarios")
+      ok <- !is.na(rev(rows$ci_lower))
+      arrows(rev(rows$ci_lower)[ok], y[ok], rev(rows$ci_upper)[ok], y[ok], angle = 90, code = 3, length = 0.04)
+      abline(v = 0, col = "#667085")
+    }, height = 1.2 + 0.6 * nrow(rows))
+  }
+  if (do_opt) {
+    ch <- .lasda_apply_changes(d, as.list(opt$alloc)); gain <- opt$value - base; cc <- ci(boot_opt)
+    ot <- data.frame(lever = olev, change = round(opt$alloc[olev], 4), cost = round(costs[olev] * opt$alloc[olev], 2),
+                     mean_now = round(vapply(olev, function(l) mean(d[[l]]), 0), 4),
+                     mean_after = round(vapply(olev, function(l) mean(ch[[l]]), 0), 4),
+                     allowed_change = vapply(olev, function(l) paste(format(bounds[[l]][1]), "to", format(bounds[[l]][2])), ""),
+                     stringsAsFactors = FALSE)
+    ot <- rbind(ot, data.frame(lever = "TOTAL", change = NA, cost = round(opt$spent, 2), mean_now = round(base, 4),
+                               mean_after = round(opt$value, 4), allowed_change = paste("budget", format(budget))))
+    ot$goal <- paste(if (goal == "max") "raise" else "lower", what)
+    ot$predicted_change <- round(gain, 4); ot$ci_lower <- round(cc[1], 4); ot$ci_upper <- round(cc[2], 4)
+    save_table(ot, paste0(key, "_optimum"))
+    os <- outside(ch)
+    checks <- rbind(checks, .lasda_row("The best allocation stays within the observed values", os, NA, os <= 0.05,
+                    paste0(round(100 * os), "% of the cases get lever values never seen in the data: the allocation relies on extrapolation.")))
+    if (length(same_top)) {
+      sh <- mean(same_top)
+      checks <- rbind(checks, .lasda_row("Resampled data pick the same main lever", sh, NA, sh >= 0.7,
+                      paste0("Only ", round(100 * sh), "% of resamples put most of the budget on ", top, ": the choice between levers is uncertain.")))
+    }
+    improves <- !is.na(cc[1]) && (if (goal == "max") cc[1] > 0 else cc[2] < 0)
+    checks <- rbind(checks, .lasda_row("The allocation clearly improves the outcome", gain, NA, improves,
+                    "The 95% CI of the improvement includes no change: the budget may not move the outcome."))
+    save_figure(paste0(key, "_optimum"), function() {
+      op <- par(mar = c(4, 10, 2, 1)); on.exit(par(op))
+      barplot(rev(costs[olev] * opt$alloc[olev]), names.arg = rev(olev), horiz = TRUE, las = 1, col = "#2346c4",
+              xlab = paste("Budget spent (of", format(budget), ")"), main = paste0("Best use of the budget: ", what, " ", sprintf("%+.3g", gain)))
+    }, height = 1.2 + 0.6 * length(olev))
+  }
+  save_table(checks, paste0(key, "_checks"))
+  invisible(fit)
+}

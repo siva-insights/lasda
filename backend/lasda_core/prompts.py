@@ -108,6 +108,14 @@ PLAN_SCHEMA = """{
      "horizon": "forecast only: how many periods ahead, or empty", "agg": "forecast only: sum | mean per period",
      "suggested": false, "why": "one sentence"}
   ],
+  "prescriptive": [
+    {"id": "R1", "question": "what decision to inform, in plain words", "outcome": "exact variable name to improve",
+     "levers": ["exact NUMERIC variable names the organisation can change (price, staff hours, ad spend)"],
+     "controls": ["exact variable names of other causes of the outcome that also relate to the levers"],
+     "goal": "max | min (raise or lower the outcome)",
+     "scenarios": ["one what-if per item, e.g. 'Cut price 10%: price -10%' or 'More staff: staff_hours +2'"],
+     "suggested": false, "why": "one sentence"}
+  ],
   "figures": ["one short description per figure"]
 }"""
 
@@ -118,6 +126,8 @@ INSIGHTS = {
                 "outcome -> the \"explore\" list"),
     "predictive": ("Predictive (what is likely to happen?): how well an outcome can be predicted for new cases, or a "
                    "forecast of an outcome over time, tested on held-out data against a baseline -> the \"predictive\" list"),
+    "prescriptive": ("Prescriptive (what should we do?): what-if scenarios for numeric levers the organisation can change, "
+                     "estimated with a model that adjusts for other causes of the outcome -> the \"prescriptive\" list"),
 }
 
 
@@ -143,7 +153,7 @@ whether to include them. Leave lists for kinds that were not asked for empty unl
 - Significance level: {alpha}
 
 Keep the researcher's hypothesis numbering (ids H1, H2, ...); ids D1, D2, ... for descriptive, E1, E2, ... for
-explore and P1, P2, ... for predictive items. Predictors of a predictive item must be known before the outcome (no
+explore, P1, P2, ... for predictive and R1, R2, ... for prescriptive items. Predictors of a predictive item must be known before the outcome (no
 variable measured after it or computed from it). Use expected_direction "positive" or "negative" when the
 hypothesis predicts the sign of the key quantity, "difference" when it predicts a difference or association without a
 sign, and "none" for exploratory questions. Reply with JSON in exactly this shape:
@@ -411,8 +421,8 @@ def narrative_part_prompt(part, plan, results_text, tables_text, data_summary, i
 
 
 def item_text_prompt(item, list_key, tables_text, instructions):
-    kind = {"explore": "exploratory", "predictive": "forecast" if item.get("kind") == "forecast" else "predictive"}.get(
-        list_key, "descriptive")
+    kind = {"explore": "exploratory", "predictive": "forecast" if item.get("kind") == "forecast" else "predictive",
+            "prescriptive": "prescriptive"}.get(list_key, "descriptive")
     extra = {
         "exploratory": " These are exploratory findings: say which patterns held up in the confirmation half of the data "
                        "(column 'confirmed'), and that they suggest hypotheses to test on new data rather than prove anything.",
@@ -424,6 +434,12 @@ def item_text_prompt(item, list_key, tables_text, instructions):
                     "the seasonal naive baseline (table _test; MASE below 1 means better than the baseline), the forecasts "
                     "with their 80% and 95% intervals (table _forecast), and every check marked 'Check'. Say that forecasts "
                     "assume the past pattern continues.",
+        "prescriptive": " Report each what-if scenario's predicted change with its 95% CI (table _scenarios) and, if there "
+                        "is one, the best use of the budget and its predicted improvement (table _optimum), then every check "
+                        "marked 'Check' (table _checks), especially extrapolation and weak lever effects. Say plainly that "
+                        "these are what would happen only if the causal assumption holds"
+                        + ("" if item.get("assumption_accepted") else "; the researcher did NOT accept it, so describe them "
+                           "as associations, not effects") + ".",
         "descriptive": ""}[kind]
     return f"""Interpret this {kind} analysis for the report.
 

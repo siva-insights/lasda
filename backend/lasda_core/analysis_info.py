@@ -145,6 +145,20 @@ def build(path, cfg):
             _kv(doc, "Horizon", str(x.get("horizon") or ""))
             _kv(doc, "Per period", x.get("agg", "sum"))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+        for x in plan.get("prescriptive", []):
+            _h(doc, f"Prescriptive {x['id']}", 2)
+            _kv(doc, "Question", x.get("question", ""))
+            _kv(doc, "Outcome", x.get("outcome", ""))
+            _kv(doc, "Goal", "lower" if x.get("goal") == "min" else "raise")
+            _kv(doc, "Levers", ", ".join(x.get("variables") or []))
+            _kv(doc, "Controls", ", ".join(x.get("controls") or []))
+            _kv(doc, "Scenarios", " | ".join(f"{sc['name']}: " + ", ".join(f"{k} {v}" for k, v in sc["changes"].items())
+                                             for sc in x.get("scenarios") or []))
+            _kv(doc, "Cost per unit", "; ".join(f"{k}: {v:g}" for k, v in (x.get("costs") or {}).items()))
+            _kv(doc, "Allowed change", "; ".join(f"{k}: {b[0]:g} to {b[1]:g}" for k, b in (x.get("bounds") or {}).items()))
+            _kv(doc, "Budget", "" if x.get("budget") is None else f"{x['budget']:g}")
+            _kv(doc, "Causal assumption accepted", "yes" if x.get("assumption_accepted") else "no")
+            _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
         for h in plan.get("hypotheses", []):
             _h(doc, f"Hypothesis {h.get('id', '')}", 2)
             _kv(doc, "Included", "yes" if h.get("enabled", True) else "no")
@@ -258,6 +272,16 @@ def parse(path):
                 plan["descriptives"] = _text(lines).strip("\n")
             elif key == "figures":
                 plan["figures"] = [x for x in lines if x.strip()]
+            elif key.startswith("prescriptive "):
+                plan.setdefault("prescriptive", []).append({
+                    "id": head.split(" ", 1)[1].strip(), "question": kv.get("question", ""), "outcome": kv.get("outcome", ""),
+                    "goal": "min" if kv.get("goal", "").lower().startswith("lower") else "max",
+                    "levers": _split(kv.get("levers")), "controls": _split(kv.get("controls")),
+                    "scenarios": [x for x in kv.get("scenarios", "").split(" | ") if x.strip()],
+                    "costs": kv.get("cost per unit", "").replace("; ", "\n"),
+                    "bounds": kv.get("allowed change", "").replace("; ", "\n"), "budget": kv.get("budget") or None,
+                    "assumption_accepted": kv.get("causal assumption accepted", "no").startswith("y"),
+                    "enabled": kv.get("included", "yes").startswith("y")})
             elif key.startswith(("descriptive ", "explore ", "predictive ")):
                 item = {"id": head.split(" ", 1)[1].strip(), "question": kv.get("question", ""),
                         "variables": _split(kv.get("variables") or kv.get("predictors")),
@@ -282,7 +306,8 @@ def parse(path):
                     "key_quantity": kv.get("key quantity", ""), "assumption_checks": kv.get("assumption checks", ""),
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
-    if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore") or plan.get("predictive")):
+    if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore") or plan.get("predictive")
+                 or plan.get("prescriptive")):
         cfg["plan"] = plan
     return cfg
 

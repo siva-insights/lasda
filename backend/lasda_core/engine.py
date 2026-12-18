@@ -92,6 +92,30 @@ def normalize_plan(plan, exploratory=False):
                            "time_var": _role(x.get("time_var")), "horizon": horizon,
                            "agg": "mean" if str(x.get("agg", "")).strip().lower() == "mean" else "sum", "suggested": sug,
                            "enabled": bool(x.get("enabled", not sug)), "why": _join(x.get("why"))})
+    prescriptive = []
+    for i, x in enumerate([x for x in (plan.get("prescriptive") or []) if isinstance(x, dict)], start=1):
+        sug = bool(x.get("suggested", False))
+        levers = _as_list(x.get("levers") or x.get("variables"))
+        outcome = _role(x.get("outcome"))
+        try:
+            budget = float(x["budget"]) if str(x.get("budget", "")).strip() not in ("", "None", "null") else None
+        except (TypeError, ValueError):
+            budget = None
+        question = _join(x.get("question"))
+        if not question or "in plain words" in question.lower() or question.rstrip().endswith("changed ?"):
+            question = ""   # filled in below from the outcome and levers
+        prescriptive.append({
+            "id": str(x.get("id") or f"R{i}").strip().replace(" ", ""), "question": question,
+            "outcome": outcome, "variables": [v for v in levers if v != outcome],
+            "controls": [c for c in _as_list(x.get("controls")) if c not in levers and c != outcome],
+            "goal": "min" if str(x.get("goal", "")).strip().lower().startswith("min") else "max",
+            "scenarios": parse_scenarios(x.get("scenarios")), "costs": _parse_numbers(x.get("costs")),
+            "bounds": _parse_bounds(x.get("bounds")), "budget": budget,
+            "assumption_accepted": bool(x.get("assumption_accepted", False)), "suggested": sug,
+            "enabled": bool(x.get("enabled", not sug)), "why": _join(x.get("why"))})
+    for x in prescriptive:
+        if not x["question"] and x["outcome"] and x["variables"]:
+            x["question"] = f"What would happen to {x['outcome']} if we changed {', '.join(x['variables'])}?"
     figures = plan.get("figures") or []
     if isinstance(figures, str):
         figures = [figures]
@@ -99,6 +123,7 @@ def normalize_plan(plan, exploratory=False):
         "descriptive": descriptive,
         "explore": explore,
         "predictive": predictive,
+        "prescriptive": prescriptive,
         "title": str(plan.get("title") or "Data analysis report").strip(),
         "data_preparation": _text(plan.get("data_preparation")),
         "descriptives": _text(plan.get("descriptives")),
@@ -107,8 +132,62 @@ def normalize_plan(plan, exploratory=False):
     }
 
 
-ITEM_KEYS = ("descriptive", "explore", "predictive")   # plan lists run by LASDA's library (not hypothesis tests)
-ITEM_LABEL = {"descriptive": "Descriptive", "explore": "Explore", "predictive": "Predictive"}
+ITEM_KEYS = ("descriptive", "explore", "predictive", "prescriptive")   # plan lists run by LASDA's library
+ITEM_LABEL = {"descriptive": "Descriptive", "explore": "Explore", "predictive": "Predictive", "prescriptive": "Prescriptive"}
+_SPEC = re.compile(r"^(=-?|[+-]?)\d+(\.\d+)?%?$")
+
+
+def parse_scenarios(v):
+    """What-if scenarios as [{"name", "changes": {lever: spec}}]; also from lines like 'Cut price: price -10%, ads +5'."""
+    out = []
+    items = v if isinstance(v, list) else str(v or "").splitlines()
+    for i, x in enumerate(items, start=1):
+        if isinstance(x, dict):
+            name = str(x.get("name") or f"Scenario {i}").strip()
+            changes = x.get("changes") or {}
+            if isinstance(changes, str):
+                changes = parse_scenarios([f"{name}: {changes}"])[0]["changes"] if changes.strip() else {}
+        else:
+            text = str(x).strip(" -")
+            if not text:
+                continue
+            name, _, rest = text.rpartition(":") if ":" in text else (f"Scenario {i}", "", text)
+            changes = {}
+            for part in re.split(r"[,;]| and ", rest):
+                bits = part.strip().split()
+                if len(bits) >= 2:
+                    changes[bits[0]] = "".join(bits[1:])
+        changes = {str(k).strip(): str(c).strip().replace(" ", "") for k, c in changes.items()
+                   if _SPEC.match(str(c).strip().replace(" ", ""))}
+        if changes:
+            out.append({"name": name.strip() or f"Scenario {i}", "changes": changes})
+    return out
+
+
+def _parse_numbers(v):
+    """{lever: number} from a dict or lines like 'price: 2.5'."""
+    pairs = v.items() if isinstance(v, dict) else [ln.split(":", 1) for ln in str(v or "").splitlines() if ":" in ln]
+    out = {}
+    for k, n in pairs:
+        try:
+            out[str(k).strip()] = float(str(n).strip())
+        except ValueError:
+            pass
+    return out
+
+
+def _parse_bounds(v):
+    """{lever: [min change, max change]} from a dict or lines like 'price: -2 to 0' / 'staff: 0..3'."""
+    pairs = v.items() if isinstance(v, dict) else [ln.split(":", 1) for ln in str(v or "").splitlines() if ":" in ln]
+    out = {}
+    for k, b in pairs:
+        nums = b if isinstance(b, (list, tuple)) else re.findall(r"-?\d+(?:\.\d+)?", str(b))
+        try:
+            lo, hi = float(nums[0]), float(nums[1])
+            out[str(k).strip()] = [min(lo, hi), max(lo, hi)]
+        except (IndexError, ValueError, TypeError):
+            pass
+    return out
 
 
 def plan_items(plan, enabled_only=False):
@@ -149,7 +228,7 @@ def _ensure_insights(plan, prof, insights):
     """Every kind of insight the researcher asked for gets at least one item (LASDA adds a sensible default if the
     model left it empty), and items of asked-for kinds are never mere suggestions."""
     for kind, key in (("descriptive", "descriptive"), ("explore", "explore"), ("predictive", "predictive"),
-                      ("diagnostic", "hypotheses")):
+                      ("prescriptive", "prescriptive"), ("diagnostic", "hypotheses")):
         for x in plan.get(key, []):
             if kind in insights and x.get("suggested"):
                 x["suggested"], x["enabled"] = False, True
@@ -158,7 +237,9 @@ def _ensure_insights(plan, prof, insights):
                 x["why"] = x.get("why") or "Suggested by the model; you did not ask for this kind of insight."
     for x in plan_items(plan):   # small models copy the example text of the schema instead of writing a question
         if not x.get("question") or "in plain words" in x["question"].lower():
-            x["question"] = (f"What will {x.get('outcome')} be in the coming periods?" if x.get("kind") == "forecast"
+            x["question"] = (f"What would happen to {x.get('outcome')} if we changed {', '.join(x['variables'])}?"
+                             if x in plan.get("prescriptive", []) else
+                             f"What will {x.get('outcome')} be in the coming periods?" if x.get("kind") == "forecast"
                              else f"How well can {x.get('outcome')} be predicted for new cases?" if x in plan.get("predictive", [])
                              else f"What drives {x.get('outcome')}?" if x.get("kind") == "drivers"
                              else {"associations": "Which variables are most strongly associated?",
@@ -184,6 +265,30 @@ def _ensure_insights(plan, prof, insights):
             plan["predictive"] = [{"id": "P1", "question": f"How well can {dvs[0]} be predicted for new cases?",
                                    "outcome": dvs[0], "variables": [c for c in cols if c != dvs[0]][:15], "time_var": "",
                                    "suggested": False, "enabled": True, "why": why.format("predictive")}]
+    numeric = {c["name"] for d in prof.get("datasets", []) for c in d.get("columns", []) if c.get("mean") is not None}
+    for x in plan.get("prescriptive", []):   # small models put a lever in the outcome or leave the levers empty
+        if x["variables"]:
+            continue
+        h = next((h for h in plan["hypotheses"] if x["outcome"] in (h["dependent_variable"], *h["independent_variables"])), None)
+        if h:
+            x["outcome"] = h["dependent_variable"]
+            x["variables"] = [v for v in h["independent_variables"] if v in numeric]
+            x["controls"] = [c for c in (x["controls"] or h["controls"]) if c not in x["variables"] and c != x["outcome"]]
+        if x["variables"] and not x["scenarios"]:
+            x["scenarios"] = [{"name": f"{v} +10%", "changes": {v: "+10%"}} for v in x["variables"]]
+        if x["outcome"] and x["variables"]:
+            x["question"] = f"What would happen to {x['outcome']} if we changed {', '.join(x['variables'])}?"
+    if "prescriptive" in insights and not plan.get("prescriptive"):
+        for h in plan["hypotheses"]:
+            levers = [v for v in h["independent_variables"] if v in numeric]
+            if h["dependent_variable"] in cols and levers:
+                plan["prescriptive"] = [{
+                    "id": "R1", "question": f"What would happen to {h['dependent_variable']} if we changed {', '.join(levers)}?",
+                    "outcome": h["dependent_variable"], "variables": levers, "controls": list(h["controls"]),
+                    "goal": "max", "scenarios": [{"name": f"{l} +10%", "changes": {l: "+10%"}} for l in levers],
+                    "costs": {}, "bounds": {}, "budget": None, "assumption_accepted": False, "suggested": False,
+                    "enabled": True, "why": why.format("prescriptive")}]
+                break
     return plan
 
 
@@ -224,6 +329,31 @@ def plan_warnings(plan, prof):
         if like:
             warnings.append(f"{item['id']}: {', '.join(like)} may be the outcome under another name or computed from it "
                             f"(leakage: the prediction would look perfect). Remove it unless it is known before {item['outcome']}.")
+    numeric = {c["name"] for d in prof.get("datasets", []) for c in d.get("columns", []) if c.get("mean") is not None}
+    for item in plan.get("prescriptive", []):
+        if not item.get("enabled", True):
+            continue
+        if not item.get("outcome"):
+            warnings.append(f"{item['id']}: name the outcome to improve.")
+        if not item["variables"]:
+            warnings.append(f"{item['id']}: name at least one lever (a number the organisation can change).")
+        cats = [v for v in item["variables"] if v in names and v not in numeric]
+        if cats:
+            warnings.append(f"{item['id']}: levers must be numbers; {', '.join(cats)} are categories (use them as controls).")
+        for v in item["controls"]:
+            if v not in names:
+                warnings.append(f"{item['id']}: \"{v}\" is not a column in the data.")
+        for sc in item["scenarios"]:
+            other = [v for v in sc["changes"] if v not in item["variables"]]
+            if other:
+                warnings.append(f"{item['id']}: scenario '{sc['name']}' changes {', '.join(other)}, which is not a lever.")
+        if item.get("budget") is not None and not item.get("costs"):
+            warnings.append(f"{item['id']}: a budget needs the cost per unit of each lever.")
+        if not item["scenarios"] and item.get("budget") is None:
+            warnings.append(f"{item['id']}: add a what-if scenario or a budget.")
+        if not item.get("assumption_accepted"):
+            warnings.append(f"{item['id']}: the causal assumption is not accepted, so the results will be reported as "
+                            "associations. Tick it only if the controls cover the other causes of the outcome.")
     if not any(x.get("enabled", True) for x in plan["hypotheses"] + plan_items(plan)):
         warnings.append("No analysis is included. Tick at least one item before approving.")
     return warnings
@@ -880,7 +1010,8 @@ def _collect_results(run_dir, rep, state):
     alpha = state.get("alpha", 0.05)
     decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in state.get("robustness", []))
     prep_state = _load_state(Path(run_dir) / PREP_DIR / "lasda_log" / "prepare.json") or state.get("prep") or {}
-    concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(tables, decisions, plan.get("predictive", []))
+    concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(
+        tables, decisions, plan.get("predictive", []) + plan.get("prescriptive", []))
     tnames, fnames = [t["name"] for t in tables], [f.stem for f in figures]
 
     def own(i):
@@ -1056,7 +1187,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
             "analysis_name": (state.get("info_config") or {}).get("analysis_name", ""), "analysis_prompt": analysis_prompt,
             "sections": sections, "robustness": robustness, "ran_by_user": not state.get("applied_at"), "prep": prep_state,
             "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
-            "predictive": plan.get("predictive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
+            "predictive": plan.get("predictive", []), "prescriptive": plan.get("prescriptive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
             "raw_profile": _load_state(rep / "data_profile_raw.json") or None}
     report_path = out_dir / names["report"]
     unverified = build_report(report_path, plan, prof, decisions, tables, sorted((rep / "output" / "figures").glob("*.png")),
@@ -1378,7 +1509,7 @@ def _item_body(kind, x, language):
                 "predictive": f'lasda_forecast("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {val(x.get("time_var"))}, '
                               f'horizon={x.get("horizon") or None}, agg={x.get("agg", "sum")!r})' if x.get("kind") == "forecast" else
                               f'lasda_predict("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {x["variables"]!r}, '
-                              f'time_var={val(x.get("time_var"))})'}[kind]
+                              f'time_var={val(x.get("time_var"))})'}.get(kind, "")
     else:
         vec = "c(" + ", ".join(f'"{v}"' for v in x["variables"]) + ")"
         val = lambda v: f'"{v}"' if v else "NULL"   # noqa: E731
@@ -1388,13 +1519,34 @@ def _item_body(kind, x, language):
                 "predictive": f'lasda_forecast("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {val(x.get("time_var"))}, '
                               f'horizon = {x.get("horizon") or "NULL"}, agg = "{x.get("agg", "sum")}")' if x.get("kind") == "forecast" else
                               f'lasda_predict("{x["id"]}", analysis_data, {val(x.get("outcome"))}, {vec}, '
-                              f'time_var = {val(x.get("time_var"))})'}[kind]
+                              f'time_var = {val(x.get("time_var"))})'}.get(kind, "")
+    if kind == "prescriptive":
+        sc = {s_["name"]: s_["changes"] for s_ in x.get("scenarios", [])}
+        if language == "python":
+            call = (f'lasda_prescribe("{x["id"]}", analysis_data, {x.get("outcome")!r}, {x["variables"]!r}, '
+                    f'controls={x.get("controls", [])!r}, scenarios={sc!r}, costs={x.get("costs") or None!r}, '
+                    f'bounds={x.get("bounds") or None!r}, budget={x.get("budget")!r}, goal={x.get("goal", "max")!r}, '
+                    f'assumption_accepted={bool(x.get("assumption_accepted"))})')
+        else:
+            q = lambda v: json.dumps(str(v))   # noqa: E731
+            rlist = lambda d, f: "list(" + ", ".join(f"{q(k)} = {f(v)}" for k, v in d.items()) + ")" if d else "NULL"   # noqa: E731
+            call = (f'lasda_prescribe("{x["id"]}", analysis_data, {q(x.get("outcome"))}, c({", ".join(q(v) for v in x["variables"])}), '
+                    f'controls = c({", ".join(q(v) for v in x.get("controls", []))}), '
+                    f'scenarios = {rlist(sc, lambda ch: rlist(ch, q))}, costs = {rlist(x.get("costs") or {}, repr)}, '
+                    f'bounds = {rlist(x.get("bounds") or {}, lambda b: f"c({b[0]!r}, {b[1]!r})")}, '
+                    f'budget = {x.get("budget") if x.get("budget") is not None else "NULL"}, goal = "{x.get("goal", "max")}", '
+                    f'assumption_accepted = {"TRUE" if x.get("assumption_accepted") else "FALSE"})')
     if kind == "descriptive":
         what = ("Describes " + ", ".join(x["variables"][:6]) + (f" by {x['group_by']}" if x.get("group_by") else "")
                 + (f" over {x['time_var']}" if x.get("time_var") else ""))
     elif kind == "predictive" and x.get("kind") == "forecast":
         what = (f"Forecasts {x.get('outcome')} ({x.get('agg', 'sum')} per period of {x.get('time_var')}) for the coming periods, "
                 "tested on held-out recent periods against a seasonal naive baseline")
+    elif kind == "prescriptive":
+        what = (f"What-if scenarios for {', '.join(x['variables'])} on {x.get('outcome')}"
+                + (" and the best use of a budget" if x.get("budget") is not None else "")
+                + (", adjusted for " + ", ".join(x["controls"]) if x.get("controls") else ", with no controls")
+                + ("" if x.get("assumption_accepted") else " (causal assumption not accepted: associations only)"))
     elif kind == "predictive":
         what = (f"Predicts {x.get('outcome')} for unseen cases (held-out test set"
                 + (f" of the latest cases by {x['time_var']}" if x.get("time_var") else "")
