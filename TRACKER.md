@@ -41,7 +41,7 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 ## Next tasks (in order)
 
 1. [x] CI build for commit 04613a9 succeeded: release build-9 has both apps.
-1b. [ ] Watch the CI build for the insights commit (this block).
+1b. [x] CI build for the insights commit (ac53726) succeeded: release build-10.
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs
        Steps 3-5 with a given model pair, and reports per pair: model chosen correctly, estimate sign/significance
