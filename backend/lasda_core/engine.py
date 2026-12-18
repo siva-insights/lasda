@@ -285,6 +285,10 @@ def _section(ctx, sec, prior):
     problem, log_text = "", ""
     for attempt in range(1, ctx["max_attempts"] + 1):
         job.check_stop()
+        if lang == "python":
+            body, fixed = codegen.autofix_python(body)
+            if fixed:
+                job.say(f"{sec['title']}: fixed stray indentation in the model's code")
         bad = codegen.forbidden_calls(lang, body)
         if bad:
             problem = ("The code uses calls a LASDA analysis may not use: " + ", ".join(bad) +

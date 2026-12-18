@@ -175,3 +175,14 @@ def test_api_health_and_origin():
     assert c.get("/health").json()["helper_running"] is True
     assert c.get("/ollama/models", headers={"origin": "https://evil.example"}).status_code == 403
     assert c.post("/open", json={"path": "/etc/passwd"}).status_code == 400   # only this session's outputs
+
+
+def test_autofix_python_indentation():
+    body = ("import math\nfig = 1\nfor i in range(2):\n    x = i\nplt_like = [1,\n              2]\n"
+            "y = 2\n print(y)\n z = 3\n")
+    fixed, did = codegen.autofix_python(body)
+    assert did and "\nprint(y)\nz = 3" in fixed and "              2]" in fixed
+    good = "x = 1\n"
+    assert codegen.autofix_python(good) == (good, False)
+    bad_syntax = "x = (\n"
+    assert codegen.autofix_python(bad_syntax) == (bad_syntax, False)

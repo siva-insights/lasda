@@ -33,6 +33,43 @@ FORBIDDEN = {
 SWALLOWED_ERRORS = {"python": r"^\s*except\b", "r": r"\b(tryCatch|try)\s*\(", "stata": None}
 
 
+def autofix_python(body):
+    """Small models sometimes indent a line by a stray 1-3 spaces. If the code does not compile for that reason only,
+    realign such lines with the line before them; keep the fix only if the result compiles."""
+    try:
+        compile(body, "section", "exec")
+        return body, False
+    except IndentationError:
+        pass
+    except SyntaxError:
+        return body, False
+    out, prev_indent, prev_opens = [], 0, False
+    for line in body.splitlines():
+        if not line.strip():
+            out.append(line)
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent % 4 and not prev_opens and not out[-1:] == [""] and not _open_brackets("\n".join(out)):
+            indent = prev_indent
+            line = " " * indent + line.lstrip(" ")
+        out.append(line)
+        prev_indent, prev_opens = indent, line.rstrip().endswith(":")
+    fixed = "\n".join(out) + "\n"
+    try:
+        compile(fixed, "section", "exec")
+        return fixed, True
+    except SyntaxError:
+        return body, False
+
+
+def _open_brackets(text):
+    depth = 0
+    for ch in re.sub(r"(\"[^\"\n]*\"|'[^'\n]*'|#[^\n]*)", "", text):
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+    return depth > 0
+
+
 def swallowed_errors(language, body):
     pat = SWALLOWED_ERRORS.get(language)
     return bool(pat and re.search(pat, body, re.M))
