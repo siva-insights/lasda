@@ -631,6 +631,8 @@ lasda_predict <- function(item_id, data, outcome, predictors = setdiff(names(dat
   d <- data[!is.na(data[[outcome]]), c(outcome, predictors, time_var), drop = FALSE]
   predictors <- Filter(function(p) any(!is.na(d[[p]])), predictors)
   yr <- d[[outcome]]
+  if (length(unique(yr)) < 2) stop(outcome, " has only one value in the prepared data: there is nothing to predict. ",
+                                   "Check the data preparation (a recode may have gone wrong).")
   task <- if (is.numeric(yr) && length(unique(yr)) > 2) "regression" else if (length(unique(yr)) == 2) "binary" else "multiclass"
   y <- if (task == "regression") as.numeric(yr) else as.character(yr)
   classes <- if (task == "regression") NULL else sort(unique(y))

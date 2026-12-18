@@ -82,9 +82,10 @@ def normalize_plan(plan, exploratory=False):
         sug = bool(x.get("suggested", False))
         kind = "forecast" if str(x.get("kind", "")).strip().lower().startswith("forecast") else "predict"
         try:
-            horizon = max(1, min(int(float(x.get("horizon") or 0)), 120)) or None
+            horizon = int(float(x.get("horizon") or 0))
         except (TypeError, ValueError):
-            horizon = None
+            horizon = 0
+        horizon = min(horizon, 120) if horizon > 0 else None   # empty: LASDA picks one season (or 4 periods)
         predictive.append({"id": str(x.get("id") or f"P{i}").strip().replace(" ", ""), "question": _join(x.get("question")),
                            "kind": kind, "outcome": _role(x.get("outcome")),
                            "variables": [] if kind == "forecast" else _as_list(x.get("predictors") or x.get("variables")),
@@ -132,8 +133,15 @@ def _join(v):
 
 
 def _text(v):
-    if isinstance(v, list):
-        return "\n".join(f"{i}. {s}" for i, s in enumerate(v, 1))
+    if isinstance(v, list):   # small models sometimes write objects here: keep their words, not their braces
+        def words(x):
+            if isinstance(x, dict):
+                main = x.get("question") or x.get("description") or x.get("text") or x.get("name") or ""
+                vs = x.get("variables")
+                return (str(main) + (f" ({', '.join(map(str, vs))})" if isinstance(vs, list) and vs else "")).strip() or \
+                    "; ".join(f"{k}: {w}" for k, w in x.items() if w not in ("", None, [], False))
+            return str(x)
+        return "\n".join(f"{i}. {words(s)}" for i, s in enumerate(v, 1))
     return str(v or "").strip()
 
 
@@ -385,7 +393,7 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
     prep_log = next((_table_text(t["rows"][:30]) for t in tables if t["name"] == "prep_log"), "(no log table)")
     eda_tables = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:20]) for t in tables
                                if t["name"] == "descriptives" or t["name"].startswith("eda_"))
-    data_flags = _data_flags(tables)
+    data_flags = _collapsed_flags(prof, prepared) + _data_flags(tables)
     if data_flags:
         eda_tables += "\n\nLASDA's data checks:\n" + "\n".join(f"- {f}" for f in data_flags)
     notes = {"observations": [], "concerns": []}
@@ -426,6 +434,22 @@ def prepare_data(job, cfg: LLMConfig, interp: LLMConfig, prof, prep, language, a
             "notes": notes, "data_flags": data_flags, "prep_log": next((t["rows"] for t in tables if t["name"] == "prep_log"), []),
             "raw_rows": state["raw_rows"], "prepared_rows": state["prepared_rows"], "prepared": prepared,
             "figures": len(figures)}
+
+
+def _collapsed_flags(raw, prepared):
+    """A variable that varied in the data files but has one value after preparation was almost always recoded wrongly
+    (e.g. 'yes'/'no' mapped to 0 for every row)."""
+    before = {}
+    for d in raw.get("datasets", []):
+        for c in d.get("columns", []):
+            before[c["name"]] = max(before.get(c["name"], 0), c.get("n_unique") or 0)
+    out = []
+    for d in prepared.get("datasets", []):
+        for c in d.get("columns", []):
+            if c.get("n_unique") == 1 and before.get(c["name"], 0) > 1:
+                out.append(f"{c['name']}: had {before[c['name']]} different values in the data files but only one after "
+                           "preparation. The preparation probably recoded it wrongly; fix the preparation plan and run it again.")
+    return out
 
 
 def _data_flags(tables):
@@ -662,7 +686,7 @@ def _write_code_readme(rep, language, script_name, spss=False):
    (or set the environment variable `LASDA_DATA_DIR`).
 2. From this folder run: `{run}`
 3. The results are written to `output/` (hypothesis_results.csv, tables/, figures/).
-4. For the LASDA Word report, open LASDA, go to Step 5 and choose **Interpret results I ran myself**, then pick this
+4. For the LASDA Word report, open LASDA, go to Step 6 and choose **Interpret results I ran myself**, then pick this
    folder.
 
 {SPSS_NOTE if spss else ""}`analysis_plan.json` is the approved plan, `analysis_prompt.txt` the analysis prompt the code was written from, and

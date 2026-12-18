@@ -143,6 +143,8 @@
     .nav-links a.is-current { color: var(--accent-text); background: var(--accent-soft); }
     .nav-links a.is-current .nav-step { background: var(--accent); color: #fff; }
     @media (hover: hover) and (pointer: fine) { .nav-links a:hover { color: var(--text); background: var(--surface-3); } }
+    .nav-community { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-full); color: var(--text-2); text-decoration: none; font-size: var(--text-sm); font-weight: 550; background: var(--surface); }
+    @media (hover: hover) and (pointer: fine) { .nav-community:hover { border-color: var(--accent-border); color: var(--accent-text); background: var(--accent-soft); } }
     .helper-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface); font-size: var(--text-xs); font-weight: 550; color: var(--text-3); white-space: nowrap; }
     .helper-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--danger-solid); }
     .helper-pill.is-on { color: var(--success); border-color: var(--success-border); background: var(--success-bg); }
@@ -209,6 +211,15 @@
     .option-title { display: block; color: var(--text); font-weight: 600; line-height: 1.4; }
     .option-desc { display: block; margin-top: 3px; font-size: var(--text-sm); line-height: 1.5; color: var(--text-3); }
     .helper-open { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .plan-list { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+    .plan-list li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+    .plan-list li:first-child { border-top: 0; }
+    .plan-list li.is-off { opacity: 0.55; }
+    .plan-list label { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; margin: 0; font-weight: 400; cursor: pointer; }
+    .plan-list input { align-self: center; flex: none; }
+    .plan-list .pl-id { flex: none; font-weight: 650; color: var(--text); min-width: 26px; }
+    .plan-list .pl-type { flex: none; font-weight: 600; color: var(--accent-text); }
+    .plan-list .pl-text { min-width: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .download-card { display: flex; align-items: center; gap: 12px; padding: 13px 16px; text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); }
     @media (hover: hover) and (pointer: fine) { .download-card:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); } }
@@ -358,7 +369,12 @@
     .code-sec .sec-title { font-weight: 600; }
     .code-sec .sec-sum { display: block; font-size: var(--text-sm); color: var(--text-3); font-weight: 400; }
     .model-box { padding: 12px 14px; border: 1px solid var(--accent-border); border-radius: var(--r-md); background: var(--accent-soft); }
-    .insight-cards .option-card input[type="checkbox"] { margin-top: 3px; }
+    .insight-list { display: grid; gap: 2px; margin-top: 6px; }
+    .insight-list label { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 5px 2px; font-weight: 400; cursor: pointer; }
+    .insight-list input { align-self: center; flex: none; margin: 0; }
+    .insight-list b { flex: none; font-weight: 600; color: var(--text); }
+    .insight-list span { color: var(--text-3); font-size: var(--text-sm); }
+    .insight-list label.is-soon { cursor: default; opacity: 0.55; }
     .option-card.is-soon { opacity: 0.6; cursor: default; }
     .item-card { margin-top: 10px; padding: 12px 14px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); }
     .item-card.is-off { opacity: 0.6; background: var(--surface-2); }
@@ -382,11 +398,12 @@
         <a href="#step1" data-step="1"><span class="nav-step">1</span>LLM Setup</a>
         <a href="#step2" data-step="2"><span class="nav-step">2</span>Data &amp; hypotheses</a>
         <a href="#step3" data-step="3"><span class="nav-step">3</span>Prepare data</a>
-        <a href="#step4" data-step="4"><span class="nav-step">4</span>Analysis code</a>
-        <a href="#step5" data-step="5"><span class="nav-step">5</span>Run &amp; report</a>
-        <a href="#community">Community</a>
+        <a href="#step4" data-step="4"><span class="nav-step">4</span>Analysis plan</a>
+        <a href="#step5" data-step="5"><span class="nav-step">5</span>Generate code</a>
+        <a href="#step6" data-step="6"><span class="nav-step">6</span>Run &amp; report</a>
       </div>
-      <div id="helperPill" class="helper-pill" role="status" title="Whether this page can reach the LASDA Helper app on this computer"><span>Helper not running</span></div>
+      <a href="#community" class="nav-community">Community</a>
+      <div id="helperPill" hidden><span></span></div>
     </div>
   </nav>
 
@@ -395,7 +412,7 @@
       <p class="page-eyebrow">For researchers and analysts</p>
       <h1>Local LLM Assisted Systematic Data Analysis (LASDA)</h1>
       <div class="head-meta"><span class="updated" id="lastUpdated" hidden></span></div>
-      <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R or Stata. With a local model, your data never leaves your computer.</p>
+      <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R, SPSS or Stata. With a local model, your data never leaves your computer.</p>
       <div class="cite-button-wrap">
         <button type="button" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
       </div>
@@ -493,6 +510,11 @@
                 <select id="cloudWriter"><option value="">Load the model list first</option></select>
               </div>
               <div class="span-2">
+                <label for="cloudPlanner">Planning model (local)</label>
+                <select id="cloudPlanner"></select>
+                <p class="hint" style="margin-top:6px">Drafts the analysis plan from your variable names on this computer. The cloud models write the code and interpret the results.</p>
+              </div>
+              <div class="span-2">
                 <div class="row"><button type="button" id="loadCloudModelsBtn">Load models</button><span id="cloudNote" class="hint" style="margin:0"></span></div>
               </div>
             </div>
@@ -538,7 +560,7 @@
           <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Analysis Config</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Load Analysis Config">?
             <span class="tooltip-text" role="tooltip">
-              Upload a <strong>Download Analysis Info</strong> file (.docx, made by LASDA in Step 4) to restore every input: the analysis name, LLM setup, language, folder, files, insights, hypotheses, instructions, preparation plan and analysis list. API keys are never in it, so paste yours again. Accepts only LASDA's Analysis Info .docx.
+              Upload a <strong>Download Analysis Info</strong> file (.docx, made by LASDA in Step 4 or 5) to restore every input: the analysis name, LLM setup, language, folder, files, insights, hypotheses, instructions, preparation plan and analysis list. API keys are never in it, so paste yours again. Accepts only LASDA's Analysis Info .docx.
             </span>
           </span>
           <input type="file" id="configFile" accept=".docx" hidden>
@@ -571,17 +593,12 @@
         <div style="margin-top:18px">
           <label>What insights do you need?</label>
           <p class="hint">Tick one or more. LASDA runs only what you choose; it may suggest more, which you approve or not in Step 4.</p>
-          <div class="option-cards insight-cards" style="--cols:3" id="insightBox">
-            <label class="option-card"><input type="checkbox" name="insight" value="descriptive" checked>
-              <span><span class="option-title">Descriptive</span><span class="option-desc">What happened? Summaries, group comparisons with confidence intervals, cross-tabs, trends.</span></span></label>
-            <label class="option-card"><input type="checkbox" name="insight" value="diagnostic" checked>
-              <span><span class="option-title">Diagnostic</span><span class="option-desc">Why did it happen? Your hypotheses tested formally, with model checks and robustness checks.</span></span></label>
-            <label class="option-card"><input type="checkbox" name="insight" value="explore">
-              <span><span class="option-title">Explore patterns</span><span class="option-desc">No hypothesis yet? Segments, strongest associations, unusual cases, top drivers; each re-checked in a second half of the data.</span></span></label>
-            <label class="option-card"><input type="checkbox" name="insight" value="predictive">
-              <span><span class="option-title">Predictive</span><span class="option-desc">What is likely to happen? Predicts an outcome for new cases, scored on held-out data against a baseline, with leakage checks.</span></span></label>
-            <label class="option-card is-soon"><input type="checkbox" name="insight" value="prescriptive" disabled>
-              <span><span class="option-title">Prescriptive <span class="badge no">coming next</span></span><span class="option-desc">What should we do? What-if scenarios and the best use of a budget, under stated assumptions.</span></span></label>
+          <div class="insight-list" id="insightBox">
+            <label><input type="checkbox" name="insight" value="descriptive" checked><b>Descriptive</b><span>(what happened? summaries, group comparisons with confidence intervals, cross-tabs, trends)</span></label>
+            <label><input type="checkbox" name="insight" value="diagnostic" checked><b>Diagnostic</b><span>(why did it happen? your hypotheses tested formally, with model and robustness checks)</span></label>
+            <label><input type="checkbox" name="insight" value="explore"><b>Explore patterns</b><span>(no hypothesis yet? segments, strongest associations, unusual cases, top drivers)</span></label>
+            <label><input type="checkbox" name="insight" value="predictive"><b>Predictive</b><span>(what is likely to happen? prediction models and forecasts, tested on held-out data against a baseline)</span></label>
+            <label class="is-soon"><input type="checkbox" name="insight" value="prescriptive" disabled><b>Prescriptive</b><span>(what should we do? what-if scenarios and budgets; coming next)</span></label>
           </div>
         </div>
         <div style="margin-top:18px">
@@ -653,13 +670,13 @@
       </div>
     </section>
 
-    <!-- ============ Step 4: Generate code ============ -->
+    <!-- ============ Step 4: Analysis plan ============ -->
     <section class="panel is-locked" id="step4" aria-labelledby="step4Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
-          <h2 id="step4Title">Generate code for analysis</h2>
-          <p class="panel-desc">Choose robustness checks and review the analysis prompt (your hypotheses are filled in, as stimuli are in SEDG). The interpretation model drafts the analysis plan from the prepared data; once you approve it, the code model writes and test-runs the analysis code, and the interpretation model checks it against the plan.</p>
+          <h2 id="step4Title">Analysis plan</h2>
+          <p class="panel-desc">The local model reads the prepared variables and your hypotheses and lists the analyses it plans to run. Untick what you do not want, add more, then update or approve the plan.</p>
         </div>
       </div>
       <div class="panel-body">
@@ -681,14 +698,13 @@
           <pre id="promptPreview" class="log" style="background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)"></pre>
         </details>
 
-        <div class="grid-3" style="margin-top:16px">
+        <div class="grid-2" style="margin-top:16px">
           <div><label for="alpha">Significance level</label>
             <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
           <div><label for="seed">Random seed</label><input type="number" id="seed" value="42" min="0" step="1"></div>
-          <div><label for="maxAttempts">Repair attempts per section</label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
         </div>
         <div class="actions">
-          <button type="button" class="btn-primary" id="planBtn">Draft analysis plan</button>
+          <button type="button" class="btn-primary" id="planBtn">Draft the analysis plan</button>
           <button type="button" class="btn-stop" id="planStopBtn" hidden>Stop</button>
           <span id="planState" class="hint" style="margin:0"></span>
         </div>
@@ -696,14 +712,16 @@
 
         <div id="planEditor" hidden>
           <div class="sub" style="margin-top:20px">
-            <h3 class="sub-title">Review the plan</h3>
-            <p class="hint">Change anything you disagree with: tests, variables, expected directions. Variable names must match the data preview.</p>
-            <div class="grid-2">
+            <h3 class="sub-title">Planned analyses</h3>
+            <p class="hint">Tick the analyses to run. <span class="badge warn">Suggested</span> items are the model's ideas beyond what you asked: they run only if you tick them.</p>
+            <ul id="planList" class="plan-list"></ul>
+            <details class="setup-tip" id="planDetails" style="margin-top:14px">
+            <summary>Edit the details of each analysis, or add one</summary>
+            <div class="grid-2" style="margin-top:12px">
               <div class="span-2"><label for="planTitle">Report title</label><input type="text" id="planTitle"></div>
               <div><label for="planPrep">Data preparation</label><textarea id="planPrep"></textarea></div>
               <div><label for="planDesc">Descriptive statistics</label><textarea id="planDesc"></textarea></div>
             </div>
-            <p class="hint" style="margin-top:12px">Tick the analyses to run. Items marked <span class="badge warn">Suggested</span> are the model's ideas beyond what you asked: they run only if you tick them.</p>
             <div class="list-title">Descriptive: what happened <span class="hint" style="margin:0">summaries, groups, trends</span></div>
             <div id="descCards"></div>
             <div class="add-row"><button type="button" id="addDescBtn">+ Add a descriptive analysis</button></div>
@@ -715,18 +733,34 @@
             <div class="add-row"><button type="button" id="addExplBtn">+ Add an exploration</button></div>
             <div class="list-title">Predictive <span class="hint" style="margin:0">what is likely to happen; scored on held-out cases against a baseline</span></div>
             <div id="predCards"></div>
-            <div class="add-row"><button type="button" id="addPredBtn">+ Add a prediction</button></div>
+            <div class="add-row"><button type="button" id="addPredBtn">+ Add a prediction or forecast</button></div>
+            </details>
             <div id="planWarnings" class="note is-warn" hidden></div>
           </div>
         </div>
         <div class="step-footer">
           <div class="row">
-            <button type="button" id="recheckBtn" disabled title="Checks the variable names and re-applies LASDA's model rules after your edits">Check names &amp; models</button>
             <button type="button" id="downloadInfoBtn" title="Save every input of this analysis as a Word file you can load again">Download Analysis Info</button>
+            <button type="button" id="recheckBtn" disabled title="Checks the variable names and re-applies LASDA's model rules after your edits">Update Analysis Plan</button>
           </div>
-          <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve the analysis plan</button>
+          <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve Analysis Plan</button>
         </div>
+      </div>
+    </section>
+
+    <!-- ============ Step 5: Generate code ============ -->
+    <section class="panel is-locked" id="step5" aria-labelledby="step5Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">5</span>
+        <div class="panel-head-text">
+          <h2 id="step5Title">Generate code</h2>
+          <p class="panel-desc">The code model (local, or cloud if you chose it) writes the code for the approved plan; LASDA test-runs it on this computer and the interpretation model checks it against the plan.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="lock-note">Approve the analysis plan in Step 4 first.</p>
         <div id="runSummary" class="note"></div>
+        <div style="max-width:260px;margin-top:4px"><label for="maxAttempts">Repair attempts per section</label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
         <div class="actions">
           <button type="button" class="btn-primary btn-lg" id="genBtn" disabled>Generate the analysis code</button>
           <button type="button" class="btn-stop btn-lg" id="genStopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
@@ -742,25 +776,25 @@
       </div>
     </section>
 
-    <!-- ============ Step 5: Run analysis and report ============ -->
-    <section class="panel is-locked" id="step5" aria-labelledby="step5Title">
+    <!-- ============ Step 6: Run analysis and report ============ -->
+    <section class="panel is-locked" id="step6" aria-labelledby="step6Title">
       <div class="panel-head">
-        <span class="step-num" aria-hidden="true">5</span>
+        <span class="step-num" aria-hidden="true">6</span>
         <div class="panel-head-text">
-          <h2 id="step5Title">Run analysis &amp; report</h2>
+          <h2 id="step6Title">Run analysis &amp; report</h2>
           <p class="panel-desc">LASDA runs the finished code from a clean start, compares the robustness checks, and the interpretation model interprets the results in a Word report with the replication package.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="ownResultsBtn">Interpret results I ran myself</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Interpret results I ran myself">?
             <span class="tooltip-text" role="tooltip">
-              You downloaded the code in Step 4 and ran it yourself. Choose the <strong>folder</strong> you unzipped the LASDA code package into (it holds <strong>analysis_plan.json</strong> and the script, and after your run an <strong>output</strong> folder with hypothesis_results.csv, tables and figures). A LASDA_outputs folder from an earlier run also works. LASDA reads your results without running anything and writes the Word report.
+              You downloaded the code in Step 5 and ran it yourself. Choose the <strong>folder</strong> you unzipped the LASDA code package into (it holds <strong>analysis_plan.json</strong> and the script, and after your run an <strong>output</strong> folder with hypothesis_results.csv, tables and figures). A LASDA_outputs folder from an earlier run also works. LASDA reads your results without running anything and writes the Word report.
             </span>
           </span>
         </div>
       </div>
       <div class="panel-body">
-        <p class="lock-note">Generate the code in Step 4 first, or use Interpret results I ran myself.</p>
+        <p class="lock-note">Generate the code in Step 5 first, or use Interpret results I ran myself.</p>
         <div class="actions">
           <button type="button" class="btn-primary btn-lg" id="runBtn">Run analysis &amp; write report</button>
           <button type="button" class="btn-stop btn-lg" id="stopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop analysis</button>
@@ -868,7 +902,7 @@
   function persist() {
     const keep = {
       mode: radio("mode"), language: radio("language"), localModel: $("#localModel").value || saved.localModel,
-      localWriter: $("#localWriter").value || saved.localWriter, provider: $("#cloudProvider").value,
+      localWriter: $("#localWriter").value || saved.localWriter, cloudPlanner: $("#cloudPlanner").value, provider: $("#cloudProvider").value,
       cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
@@ -959,6 +993,11 @@
     if (radio("mode") === "local") return { provider: "ollama", model: $("#localModel").value };
     return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
   }
+  function plannerConfig() {   // the analysis plan is drafted by a local model; in cloud mode one chosen for it
+    if (radio("mode") === "local") return writerConfig();
+    const m = $("#cloudPlanner").value;
+    return m ? { provider: "ollama", model: m } : writerConfig();
+  }
   function writerConfig() {   // the writing model (plan and report text)
     if (radio("mode") === "local") return { provider: "ollama", model: $("#localWriter").value || $("#localModel").value };
     return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
@@ -978,6 +1017,9 @@
       S.modelSizes = d.sizes || {};
       fill($("#localModel"), $("#localModel").value || saved.localModel, rec.code.name);
       fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
+      fill($("#cloudPlanner"), $("#cloudPlanner").value || saved.cloudPlanner, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localWriter").value);
+      $("#cloudPlanner").insertAdjacentHTML("beforeend", '<option value="">None: use the cloud interpretation model</option>');
+      if (!d.installed.length) $("#cloudPlanner").value = "";
       const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
       info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
         : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (LLM Models). " + pair + refresh
@@ -1041,7 +1083,9 @@
       const q = new URLSearchParams({ language: radio("language"), provider: cfg.provider, model: cfg.model || "", model2: wcfg.model || "", stata_path: $("#stataPath").value });
       const d = await api("/setup/status?" + q);
       const checks = d.checks;
+      const pcfg = plannerConfig();
       const tests = [[cfg, "The code model answers"]].concat(wcfg.model !== cfg.model ? [[wcfg, "The interpretation model answers"]] : [])
+        .concat(pcfg.provider === "ollama" && radio("mode") === "cloud" ? [[pcfg, "The local planning model answers"]] : [])
         .map(([c, label]) => ({ c, check: { id: "test", label, ok: null, detail: "Sending a one-word test prompt…" } }));
       if (d.all_ok) tests.forEach((t) => checks.push(t.check));
       renderChecks(checks);
@@ -1127,7 +1171,7 @@
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
   function settings(profileId) {
     return {
-      llm: llmConfig(), writer: writerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
+      llm: llmConfig(), writer: writerConfig(), planner: plannerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
       prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), insights: insightKeys(),
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
@@ -1210,9 +1254,11 @@
       <div class="grid-2">
         <div class="span-2"><label>Question</label><input type="text" data-f="question" value="${val("question")}"></div>
         ${kind === "predictive" ? `
-        <div><label>Outcome to predict</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
-        <div><label>Time order (optional)</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="date variable: test on the latest cases"></div>
-        <div class="span-2"><label>Predictors (comma separated; only what is known before the outcome)</label><input type="text" data-f="variables" value="${val("variables")}"></div>` : `
+        <div><label>Kind</label><select data-f="kind"><option value="predict" ${x.kind !== "forecast" ? "selected" : ""}>Prediction model (new cases from predictors)</option><option value="forecast" ${x.kind === "forecast" ? "selected" : ""}>Forecast (an outcome over time)</option></select></div>
+        <div><label>Outcome</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
+        <div><label data-only="predict">Time order (optional)</label><label data-only="forecast">Date or time variable</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="date variable"></div>
+        <div data-only="forecast"><label>Periods ahead and per period</label><div class="row"><input type="number" data-f="horizon" min="1" max="120" value="${x.horizon || ""}" placeholder="auto" style="max-width:110px"><select data-f="agg" style="max-width:140px"><option value="sum" ${x.agg !== "mean" ? "selected" : ""}>sum</option><option value="mean" ${x.agg === "mean" ? "selected" : ""}>mean</option></select></div></div>
+        <div class="span-2" data-only="predict"><label>Predictors (comma separated; only what is known before the outcome)</label><input type="text" data-f="variables" value="${val("variables")}"></div>` : `
         <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>`}
         ${kind === "predictive" ? "" : kind === "descriptive" ? `
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
@@ -1221,7 +1267,11 @@
           .map(([v, l]) => `<option value="${v}" ${x.kind === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div><label>Outcome (for drivers)</label><input type="text" data-f="outcome" value="${val("outcome")}" placeholder="optional"></div>`}
       </div>`;
-    div.querySelector("[data-remove]").onclick = () => div.remove();
+    div.querySelector("[data-remove]").onclick = () => { div.remove(); planChanged(); };
+    const kindSel = kind === "predictive" ? div.querySelector('[data-f="kind"]') : null;
+    const showKind = () => div.querySelectorAll("[data-only]").forEach((e) => { e.hidden = e.dataset.only !== kindSel.value; });
+    if (kindSel) { kindSel.addEventListener("change", showKind); showKind(); }
+    div.addEventListener("input", planChanged); div.addEventListener("change", planChanged);
     const inc = div.querySelector('[data-f="enabled"]');
     const mark = () => div.classList.toggle("is-off", !inc.checked);
     inc.addEventListener("change", mark); mark();
@@ -1234,7 +1284,8 @@
       return Object.assign({ id: f("id"), question: f("question"), variables: split(f("variables")), enabled: f("enabled"),
         suggested: !!c.querySelector(".badge.warn") },
         c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() }
-          : c.dataset.kind === "predictive" ? { outcome: f("outcome").trim(), time_var: f("time_var").trim() }
+          : c.dataset.kind === "predictive" ? { kind: f("kind"), outcome: f("outcome").trim(), time_var: f("time_var").trim(),
+              horizon: f("horizon") ? Number(f("horizon")) : null, agg: f("agg") || "sum" }
           : { kind: f("kind"), outcome: f("outcome").trim() });
     });
   }
@@ -1250,8 +1301,38 @@
     $("#explCards").innerHTML = ""; (plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     $("#predCards").innerHTML = ""; (plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
     S.figures = plan.figures || [];
+    renderPlanList();
     showWarnings(warnings);
     $("#approveBtn").disabled = false; $("#recheckBtn").disabled = false;
+  }
+  // The planned analyses as one checklist; each row mirrors (and ticks) the Include box of its detail card
+  const EXPLORE_LABEL = { associations: "Strongest associations", segments: "Segments (clusters)", anomalies: "Unusual cases", drivers: "Top drivers" };
+  function renderPlanList() {
+    const ul = $("#planList");
+    if (!ul) return;
+    const q = (c, k) => { const e = c.querySelector(`[data-f="${k}"]`); return e ? e.value : ""; };
+    const rows = [];
+    const add = (c, type, text) => rows.push({ c, type, text, id: q(c, "id"), suggested: !!c.querySelector(".badge.warn") });
+    document.querySelectorAll("#descCards .item-card").forEach((c) => add(c, "Descriptives", q(c, "question")));
+    document.querySelectorAll("#hypCards .hyp-card").forEach((c) => {
+      const sel = c.querySelector('[data-f="model"]');
+      add(c, sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "Hypothesis test", q(c, "statement"));
+    });
+    document.querySelectorAll("#explCards .item-card").forEach((c) => add(c, EXPLORE_LABEL[q(c, "kind")] || "Exploration", q(c, "question")));
+    document.querySelectorAll("#predCards .item-card").forEach((c) => add(c, q(c, "kind") === "forecast" ? "Forecast (exponential smoothing, ARIMA)"
+      : "Prediction model (regularised regression, random forest, gradient boosting)", q(c, "question")));
+    ul.innerHTML = rows.length ? "" : '<li class="hint">No analyses yet.</li>';
+    rows.forEach((r) => {
+      const inc = r.c.querySelector('[data-f="enabled"]');
+      const li = document.createElement("li");
+      li.innerHTML = `<label><input type="checkbox" ${inc.checked ? "checked" : ""}><span class="pl-id">${esc(r.id)}</span><span class="pl-type">${esc(r.type)}</span>
+        ${r.suggested ? '<span class="badge warn">Suggested</span>' : ""}<span class="pl-text">${esc(r.text || "")}</span></label>
+        <button type="button" class="btn-ghost btn-sm">Edit</button>`;
+      li.classList.toggle("is-off", !inc.checked);
+      li.querySelector("input").addEventListener("change", (e) => { inc.checked = e.target.checked; ["change", "input"].forEach((t) => inc.dispatchEvent(new Event(t, { bubbles: true }))); });
+      li.querySelector("button").onclick = () => { $("#planDetails").open = true; r.c.scrollIntoView({ behavior: "smooth", block: "center" }); };
+      ul.appendChild(li);
+    });
   }
   function showWarnings(w) {
     const lang = (document.querySelector('input[name="language"]:checked') || {}).value;
@@ -1283,7 +1364,12 @@
     const changed = $("#hypotheses").value !== S.brief.hypotheses || $("#instructions").value !== S.brief.instructions;
     setNote($("#planNote"), changed ? "You changed the hypotheses or instructions after the plan was drafted. The report quotes the text the plan was drafted from; click Draft analysis plan again to use your new text." : "", changed ? "warn" : null);
   }
-  function planChanged() { if ($("#step3").classList.contains("is-done")) { done(3, false); } }
+  function planChanged() {   // an edit after approval: the plan must be approved again before code is written
+    renderPlanList();
+    if (!$("#step4").classList.contains("is-done")) return;
+    done(4, false); S.approvedAt = null; $("#genBtn").disabled = true;
+    setNote($("#planNote"), "You changed the plan after approving it. Approve it again to write the code.", "warn");
+  }
   async function recheck() {
     const d = await api("/analysis/check-plan", { profile_id: analysisProfileId(), plan: readPlan() });
     S.models = d.models || S.models;
@@ -1293,6 +1379,7 @@
     $("#descCards").innerHTML = ""; (d.plan.descriptive || []).forEach((x) => $("#descCards").appendChild(itemCard(x, "descriptive")));
     $("#explCards").innerHTML = ""; (d.plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     $("#predCards").innerHTML = ""; (d.plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
+    renderPlanList();
     showWarnings(d.warnings);
     return d;
   }
@@ -1304,7 +1391,8 @@
       S.approvedAt = new Date().toISOString();
       renderRunSummary();
       $("#genBtn").disabled = false;
-      $("#genBtn").scrollIntoView({ behavior: "smooth", block: "center" });
+      done(4, true); go(5);
+      setNote($("#planNote"), "");
       warm(llmConfig());   // load the code model now
     } catch (e) { setNote($("#planNote"), e.message, "error"); }
   }
@@ -1457,16 +1545,16 @@
     }).join("");
     $("#genResult").innerHTML = `${secs}
       <div class="result-actions">
-        <button type="button" class="btn-primary" id="toStep5Btn">Continue to Step 5</button>
+        <button type="button" class="btn-primary" id="toStep6Btn">Continue to Step 6</button>
         <button type="button" data-download="${esc(r.code_zip)}">Download code (.zip)</button>
         <button type="button" data-open="${esc(r.script)}">Open the code</button>
         <button type="button" data-reveal="${esc(r.replication_dir)}">Show the code folder</button>
       </div>`;
-    $("#toStep5Btn").onclick = () => go(5);
-    done(4, true); unlock(5);
-    warm(writerConfig());   // the writing model interprets the results in Step 5
+    $("#toStep6Btn").onclick = () => go(6);
+    done(5, true); unlock(6);
+    warm(writerConfig());   // the interpretation model interprets the results in Step 6
   }
-  // Step 5
+  // Step 6
   function runReport(folder, runCode) {
     startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: runCode });
   }
@@ -1474,7 +1562,7 @@
     try {
       const d = await api("/browse-folder", {});
       if (!d.path) return;
-      unlock(5);
+      unlock(6);
       runReport(d.path, false);
     } catch (e) { alert(e.message); }
   }
@@ -1485,7 +1573,7 @@
     if (!saved_job || S.jobs[saved_job.kind]) return;
     try {
       const j = await api(`/jobs/${saved_job.id}`);
-      const step = { prep: 3, gen: 4, run: 5 }[saved_job.kind];
+      const step = { prep: 3, gen: 5, run: 6 }[saved_job.kind];
       unlock(step);
       $("#step" + step).scrollIntoView({ block: "start" });
       followJob(saved_job.kind, saved_job.id, Date.now() - j.elapsed * 1000);
@@ -1496,7 +1584,7 @@
   function renderResult(r) {
     $("#runCard").className = "status-card is-success";
     $("#runTitle").textContent = "Report and replication package ready";
-    done(5, true);
+    done(6, true);
     $("#runStage").textContent = `${r.attempts} code attempt(s) · saved in ${r.run_dir}`;
     $("#runProgress").firstElementChild.style.width = "100%";
     const rows = r.decisions.map((d) => {
@@ -1579,6 +1667,7 @@
     $("#hypCards").appendChild(hypCard({ id: "H" + n, statement: "", dependent_variable: "", independent_variables: [], controls: [], test: "", expected_direction: "positive" }));
     planChanged();
   };
+  ["addDescBtn", "addExplBtn", "addPredBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
   $("#addDescBtn").onclick = () => $("#descCards").appendChild(itemCard({ id: "D" + ($("#descCards").children.length + 1), variables: [] }, "descriptive"));
   $("#addPredBtn").onclick = () => $("#predCards").appendChild(itemCard({ id: "P" + ($("#predCards").children.length + 1), variables: [] }, "predictive"));
   $("#addExplBtn").onclick = () => $("#explCards").appendChild(itemCard({ id: "E" + ($("#explCards").children.length + 1), variables: [], kind: "associations" }, "explore"));
@@ -1589,7 +1678,7 @@
   $("#prepRunBtn").onclick = runPrep;
   $("#runBtn").onclick = () => {
     const folder = (S.gen && S.gen.run_dir) || localStorage.getItem("lasda_last_code");
-    if (!folder) { alert("Generate the code in Step 4 first, or use Interpret results I ran myself."); return; }
+    if (!folder) { alert("Generate the code in Step 5 first, or use Interpret results I ran myself."); return; }
     runReport(folder, true);
   };
   $("#ownResultsBtn").onclick = interpretOwn;

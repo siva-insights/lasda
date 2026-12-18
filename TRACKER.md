@@ -2,26 +2,43 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (predictive block + helper components; see "Done in the last block")
+Last updated: 2026-12-18 (six steps, SPSS, R predictive, forecasting; see "Done in the last block")
 
 ## Where things stand
 
 LASDA is live at https://siva-insights.github.io/lasda/ with the LASDA Helper app (Mac + Windows) built by CI as
-GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
+GitHub releases `build-<n>` (the helper updates itself from them). Six steps:
 
-1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key), language (Python / R / Stata), validate.
-2. **Data & hypotheses**: analysis name, folder, files (all ticked), preview, hypotheses, general instructions.
-3. **Prepare the data**: interpretation model drafts a preparation plan -> code model builds `analysis_data` ->
-   LASDA's own standard EDA (`lasda_eda`) + model-written extra checks -> LASDA data checks -> model EDA notes ->
-   Part 1 of the Word report -> researcher approves.
-4. **Generate code for analysis**: robustness checks + editable analysis prompt -> interpretation model drafts the plan
-   (with roles) -> **rule table picks the model** (`backend/lasda_core/selection.py`) -> LASDA writes library calls
-   (`lasda_test(...)`) itself; code model only for `custom` models or as a fallback -> code zip.
-5. **Run analysis & report**: clean run of the whole script -> robustness comparison + Holm -> fixed result checks
-   + model results review (flags only) -> report text in parts -> Part 2 appended to the same Word report.
-   Also "Interpret results I ran myself".
+1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key; in cloud mode also a local
+   *planning model*), language (Python / R / SPSS / Stata), validate. Helper connected: downloads and opening tip hide,
+   an "Open LASDA Helper" button brings the helper window forward.
+2. **Data & hypotheses**: name, folder, files, insights (one per line: Descriptive, Diagnostic, Explore patterns,
+   Predictive; Prescriptive coming), hypotheses or questions, instructions.
+3. **Prepare the data**: prep plan -> prep code -> EDA -> data checks (incl. "variable collapsed to one value") ->
+   Part 1 of the Word report -> approve.
+4. **Analysis plan**: robustness checks, analysis prompt, the local model drafts the plan; "Planned analyses" checklist
+   (D/H/E/P items; untick, add, Edit opens the detail cards), Update Analysis Plan, Approve Analysis Plan.
+5. **Generate code**: the code model (local or cloud) writes the code; LASDA test-runs it; library calls for
+   D/E/P items and rule-chosen hypothesis models.
+6. **Run & report**: clean run, robustness, checks, interpretation, Part 2 of the Word report, replication zip; also
+   "Interpret results I ran myself".
 
-## Done in the last block (predictive, helper components, upload buttons)
+## Done in the last block (six steps, SPSS, R predictive, forecasting, helper look)
+
+- Steps split: 4 Analysis plan / 5 Generate code / 6 Run & report; nav has 6 steps, Community at the top right, no
+  helper pill (state kept in a hidden element). Plan editing after approval un-approves it.
+- SPSS language: runs in LASDA's Python library + `analysis.sps` written by rules from the plan (`lasda_core/spss.py`;
+  UNIANOVA, LOGISTIC REGRESSION, PLUM, GENLIN, T-TEST, CROSSTABS, CORRELATIONS, NPTESTS, MIXED, PROCESS note).
+  Not run by LASDA (no SPSS here); README and report say so.
+- `lasda_predict` in R (glmnet + ranger, installed on first use) with the same tables and checks as Python.
+- `lasda_forecast` (Python statsmodels ETS/ARIMA; R base HoltWinters/arima): predictive items have kind
+  predict | forecast, horizon (empty = auto), sum/mean per period. Tests in both languages.
+- Helper: plain component names; "LLM Models" (install box first, recommended code + interpretation models, Manage
+  models).
+- Browser test findings fixed: a small model recoded churned yes/no to all 0 -> Step 3 now flags variables that
+  collapse to one value; predictive refuses a one-value outcome with a clear message; plan text from objects.
+
+## Earlier block (predictive, helper components, upload buttons)
 
 - **Predictive (Python)**: `lasda_predict(id, data, outcome, predictors, time_var=None)` in the library. Test set held
   out first (random, stratified, or the latest cases by time_var); baseline + ridge/lasso (or ridge logistic) + random
@@ -51,8 +68,9 @@ GitHub releases `build-<n>` (the helper updates itself from them). Five steps:
 1. [x] CI build for commit 04613a9 succeeded: release build-9 has both apps.
 1b. [x] CI build for the insights commit (ac53726) succeeded: release build-10.
 1c. [ ] CI build for the predictive + components commit; then check the helper window on the built app.
-1d. [ ] Predictive next: `lasda_predict` in R (glmnet-free: ridge via MASS::lm.ridge / base glm, randomForest is not
-       in base R -> decide), and forecasting (`lasda_forecast`: ETS/ARIMA vs seasonal naive, rolling origin).
+1d. [x] Predictive in R and forecasting (both languages) done.
+1e. [ ] Prescriptive (what-if scenarios from a fitted model, budget optimisation) gated by an approved causal assumption.
+1f. [ ] SPSS: test analysis.sps on a machine with SPSS; consider running it via SPSS's command line when found.
 2. [ ] **Benchmark** (agreed with Siva): CLI script that generates ~20 simulated datasets with known effects and
        hypotheses (regression, groups, interactions, logistic, counts, clustered, mediation, two-file merges), runs
        Steps 3-5 with a given model pair, and reports per pair: model chosen correctly, estimate sign/significance
@@ -86,9 +104,7 @@ the researcher approves; every module validated on simulated data with known ans
 
 ## Waiting on Siva (not code)
 
-- [ ] SPSS as an analysis language: choose (1) experimental build, (2) SPSS syntax translation file, (3) wait for an
-      SPSS machine. LASDA already reads `.sav` files. (SPSS is now listed in the helper's Components: detected,
-      Install opens IBM's page; it is not used to run analyses.)
+- [x] SPSS: Siva asked for SPSS as a language; built as option (2): Python runs it, LASDA adds analysis.sps.
 - [ ] GoatCounter: sign up at goatcounter.com with site code `lasda` (visitor counts; script already on the page).
 - [ ] Community "Join the conversation": turn on Discussions, create category "Join the conversation", install the
       giscus app, send the `data-category-id` from giscus.app -> put it in `GISCUS.categoryId` in index.html.

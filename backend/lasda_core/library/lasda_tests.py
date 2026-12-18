@@ -818,6 +818,9 @@ def lasda_predict(item_id, data, outcome, predictors=(), time_var=None, test_sha
     d = data[[outcome] + predictors + ([time_var] if time_var else [])].dropna(subset=[outcome]).copy()
     d = d[[c for c in d.columns if d[c].notna().any()]]
     predictors = [p for p in predictors if p in d.columns]
+    if d[outcome].nunique() < 2:
+        raise ValueError(f"{outcome} has only one value in the prepared data: there is nothing to predict. "
+                         "Check the data preparation (a recode may have gone wrong).")
     task = _predict_task(d[outcome])
     y = d[outcome].astype(float) if task == "regression" else d[outcome].astype(str)
     classes = sorted(y.unique()) if task != "regression" else None

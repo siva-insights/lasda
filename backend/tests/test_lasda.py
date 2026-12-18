@@ -381,3 +381,16 @@ def test_forecast_item():
     p.pop("time_var")
     assert any("date or time variable" in w for w in engine.plan_warnings({"hypotheses": [], "predictive": [{**p, "time_var": ""}]},
                                                                           {"datasets": [{"columns": [{"name": "sales"}]}]}))
+
+
+def test_collapsed_variable_flagged():
+    raw = {"datasets": [{"columns": [{"name": "churned", "n_unique": 2}, {"name": "age", "n_unique": 40}]}]}
+    prepared = {"datasets": [{"columns": [{"name": "churned", "n_unique": 1}, {"name": "age", "n_unique": 40}]}]}
+    flags = engine._collapsed_flags(raw, prepared)
+    assert len(flags) == 1 and flags[0].startswith("churned: had 2 different values")
+    assert engine.normalize_plan({"predictive": [{"kind": "forecast", "horizon": ""}]})["predictive"][0]["horizon"] is None
+
+
+def test_plan_text_from_objects():
+    plan = engine.normalize_plan({"descriptives": [{"id": "D1", "question": "Overview", "variables": ["a", "b"], "why": ""}]})
+    assert plan["descriptives"] == "1. Overview (a, b)"

@@ -379,7 +379,8 @@ def data_profile(req: ProfileRequest):
 
 class AnalysisSettings(BaseModel):
     llm: LLMBody                     # the code model
-    writer: LLMBody | None = None    # the writing model (plan and report text); defaults to the code model
+    writer: LLMBody | None = None    # the interpretation model (report text); defaults to the code model
+    planner: LLMBody | None = None   # drafts the analysis plan: a local model (in cloud mode, one chosen for it)
     profile_id: str
     language: str = "python"
     hypotheses: str = ""
@@ -498,6 +499,11 @@ def analysis_plan(req: AnalysisSettings):
         _fail(e)
     prof = _profile(req.profile_id)
     writer = _writer(req, cfg)
+    if req.planner and req.planner.model:
+        try:
+            writer = llm.LLMConfig.from_dict(req.planner.model_dump())
+        except Exception as e:
+            _fail(e)
     job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                     req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights)
     return {"job_id": job.id}
