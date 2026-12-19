@@ -91,14 +91,19 @@ def _chunks_html(name, text):
     for m in re.finditer(r'aria-label="([^"]*\?)"[^>]*>\?<span class="tooltip-text"[^>]*>(.*?)</span></span>', page, re.S):
         tip = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
         out.append((f"{name} (help text): {html.unescape(m.group(1))}", f"{html.unescape(m.group(1))} {tip}"))
-    # the words a user sees: by section (steps), headings and help bubbles included
+    # the words a user sees: by step, and within a step by part (its numbered heading), help bubbles included
+    plain = lambda h: html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h))).strip()
     for sec in re.split(r"(?=<section )", page):
-        words = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", sec))).strip()
-        if len(words) > 40:
-            title = re.search(r"<h2[^>]*>(.*?)</h2>", sec, re.S)
-            label = html.unescape(re.sub(r"<[^>]+>", "", title.group(1))).strip() if title else "page"
+        title = re.search(r"<h2[^>]*>(.*?)</h2>", sec, re.S)
+        step = html.unescape(re.sub(r"<[^>]+>", "", title.group(1))).strip() if title else "page"
+        for part in re.split(r'(?=<h3 class="sub-title")', sec):
+            words = plain(part)
+            if len(words) <= 40:
+                continue
+            sub = re.match(r'<h3 class="sub-title"[^>]*>(.*?)</h3>', part, re.S)
+            label = f"{step} / {plain(sub.group(1))}" if sub else step
             for k in range(0, len(words), 1400):
-                out.append((f"{name} (what the page shows): {label}", words[k:k + 1400]))
+                out.append((f"{name} (what the page shows): {label}", (f"{step}: " if sub else "") + words[k:k + 1400]))
     # the page's behaviour: by function
     for js in scripts:
         for part in re.split(r"\n(?=\s*(?:async )?function |\s*// ---------- )", js):
@@ -118,7 +123,8 @@ def _stem(w):
 
 
 def _words(text):
-    return [_stem(w) for w in re.findall(r"[a-z0-9_]+", text.lower()) if len(w) > 1]
+    # part numbers (two numbers joined by a dot) are words too
+    return [_stem(w) for w in re.findall(r"\d+\.\d+(?![\d.])|[a-z0-9_]+", text.lower()) if len(w) > 1]
 
 
 def _build():
@@ -131,7 +137,8 @@ def _build():
         # the chat's own page code would match every question about the chat's starters: left out
         parts = [(label, t) for label, t in parts if not (path.suffix == ".html" and re.search(r"\bchat[A-Z]\w*\(|\bCHAT\.", t))]
         chunks += [{"label": label, "text": t, "kind": kind, "words": Counter(_words(label + " " + t)),
-                    "low": re.sub(r"\s+", " ", (label + " " + t).lower())} for label, t in parts]
+                    "low": re.sub(r"\s+", " ", (label + " " + t).lower()),
+                    "head": set(_words(label.split(":", 1)[-1]))} for label, t in parts]
     df = Counter()
     for c in chunks:
         df.update(set(c["words"]))
@@ -168,6 +175,8 @@ def search(question, k=8, budget=14000):
             if f:
                 idf = math.log(1 + (ix["n"] - ix["df"][t] + 0.5) / (ix["df"][t] + 0.5))
                 s += idf * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * length / ix["avg"]))
+                if t in c["head"]:   # a word of the heading ("Getting started", "4.7 Results") counts extra
+                    s += idf
         if s:
             s += 1.5 * sum(1 for ph in pairs if ph in c["low"])
             s *= 2 ** sum(1 for q in quoted if q in c["low"])   # the message the user saw, word for word

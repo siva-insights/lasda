@@ -27,6 +27,12 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 ## Done in the last block (LASDA Helper chat)
 
+- Follow-up 2: opening Bunny no longer shifts the page (the chat floats over the right corner; layout checked equal
+  at 800-1440 px). The close button is now Minimise (the chat is kept); an answer that arrives while minimised shows
+  "Your answer is ready!" in the bubble, a red dot and a matching button name. Search: each numbered part of a step
+  ("4.3 ...") is its own excerpt, part numbers are search words, heading words count extra (answers for "What does
+  Step 4.3 do?", "What happens in 6.5?", "How do I get started?" checked with gemma4:e2b).
+
 - Follow-up: Bunny's face ~40% bigger (tighter crop, 66 px button, 58 px on phones). Siva's "new download shows as
   corrupted": the build-32 Mac zip is intact (unzip -t ok, codesign --verify ok, runs, /health api 32, Bunny finds
   its bundled sources). It is ad-hoc signed and not notarised, so a downloaded (quarantined) copy is rejected by

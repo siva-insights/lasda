@@ -503,7 +503,10 @@
     #chatForm button { height: 42px; min-height: 42px; padding: 0 16px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
     @media (hover: hover) and (pointer: fine) { #chatForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     #chatFooter { flex: none; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.45; color: var(--text-3); }
-    @media (min-width: 1180px) { body.chat-open main { padding-right: 410px; } }
+    /* The chat floats over the page's right corner: the page keeps its layout underneath */
+    #chatDot { position: absolute; right: 2px; bottom: 52px; width: 14px; height: 14px; border-radius: 50%; background: #e8456b; border: 2px solid #fff; pointer-events: none; }
+    #chatDot[hidden] { display: none; }
+    @media (max-width: 600px) { #chatDot { bottom: 44px; } }
     @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 58px; height: 58px; min-height: 58px; } #chatButton svg { width: 56px; height: 56px; } }
     @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
     main { padding-bottom: 72px; }
@@ -1179,6 +1182,7 @@
   <!-- Bunny, the help chat: questions about LASDA, answered from LASDA's own documentation and code (lasda_core/assistant.py) -->
   <div id="chatLauncher">
     <div id="chatBubble" aria-hidden="true"><span id="chatBubbleText">Hi, I'm Bunny!</span></div>
+    <span id="chatDot" hidden></span>
     <button type="button" id="chatButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel" aria-label="Ask Bunny, LASDA's help chat" title="Ask Bunny, LASDA's help chat">
     <svg width="64" height="64" aria-hidden="true" focusable="false" viewBox="10 8 40 42">
       <g class="bunny-body">
@@ -1239,7 +1243,7 @@
         <h2 id="chatTitle">Bunny<span class="chat-sub">LASDA's help chat</span></h2></span>
       <span>
         <button type="button" id="chatClear" title="Start a new chat" aria-label="Start a new chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3.1-6.3"/><path d="M20 5v5h-5"/></svg></button>
-        <button type="button" id="chatClose" title="Close" aria-label="Close Bunny"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        <button type="button" id="chatClose" title="Minimise (the chat is kept)" aria-label="Minimise Bunny (the chat is kept)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
       </span>
     </header>
     <div id="chatMessages" aria-live="polite"></div>
@@ -2902,6 +2906,10 @@
       const r = d.result || {};
       const src = (r.sources || []).length ? `<span class="chat-src">From: ${esc(r.sources.join(", "))}</span>` : "";
       chatAdd("bot", chatFormat(r.answer || "(no answer)") + src);
+      if ($("#chatPanel").hidden) {   // answered while minimised: Bunny says so
+        CHAT.unread = true; $("#chatDot").hidden = false; $("#chatBubbleText").textContent = "Your answer is ready!";
+        $("#chatButton").setAttribute("aria-label", "Ask Bunny, LASDA's help chat: your answer is ready");
+      }
       CHAT.history.push({ role: "user", content: question }, { role: "assistant", content: r.answer || "" });
     } catch (e) {
       wait.remove();
@@ -2913,18 +2921,18 @@
   function chatOpen(open) {
     $("#chatPanel").hidden = !open; $("#chatLauncher").hidden = open;
     $("#chatButton").setAttribute("aria-expanded", String(open));
-    document.body.classList.toggle("chat-open", open);
+    if (open) { CHAT.unread = false; $("#chatDot").hidden = true; $("#chatButton").setAttribute("aria-label", "Ask Bunny, LASDA's help chat"); }
     if (open) { if (!$("#chatMessages").children.length) chatWelcome(); $("#chatInput").focus(); }
     else $("#chatButton").focus();
   }
   $("#chatButton").onclick = () => chatOpen(true);
   $("#chatBubble").onclick = () => chatOpen(true);
-  // The greeting above Bunny changes every 4.5 seconds while the chat is closed (not read out: the button has its own name)
+  // The greeting above Bunny changes every 4.5 seconds while the chat is minimised (not read out: the button has its own name)
   const BUNNY_GREETINGS = ["Hi, I'm Bunny!", "Need a hand?", "Ask me about any step", "Stuck on an error?", "I know LASDA inside out"];
   let bunnyGreeting = 0;
   setInterval(() => {
     const t = $("#chatBubbleText");
-    if ($("#chatLauncher").hidden || document.hidden) return;
+    if ($("#chatLauncher").hidden || document.hidden || CHAT.unread) return;
     t.classList.add("fading");
     setTimeout(() => { bunnyGreeting = (bunnyGreeting + 1) % BUNNY_GREETINGS.length; t.textContent = BUNNY_GREETINGS[bunnyGreeting]; t.classList.remove("fading"); }, 300);
   }, 4500);
