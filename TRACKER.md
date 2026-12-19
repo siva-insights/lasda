@@ -39,7 +39,12 @@ lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generat
 - 4.2 "Fix this part" on each section (`/analysis/fix-section`, `engine.fix_section`): repairs one hypothesis (or
   rebuilds one library item); the rest of the script stays byte for byte; a planned `lasda_test` call must be kept
   (the model may only add after it). On failure the list and the editor stay as they were.
-- "Start a new analysis" clears the analysis inputs kept in the browser (the model setup stays).
+- Reload or close: the browser asks first when the page holds work; going ahead starts an empty page (model setup in
+  Step 1 kept; files on disk stay, "Use a results folder" reopens them). The "Start a new analysis" button and the
+  "Continue your last analysis" offer are gone with it (resume code kept but never offered).
+- 2.1 file list: tick box last, "Select data to preview"; ticking/unticking re-reads and opens the previews (no Load
+  button). Ticked files are also the data LASDA works with. 2.2: example H1, H2, Q1 (Q, not R: R1.. are what-if items).
+  2.3: "Exploratory / Descriptive / Diagnostic / Predictive / Prescriptive analysis", descriptions in "?" bubbles.
 
 ## Earlier block (clean-data question, charts on request)
 
