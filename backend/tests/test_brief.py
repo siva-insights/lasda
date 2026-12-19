@@ -120,3 +120,10 @@ def test_rewording_is_not_a_correction_and_commentary_is_not_an_instruction():
     assert [c["asked"] for c in keep] == ["do anova of churnd", "use mean income"]
     assert engine._notes(["Use age groups instead of age.", "The request for an ANOVA is addressed by a logistic regression.",
                           "Robustness checks are applied to H1 as requested."]) == ["Use age groups instead of age."]
+
+
+def test_code_prompts_endpoint_needs_prepared_data(tmp_path):
+    c = TestClient(helper_app.app)
+    r = c.post("/analysis/code-prompts", json={"llm": {"provider": "ollama", "model": "x"}, "profile_id": "p",
+                                               "plan": {"hypotheses": []}, "run_dir": str(tmp_path)})
+    assert r.status_code == 400

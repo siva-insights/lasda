@@ -586,8 +586,7 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": 0.05, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
            "analysis_prompt": "", "robustness": ()}
-    raw_cols = sorted({c["name"] for d in prof["datasets"] if not d.get("error") for c in d["columns"]})
-    sec = {"key": "prepare", "title": "Data preparation", "kind": "prepare", "prep_text": prep_text, "raw_cols": raw_cols}
+    sec = _prep_section(prof, prep)
     if tool:
         code, ok, problem, attempts = _section(ctx, sec, "")
         if not ok:
@@ -609,6 +608,59 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     job.step("save", "done")
     return {"run_dir": str(run_dir), "script": str(script), "code": text, "prep": prep, "language": language,
             "tested": bool(tool), "attempts": attempts}
+
+
+def _prep_section(prof, prep):
+    raw_cols = sorted({c["name"] for d in prof["datasets"] if not d.get("error") for c in d["columns"]})
+    return {"key": "prepare", "title": "Data preparation", "kind": "prepare", "prep_text": prompts.prep_plan_text(prep),
+            "raw_cols": raw_cols}
+
+
+# ---------- The exact code prompts, shown before any code is written (3.5, 4.5) ----------
+# Built with the same calls generate_prep_code and generate_code make, so what the page shows is what is sent.
+PRIOR_NOT_YET = "(the code written just before for this hypothesis's main test: it is put here once it has been written)"
+
+
+def prep_code_prompt(cfg, interp, prof, language, prep, seed):
+    """3.5: the one prompt the code model gets for the preprocessing code."""
+    prep = normalize_prep(prep or {})
+    head = codegen.header(language, prof, _models(cfg, interp), seed, 0.05)
+    return {"system": prompts.CODE_SYSTEM,
+            "prompt": prompts.section_prompt(language, head, "", {}, _prep_section(prof, prep), 0.05, "", ())}
+
+
+def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, analysis_prompt, robustness):
+    """4.5: every prompt the code model gets for this plan. Before any code exists each part starts from LASDA's header
+    alone (hypotheses and charts are written side by side); a robustness part also gets its main test's code."""
+    prepared = _prepared_profile(Path(run_dir) / PREP_DIR)
+    head = codegen.header(language, prepared, _models(cfg, writer), seed, alpha)
+    out = []
+    model = lambda key, title, sec, prior="", robust=(), note="": out.append({   # noqa: E731
+        "key": key, "title": title, "by": "model", "note": note, "system": prompts.CODE_SYSTEM,
+        "prompt": prompts.section_prompt(language, head, prior, plan, sec, alpha, analysis_prompt, robust)})
+    for h in [h for h in plan["hypotheses"] if h.get("enabled", True)]:
+        title = f"Hypothesis {h['id']}"
+        if language in ("python", "r") and h.get("model") in selection.MODELS and h["model"] != "custom":
+            out.append({"key": h["id"], "title": title, "by": "library", "code": library_call(h, language, robustness).strip(),
+                        "note": "LASDA's tested statistics library runs this part, robustness checks included; no model is "
+                                "asked. Only if the library call fails does the code model write it, with the prompt below "
+                                "for a hand-written test."})
+            continue
+        model(h["id"], title, {"key": h["id"], "title": title, "hyp": h})
+        if [k for k in robustness if k != "multiple_testing"]:
+            rsec = {"key": h["id"] + "_robust", "step": h["id"], "title": f"{title}: robustness checks", "hyp": h, "robust_only": True}
+            model(rsec["key"], rsec["title"], rsec, PRIOR_NOT_YET, robustness,
+                  "Sent after the main test works; the code of the main test goes where the prompt says so.")
+    for kind, x in [(k, x) for k in ITEM_KEYS for x in plan.get(k, []) if x.get("enabled", True)]:
+        title = f"{ITEM_LABEL[kind]} {x['id']}"
+        if kind == "charts":
+            model(x["id"], title, {"key": x["id"], "title": title, "chart": x})
+        elif language not in ("python", "r"):
+            out.append({"key": x["id"], "title": title, "by": "skipped", "note": "Not available for Stata yet."})
+        else:
+            out.append({"key": x["id"], "title": title, "by": "library", "code": _item_body(kind, x, language).strip(),
+                        "note": "LASDA's tested library runs this part from the plan; no model is asked."})
+    return {"sections": out}
 
 
 def _untested_section(ctx, sec):

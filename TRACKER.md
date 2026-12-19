@@ -27,6 +27,11 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 ## Done in the last block (Refine → check → approve, Steps 3 and 4)
 
+- Follow-up: 3.5 and 4.5 have "See the exact prompt(s) sent to the code model" (read-only; per part in Step 4, with
+  which parts LASDA's library writes without a model). Same functions as generation, verified by
+  test_shown_code_prompts_are_the_ones_sent. The 3.5 "Standard cleaning:" line now goes to the code model as a step
+  (before it only ticked the 3.3 boxes). API_LEVEL / REQUIRED_API = 35. 99 tests.
+
 - Siva's flow: Box 1 = the user's input; **Refine my instruction** = the model rewrites it as one clear instruction and
   CHECKS it against the data (ANOVA on a yes/no outcome becomes logistic regression); Box 2 (3.5 / 4.5) = one big
   editable text, "This is exactly what the code is written from"; what was changed and why is in a SEPARATE box

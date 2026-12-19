@@ -49,6 +49,14 @@ LASDA's fixed rules (short on purpose: it goes with every code section); `analys
 your last analysis reads it back (`approved_instruction_of`). The 4.4 box is `analysis_instructions`; the Step 5 box is
 only for the report.
 
+**See the exact prompt(s) sent to the code model (3.5, 4.5).** Read-only views built by the helper with the same calls
+generation makes (`engine.prep_code_prompt`, `engine.analysis_code_prompts`; endpoints `/prep/code-prompt`,
+`/analysis/code-prompts`): system message + prompt for each part the code model writes, and the library call for each
+part LASDA's tested library writes (no model). Hypotheses and charts are written side by side from LASDA's header
+alone, so their prompts are exact before any code exists; a model-written robustness part also gets its main test's
+code (marked in the prompt). Only the date and time in the header's first comment line differ. Repair prompts (after a
+failed test run) are saved in `lasda_log/prompts_and_replies.jsonl`. A test checks the shown prompts equal the sent ones.
+
 Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
 

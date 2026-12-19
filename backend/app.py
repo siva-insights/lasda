@@ -719,6 +719,32 @@ class RunRequest(AnalysisSettings):
     info: dict = {}                  # the page's inputs for the Analysis Info file (no API key)
 
 
+@app.post("/prep/code-prompt", dependencies=guard)
+def prep_code_prompt(req: PrepGenerateRequest):
+    """3.5: the exact prompt the code model will get for the preprocessing code."""
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    if req.prep_language not in codegen.EXT:
+        _fail("Unknown preprocessing language.")
+    return engine.prep_code_prompt(cfg, _writer(req, cfg), _profile(req.profile_id), req.prep_language, req.prep, req.seed)
+
+
+@app.post("/analysis/code-prompts", dependencies=guard)
+def analysis_code_prompts(req: RunRequest):
+    """4.5: every prompt the code model will get for this plan and approved instruction."""
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    run_dir = Path(_lasda_dir(req.run_dir))
+    if not (run_dir / engine.PREP_DIR / "output" / "analysis_data.csv").exists():
+        _fail("Prepare the data first (Step 3, or use the file as it is): the prompt starts with the code that loads it.")
+    return engine.analysis_code_prompts(cfg, _writer(req, cfg), engine.normalize_plan(req.plan), req.run_language(), run_dir,
+                                        req.alpha, req.seed, req.analysis_prompt(), req.robustness)
+
+
 @app.post("/analysis/generate", dependencies=guard)
 def analysis_generate(req: RunRequest):
     """Step 4a: write and test-run the analysis code, check it against the plan, and package it."""

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lasda_core import engine, profiler
+from lasda_core import engine, profiler, prompts
 from lasda_core.env_manager import rscript_path
 from lasda_core.jobs import Job
 from lasda_core.llm import LLMConfig
@@ -335,3 +335,46 @@ def test_dashboard_build(data_dir, monkeypatch):
     edited = script.read_text().replace("'title': 'Spend'", "'title': 'Spend, edited'")
     r2 = dashboard.build(Job("t"), run_dir, edited)
     assert "Spend, edited" in Path(r2["html"]).read_text()
+
+
+def test_shown_code_prompts_are_the_ones_sent(data_dir, fake_llm, monkeypatch):
+    """3.5 / 4.5 show the exact prompts before any code is written: they must equal what generation sends."""
+    sent = []
+    real_chat = engine.chat
+
+    def recording_chat(cfg, system, user, **k):
+        if user != "OK":
+            sent.append((system, user))
+        return real_chat(cfg, system, user, **k)
+    monkeypatch.setattr(engine, "chat", recording_chat)
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    prep = {"combine": "One file, nothing to combine.", "steps": ["Drop rows without a region",
+                                                                 "Standard cleaning: Fix number and date formats."],
+            "new_variables": ["spend_per_visit: spend / visits"], "exclusions": []}
+    shown = engine.prep_code_prompt(cfg, cfg, prof, "python", prep, 42)
+    fake_llm["code"] = PREP_CODE["python"]
+    gen = engine.generate_prep_code(Job("t"), cfg, cfg, prof, "python", "x", ["types"], "H1", 42, prep=prep)
+    import re
+    same = lambda a, b: re.sub(r"\(\d{4}-\d\d-\d\d \d\d:\d\d\)", "", a) == re.sub(r"\(\d{4}-\d\d-\d\d \d\d:\d\d\)", "", b)  # noqa: E731
+    assert sent[0][0] == shown["system"] and same(sent[0][1], shown["prompt"]) and "Standard cleaning: Fix number" in shown["prompt"]
+    run_dir = Path(gen["run_dir"])
+    engine.apply_prep_code(Job("t"), run_dir, gen["code"])
+
+    plan = engine.normalize_plan({**PLAN, "hypotheses": [{**PLAN["hypotheses"][0], "model": "custom", "test": "my test"}],
+                                  "charts": [{"id": "C1", "question": "Spend by region, as bars"}]})
+    analysis_prompt = prompts.approved_prompt("H1. More satisfied customers spend more.", 0.05, "python")
+    shown = engine.analysis_code_prompts(cfg, cfg, plan, "python", run_dir, 0.05, 42, analysis_prompt, [])
+    by = {x["key"]: x for x in shown["sections"]}
+    assert by["D1"]["by"] == "library" and by["H1"]["by"] == "model" and by["C1"]["by"] == "model"
+    sent.clear()
+    fake_llm["code"] = 'record_result("H1", "my test", estimate=1.0, p_value=0.01, n=10)'
+    engine.generate_code(Job("t"), cfg, cfg, plan, "python", 0.05, 42, {"hypotheses": "H1"}, analysis_prompt, [], run_dir=run_dir)
+    first = {}
+    for system, user in sent:   # the first prompt of each part (repairs come after)
+        key = "H1" if "Hypothesis H1" in user else "C1" if "C1" in user.split("## Your task")[-1][:200] else None
+        if key and key not in first:
+            first[key] = (system, user)
+    assert first["H1"][0] == by["H1"]["system"] and same(first["H1"][1], by["H1"]["prompt"])
+    assert first["C1"][0] == by["C1"]["system"] and same(first["C1"][1], by["C1"]["prompt"])
+    assert "H1. More satisfied customers spend more." in by["H1"]["prompt"]
