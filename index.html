@@ -284,6 +284,7 @@
     .panel.is-closed > .panel-head .step-num { margin-top: 0; }
     .panel.is-closed > .panel-body, .panel.is-closed .panel-desc, .panel.is-closed .panel-head-actions { display: none; }
     .panel-toggle { flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-height: 30px; margin: -3px 0; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--text-3); }
+    .config-row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); }
     .panel-title { display: flex; align-items: center; gap: 4px; }
     .panel-toggle .chev { width: 18px; height: 18px; transition: transform 0.18s var(--ease-out); }
     .panel:not(.is-closed) > .panel-head .panel-toggle .chev { transform: rotate(180deg); }
@@ -916,10 +917,6 @@
           <div class="panel-title"><h2 id="step3Title">Preprocess the data</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step3Body" aria-labelledby="step3Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Leave 3.1 on Ready to analyse and go to Step 4.</p>
         </div>
-        <div class="panel-head-actions">
-          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
-          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
-        </div>
       </div>
       <div class="panel-body" id="step3Body">
         <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 uses the files you ticked in Step 2 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if your instruction in Step 4 says so. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
@@ -1016,6 +1013,7 @@
           </div>
         </div>
         </div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
@@ -1026,10 +1024,6 @@
         <div class="panel-head-text">
           <div class="panel-title"><h2 id="step4Title">Analyse</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">LASDA analyses the data from Step 2, or from Step 3 if you preprocessed it. Choose the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
-        </div>
-        <div class="panel-head-actions">
-          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
-          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
       </div>
       <div class="panel-body" id="step4Body">
@@ -1174,6 +1168,7 @@
             <div id="applyResult"></div>
           </div>
         </div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
@@ -1192,8 +1187,6 @@
               Write the report from results made earlier, or by code you ran yourself. Choose the <strong>folder</strong> LASDA made in LASDA_outputs, or the one you unzipped the LASDA code package into (it holds <strong>data_preparation</strong> and <strong>analysis</strong>; after a run, <strong>analysis/output</strong> has the tables and figures). LASDA reads the results without running anything and writes the Word report.
             </span>
           </span>
-          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
-          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
       </div>
       <div class="panel-body" id="step5Body">
@@ -1219,6 +1212,7 @@
           <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="runLog" class="log"></pre></details>
           <div id="runResult"></div>
         </div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
@@ -1229,10 +1223,6 @@
         <div class="panel-head-text">
           <div class="panel-title"><h2 id="step6Title">Interactive dashboard</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step6Body" aria-labelledby="step6Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. It uses the data from Step 2 (or Step 3).</p>
-        </div>
-        <div class="panel-head-actions">
-          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
-          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
       </div>
       <div class="panel-body" id="step6Body">
@@ -1301,6 +1291,7 @@
             <div id="dashResult"></div>
           </div>
         </div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 

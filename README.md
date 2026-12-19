@@ -99,7 +99,7 @@ Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the prep
 
 Give each analysis a name in Step 2. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,
 `LASDA_ABC_Analysis_Info_2026-12-18_0930.docx` and `LASDA_ABC_Replication_2026-12-18_0930.zip`.
-**Download Config** (top right in Steps 3 to 6) writes everything you entered so far to a Word file: models, data, hypotheses, all
+**Download Config** (bottom right of Steps 3 to 6) writes everything you entered so far to a Word file: models, data, hypotheses, all
 instructions, the refined instructions (3.5, 4.5), prompts you edited, the analysis plan, the report template and the dashboard
 plan; empty boxes are left out, and API keys are never in it. **Load Config** (Step 2) fills all of it in again, also after you edit
 the file in Word. Every report comes with such a file too (Analysis Info).

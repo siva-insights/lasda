@@ -156,7 +156,7 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 - **Does LASDA merge my files?** Only if your instruction says so (4.4), e.g. "Merge purchases.csv into customers.csv by
   customer_id". Without that, an analysis that needs both files is left out and 4.5 tells you what to write. You can also
   merge and clean files in Step 3. With Stata, merge in Step 3.
-- **How do I save my inputs and go on later?** Click Download Config (top right in Steps 3 to 6): a Word file with everything you
+- **How do I save my inputs and go on later?** Click Download Config (bottom right of Steps 3 to 6): a Word file with everything you
   entered, the refined instructions and edited prompts included. Load Config in Step 2 fills it all in again.
 - **Can I trust the results?** Language models can make mistakes. You are responsible for testing the code and checking
   the results and the report before you share or rely on them.

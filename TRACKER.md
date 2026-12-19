@@ -29,11 +29,11 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 - Siva: no tick box for merging: the instruction decides. Not asked for = not merged; 4.5 says what is left out and the sentence to
   add. The model's own suggestions that would need a merge are dropped. (Replaces the tick box of the block below.)
-- Siva: **Download Config** top right in Steps 3 to 6 (Word), **Load Config** in Step 2. Holds only what was entered or generated:
+- Siva: **Download Config** at the end of Steps 3 to 6, bottom right (Word), **Load Config** in Step 2. Holds only what was entered or generated:
   also thinking, 3.1, refined preprocessing text, edited full prompts, corrections, report template, dashboard instruction and plan.
   Replaces Download Analysis Info in 4.5; the report package still has its Analysis Info (same format). Older files still load.
 - Siva: Steps 1 to 6 are closed on arrival and open one at a time with an arrow (`openStep`); running work goes on when closed.
-- Siva: the arrow is next to the step title, so Download Config is last on the right; no "Open the Analysis Info" button in Step 5 (the
+- Siva: the arrow is next to the step title; no "Open the Analysis Info" button in Step 5 (the
   file is still in the output folder and the replication package).
 - Fixed: loading a config lost the levers, scenarios and costs of what-if analyses. API_LEVEL = 42. 162 tests.
 
