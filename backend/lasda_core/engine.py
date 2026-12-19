@@ -1248,7 +1248,21 @@ def _results_xlsx(out_dir):
         "        try:\n"
         "            pd.read_csv(f).to_excel(w, sheet_name=name, index=False)\n"
         "        except pd.errors.EmptyDataError:\n"
-        "            pd.DataFrame().to_excel(w, sheet_name=name, index=False)\n")
+        "            pd.DataFrame().to_excel(w, sheet_name=name, index=False)\n"
+        "    figs = sorted((out / 'figures').glob('*.png'))\n"
+        "    if figs:   # every figure as a picture, with its name above it\n"
+        "        from openpyxl.drawing.image import Image\n"
+        "        from openpyxl.styles import Font\n"
+        "        pd.DataFrame().to_excel(w, sheet_name='figures', index=False)\n"
+        "        ws = w.sheets['figures']\n"
+        "        row = 1\n"
+        "        for f in figs:\n"
+        "            ws.cell(row=row, column=1, value=f.stem.replace('_', ' ')).font = Font(bold=True)\n"
+        "            img = Image(str(f))\n"
+        "            scale = min(1.0, 640 / img.width)\n"
+        "            img.width, img.height = int(img.width * scale), int(img.height * scale)\n"
+        "            ws.add_image(img, f'A{row + 1}')\n"
+        "            row += int(img.height / 20) + 4\n")
     try:
         r = subprocess.run([py, "-I", "-c", code, str(out_dir)], capture_output=True, text=True, timeout=300)
         return out_dir / "results.xlsx" if r.returncode == 0 and (out_dir / "results.xlsx").exists() else None

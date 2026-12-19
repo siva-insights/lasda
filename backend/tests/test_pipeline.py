@@ -120,6 +120,10 @@ def test_prepare_then_analyse(data_dir, fake_llm, prep_lang, analysis_lang):
     d1 = next(x for x in index["items"] if x["id"] == "D1")
     assert d1["tables"] and d1["decision"] == "Done"
     assert out["results_xlsx"] and Path(out["results_xlsx"]).exists()
+    import openpyxl
+    wb = openpyxl.load_workbook(out["results_xlsx"])
+    assert "summary" in wb.sheetnames and "figures" in wb.sheetnames
+    assert len(wb["figures"]._images) == len(out["figures"]) > 0          # every figure is in the workbook
 
     # the page reloads: everything is read back from the folder, nothing runs again
     back = engine.resume(run_dir)
