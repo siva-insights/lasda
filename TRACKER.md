@@ -36,9 +36,8 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   (Claude did not write to the database.) GoatCounter: lasda.goatcounter.com was never created (400 "no site");
   either create it (free, code "lasda") for countries/referrers or remove the script.
 - Search engines: canonical, robots, Open Graph/Twitter tags with og-image.png (1200x630), JSON-LD
-  SoftwareApplication, sitemap.xml (https://siva-insights.github.io/lasda/sitemap.xml). Siva to do: Google Search
-  Console (URL-prefix property, verification meta tag goes under the comment in <head>), submit the sitemap, request
-  indexing; repo About website + topics; links from SEDG, personal site, Zenodo, posts.
+  SoftwareApplication, sitemap.xml (https://siva-insights.github.io/lasda/sitemap.xml). Google Search Console
+  verification tag added to <head> (2026-12-19). Siva to do: click Verify, submit the sitemap, request indexing; repo About website + topics; links from SEDG, personal site, Zenodo, posts.
 
 ## Block before (LASDA Helper chat)
 
