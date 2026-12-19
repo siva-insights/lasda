@@ -699,7 +699,8 @@ def resume(run_dir):
                       "sections": gs.get("sections", []), "failed": gs.get("failed", {}), "attempts": gs.get("attempts", 0),
                       "language": gs.get("spss") and "spss" or gs["language"]}
         if gs.get("applied_at") and (rep / "output").exists():
-            out["applied"] = {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **_collect_results(run_dir, rep, gs)}
+            out["applied"] = {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **_collect_results(run_dir, rep, gs),
+                              "code_zip": out["gen"]["code_zip"] if out["gen"]["code_zip"] and Path(out["gen"]["code_zip"]).exists() else ""}
     return out
 
 
@@ -1133,6 +1134,8 @@ def apply_analysis(job, run_dir, code=None, timeout=1800):
     out = _collect_results(run_dir, rep, state)
     from . import dashboards
     dashboards.install(run_dir)   # Step 5 (and the replication package) use it
+    names = state.get("names") or analysis_info.file_names("Analysis")
+    out["code_zip"] = str(_zip_code(run_dir, run_dir / names["zip"].replace("_Replication_", "_Code_")))   # the code as run
     job.step("results", "done", f"{len(out['items'])} analyses, {len(out['tables'])} tables, {len(out['figures'])} figures")
     return {"run_dir": str(run_dir), "results_dir": str(rep / "output"), **out}
 

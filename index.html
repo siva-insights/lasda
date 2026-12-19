@@ -50,6 +50,9 @@
     strong, b { font-weight: 600; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .data-choice { margin-top: 14px; max-width: 520px; }
+    .settings-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    @media (max-width: 680px) { .settings-row { grid-template-columns: minmax(0, 1fr); } }
+    #planData { max-width: 620px; }
     #filesBox .col-select { width: 1%; white-space: nowrap; text-align: right; }
     .code-sec-wrap { position: relative; }
     .code-sec-wrap .code-sec > summary { padding-right: 130px; }
@@ -611,7 +614,7 @@
         </div>
         <div id="filesBox" hidden>
           <div class="table-wrap">
-            <table class="data"><thead><tr><th>File</th><th>Type</th><th>Size</th><th class="col-select">Select data to preview <span class="tooltip" tabindex="0" role="button" aria-label="What is selecting data?">?<span class="tooltip-text" role="tooltip">Ticked files are read and previewed below. They are also the data LASDA works with: Step 3 combines and cleans them, and Steps 4 and 5 offer each of them as it is.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
+            <table class="data"><thead><tr><th class="col-select">Use in analysis <span class="tooltip" tabindex="0" role="button" aria-label="What is using a file in the analysis?">?<span class="tooltip-text" role="tooltip">Tick the files LASDA should work with: Step 3 combines and cleans them, and Steps 4 and 5 can analyse or chart each of them. Unticked files are ignored.</span></span></th><th>File</th><th>Type</th><th>Size</th><th class="col-select">Preview <span class="tooltip" tabindex="0" role="button" aria-label="What is the preview?">?<span class="tooltip-text" role="tooltip">Shows the file below (its variables, or its first rows) so you can check it. Previewing does not add it to the analysis.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
           </div>
           <div class="actions">
             <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples"> Show the model five example rows per file</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is showing example rows?">?<span class="tooltip-text" role="tooltip">Lets the model see the first five rows of each file, which helps it understand codes and formats. Off: it sees only variable names, types and summaries. With a cloud model these rows are sent to the provider.</span></span>
@@ -621,21 +624,20 @@
         <div id="profileBox"></div>
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.2</span>Hypotheses and questions</h3>
-          <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What is hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 4, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
+          <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What are hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 4, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
           <p class="hint">One per line, using the variable names above where you can. Leave empty and LASDA suggests analyses from the data.</p>
           <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;Q1: How does spending differ by region?"></textarea>
-          <p class="hint" style="margin-top:6px"><b>Example:</b> <code>H1: Customers with higher income report higher satisfaction, controlling for age.</code> <code>H2: Women and men differ in loyalty.</code> <code>Q1: How does spending differ by region?</code> (H for a hypothesis you want tested, Q for a question.)</p>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">2.3</span>What insights do you need? <span class="tooltip" tabindex="0" role="button" aria-label="What is the kinds of insight?">?<span class="tooltip-text" role="tooltip">Tells the model which kinds of analysis to plan in Step 4. Each kind you tick gets at least one analysis (LASDA adds one if the model leaves it out). Kinds you do not tick appear only as unticked suggestions.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">2.3</span>What insights do you need? <span class="tooltip" tabindex="0" role="button" aria-label="What are the kinds of insight?">?<span class="tooltip-text" role="tooltip">Tells the model which kinds of analysis to plan in Step 4. Each kind you tick gets at least one analysis (LASDA adds one if the model leaves it out). Kinds you do not tick appear only as unticked suggestions.</span></span></h3>
           <p class="hint">Tick one or more. LASDA runs only what you choose; it may suggest more, which you approve or not in Step 4.</p>
           <div class="insight-list" id="insightBox">
-            <label><input type="checkbox" name="insight" value="explore"><b>Exploratory analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is exploratory analysis?">?<span class="tooltip-text" role="tooltip">No hypothesis yet? segments, strongest associations, unusual cases, top drivers.</span></span></label>
-            <label><input type="checkbox" name="insight" value="descriptive" checked><b>Descriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is descriptive analysis?">?<span class="tooltip-text" role="tooltip">What happened? summaries, group comparisons with confidence intervals, cross-tabs, trends.</span></span></label>
-            <label><input type="checkbox" name="insight" value="diagnostic" checked><b>Diagnostic analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is diagnostic analysis?">?<span class="tooltip-text" role="tooltip">Why did it happen? your hypotheses tested formally, with model and robustness checks.</span></span></label>
-            <label><input type="checkbox" name="insight" value="predictive"><b>Predictive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is predictive analysis?">?<span class="tooltip-text" role="tooltip">What is likely to happen? prediction models and forecasts, tested on held-out data against a baseline.</span></span></label>
-            <label><input type="checkbox" name="insight" value="prescriptive"><b>Prescriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is prescriptive analysis?">?<span class="tooltip-text" role="tooltip">What should we do? what-if scenarios and the best use of a budget for what you can change, with the assumption behind them stated.</span></span></label>
+            <label><input type="checkbox" name="insight" value="explore"><b>Exploratory analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is exploratory analysis?">?<span class="tooltip-text" role="tooltip">LASDA searches the data for patterns you did not ask about: which variables go together, natural groups of similar cases, unusual cases, and what drives an outcome most. Every pattern is found in one half of the data and re-checked in the other half. Use it when you do not have hypotheses yet; the patterns are ideas to test later, not proof.</span></span></label>
+            <label><input type="checkbox" name="insight" value="descriptive" checked><b>Descriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is descriptive analysis?">?<span class="tooltip-text" role="tooltip">Answers the questions you ask about the data as it is: averages, counts and percentages, how groups compare (with confidence intervals), cross-tables and trends over time. You choose what to describe; nothing is searched for.</span></span></label>
+            <label><input type="checkbox" name="insight" value="diagnostic" checked><b>Diagnostic analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is diagnostic analysis?">?<span class="tooltip-text" role="tooltip">Tests your hypotheses formally (H1, H2, ...): LASDA chooses a suitable test or model for each one, checks its assumptions and re-runs it in other ways (robustness checks) to see whether the answer holds.</span></span></label>
+            <label><input type="checkbox" name="insight" value="predictive"><b>Predictive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is predictive analysis?">?<span class="tooltip-text" role="tooltip">Builds models that predict an outcome for new cases, or forecasts a series over time, and scores them on data they have not seen against a simple baseline, so you know how good the predictions really are.</span></span></label>
+            <label><input type="checkbox" name="insight" value="prescriptive"><b>Prescriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is prescriptive analysis?">?<span class="tooltip-text" role="tooltip">Estimates what would happen if you changed things you control (price, staff, budget), and the best use of a budget, with the assumption behind these estimates stated.</span></span></label>
           </div>
         </div>
         <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data.</p>
@@ -733,62 +735,69 @@
         <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
           <h2 id="step4Title">Analysis</h2>
-          <p class="panel-desc">The local model reads the cleaned variables and your hypotheses and lists the analyses it plans to run. Untick what you do not want, add more, and approve the plan. The code model then writes the code, LASDA test-runs it, and you apply it to produce the results.</p>
+          <p class="panel-desc">Choose the data, the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
         </div>
       </div>
       <div class="panel-body">
-        <h3 class="sub-title"><span class="sub-tag">4.1</span>Analysis plan</h3>
-        <label>Analysis language <span class="tooltip" tabindex="0" role="button" aria-label="What is the analysis language?">?<span class="tooltip-text" role="tooltip">The language of the analysis code you keep. SPSS: LASDA runs the analysis with its tested Python code and also gives you an SPSS syntax file with the same analyses.</span></span></label>
-        <div class="option-cards lang-cards" style="--cols:4" role="radiogroup" aria-label="Analysis language">
+        <h3 class="sub-title" id="planDataTitle"><span class="sub-tag">4.1</span>Select data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The cleaned data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or cleaned data from an earlier analysis of this folder.</span></span></h3>
+        <select id="planData" aria-labelledby="planDataTitle"><option value="">Load your data in Step 2 first</option></select>
+        <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">4.2</span>Select the analysis code language <span class="tooltip" tabindex="0" role="button" aria-label="What is the analysis language?">?<span class="tooltip-text" role="tooltip">The language of the analysis code you keep. SPSS: LASDA runs the analysis with its tested Python code and also gives you an SPSS syntax file with the same analyses.</span></span></h3>
+          <div class="option-cards lang-cards" style="--cols:4" role="radiogroup" aria-label="Analysis language">
             <label class="option-card"><input type="radio" name="language" value="python" checked><span><span class="option-title">Python</span></span></label>
             <label class="option-card"><input type="radio" name="language" value="r"><span><span class="option-title">R</span></span></label>
             <label class="option-card"><input type="radio" name="language" value="spss"><span><span class="option-title">SPSS</span></span></label>
             <label class="option-card"><input type="radio" name="language" value="stata"><span><span class="option-title">Stata</span></span></label>
           </div>
-        <div id="langNote" class="note"></div>
-        <div class="data-choice">
-          <label for="planData">Data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The cleaned data from Step 3, or one of the files you loaded in Step 2 used as it is. No Step 3 needed if your data is already clean.</span></span></label>
-          <select id="planData"><option value="">Load your data in Step 2 first</option></select>
-          <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
-          <p class="hint" style="margin:6px 0 0">Your hypotheses or questions and the insights you want are in <a href="#step2">Step 2</a>; leave them empty and the model suggests analyses from the data.</p>
-        </div>
-        <div id="stataBox" style="margin-top:10px" hidden>
+          <div id="langNote" class="note"></div>
+          <div id="stataBox" style="margin-top:10px" hidden>
           <label for="stataPath">Stata program path (only if LASDA does not find Stata itself)</label>
           <input type="text" id="stataPath" placeholder="/Applications/Stata/StataMP.app/Contents/MacOS/stata-mp   or   C:\Program Files\Stata18\StataMP-64.exe">
           <p class="hint" style="margin-top:6px">Stata support is new: LASDA runs your do-file in batch mode and reads its log. Please report any problems.</p>
         </div>
-        <div style="margin-top:18px">
-          <label>Extra checks of each result <span class="tooltip" tabindex="0" role="button" aria-label="What is extra checks?">?<span class="tooltip-text" role="tooltip">Also called robustness checks. Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree.</span></span></label>
-          <p class="hint">Each hypothesis is tested again these ways; the report shows whether the result holds.</p>
-          <div id="robustBox" class="insight-list"></div>
         </div>
 
-        <details class="setup-tip" id="promptBox" style="margin-top:16px">
-          <summary>Analysis prompt (what the model receives; you can edit it)</summary>
-          <p class="hint">Placeholders in double braces are filled in for you: <code>{{HYPOTHESES}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>. LASDA adds the data description and the rules that keep the results readable; the report quotes the filled prompt.</p>
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">4.3</span>Select robustness checks <span class="tooltip" tabindex="0" role="button" aria-label="What are robustness checks?">?<span class="tooltip-text" role="tooltip">Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree.</span></span></h3>
+          <div id="robustBox" class="insight-list"></div>
+          <p class="hint" style="margin-top:6px">Another check in mind? Describe it in the instruction below (4.4).</p>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruction to the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">The model drafts the plan from this instruction. LASDA fills in your hypotheses (Step 2), the checks above and the settings below; you only need to change it for something special, such as another robustness check or a method you prefer.</span></span></h3>
+          <details class="setup-tip" id="promptBox">
+            <summary>Show or edit the instruction (optional)</summary>
+            <p class="hint">Placeholders in double braces are filled in for you: <code>{{HYPOTHESES}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>. LASDA adds the data description and the rules that keep the results readable; the report quotes the filled prompt.</p>
           <textarea id="template" class="mono" style="min-height:300px"></textarea>
           <div class="row" style="margin-top:8px">
             <button type="button" class="btn-sm" id="previewPromptBtn">Preview with my inputs</button>
             <button type="button" class="btn-sm btn-ghost" id="resetPromptBtn">Reset to default</button>
           </div>
           <pre id="promptPreview" class="log" style="background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)"></pre>
-        </details>
-
-        <div class="grid-2" style="margin-top:16px">
-          <div><label for="alpha">Significance level <span class="tooltip" tabindex="0" role="button" aria-label="What is the significance level?">?<span class="tooltip-text" role="tooltip">How strong the evidence must be before a result is called significant. 0.05, the usual choice, accepts a 5% chance of calling something significant when there is really no effect.</span></span></label>
-            <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
-          <div><label for="seed">Random seed <span class="tooltip" tabindex="0" role="button" aria-label="What is the random seed?">?<span class="tooltip-text" role="tooltip">Fixes the random parts (data splits, resampling) so running the analysis again gives exactly the same numbers. Any whole number works.</span></span></label><input type="number" id="seed" value="42" min="0" step="1"></div>
+          </details>
+          <div class="settings-row">
+            <div><label for="alpha">Significance level <span class="tooltip" tabindex="0" role="button" aria-label="What is the significance level?">?<span class="tooltip-text" role="tooltip">How strong the evidence must be before a result is called significant. 0.05, the usual choice, accepts a 5% chance of calling something significant when there is really no effect.</span></span></label>
+              <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
+            <div><label for="seed">Random seed <span class="tooltip" tabindex="0" role="button" aria-label="What is the random seed?">?<span class="tooltip-text" role="tooltip">Fixes the random parts (data splits, resampling) so running the analysis again gives exactly the same numbers. Any whole number works.</span></span></label><input type="number" id="seed" value="42" min="0" step="1"></div>
+            <div><label for="maxAttempts">Repair attempts <span class="tooltip" tabindex="0" role="button" aria-label="What are repair attempts?">?<span class="tooltip-text" role="tooltip">How many times the code model may fix a piece of code that fails its test run before LASDA gives up on that piece.</span></span></label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn-primary" id="planBtn">Draft the analysis plan</button>
+            <button type="button" class="btn-stop" id="planStopBtn" hidden>Stop</button>
+            <span id="planState" class="hint" style="margin:0"></span>
+          </div>
+          <div id="planNote" class="note"></div>
         </div>
-        <div class="actions">
-          <button type="button" class="btn-primary" id="planBtn">Draft the analysis plan</button>
-          <button type="button" class="btn-stop" id="planStopBtn" hidden>Stop</button>
-          <span id="planState" class="hint" style="margin:0"></span>
-        </div>
-        <div id="planNote" class="note"></div>
 
+        <div class="sub" id="planWait">
+          <h3 class="sub-title"><span class="sub-tag">4.5</span>Review and approve the plan</h3>
+          <p class="hint">The planned analyses appear here once the model has drafted the plan.</p>
+        </div>
         <div id="planEditor" hidden>
           <div class="sub" style="margin-top:20px">
-            <h3 class="sub-title">Planned analyses <span class="tooltip" tabindex="0" role="button" aria-label="What is the planned analyses?">?<span class="tooltip-text" role="tooltip">Each row is one analysis LASDA will run; the blue name is the method. OLS regression: a straight-line model for a number. Logistic regression: for a yes/no outcome. t-test: compares two group averages. Suggested rows are extra ideas from the model and run only if you tick them.</span></span></h3>
+            <h3 class="sub-title"><span class="sub-tag">4.5</span>Review and approve the plan <span class="tooltip" tabindex="0" role="button" aria-label="What are the planned analyses?">?<span class="tooltip-text" role="tooltip">Each row is one analysis LASDA will run; the blue name is the method. OLS regression: a straight-line model for a number. Logistic regression: for a yes/no outcome. t-test: compares two group averages. Suggested rows are extra ideas from the model and run only if you tick them.</span></span></h3>
             <p class="hint">Tick the analyses to run. <span class="badge warn">Suggested</span> items are the model's ideas beyond what you asked: they run only if you tick them.</p>
             <ul id="planList" class="plan-list"></ul>
             <details class="setup-tip" id="planDetails" style="margin-top:14px">
@@ -815,22 +824,22 @@
             <div class="add-row"><button type="button" id="addPrescBtn">+ Add a what-if analysis</button></div>
             </details>
             <div id="planWarnings" class="note is-warn" hidden></div>
+            <div class="step-footer">
+              <div class="row">
+                <button type="button" id="downloadInfoBtn" title="Save every input of this analysis as a Word file you can load again">Download Analysis Info</button>
+                <button type="button" id="recheckBtn" disabled title="Checks the variable names and re-applies LASDA's model rules after your edits">Update Analysis Plan</button>
+              </div>
+              <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve plan &amp; generate code</button>
+            </div>
           </div>
-        </div>
-        <div class="step-footer">
-          <div class="row">
-            <button type="button" id="downloadInfoBtn" title="Save every input of this analysis as a Word file you can load again">Download Analysis Info</button>
-            <button type="button" id="recheckBtn" disabled title="Checks the variable names and re-applies LASDA's model rules after your edits">Update Analysis Plan</button>
-          </div>
-          <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve plan &amp; generate code</button>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.2</span>Generate the analysis code</h3>
+          <h3 class="sub-title"><span class="sub-tag">4.6</span>Analysis code</h3>
+          <p class="hint" id="genWaitHint">The code model writes the code here when you approve the plan, and LASDA test-runs every part.</p>
           <div id="runSummary" class="note"></div>
-          <div class="row" style="align-items:flex-end">
-            <div style="max-width:260px"><label for="maxAttempts">Repair attempts per section <span class="tooltip" tabindex="0" role="button" aria-label="What is repair attempts?">?<span class="tooltip-text" role="tooltip">How many times the code model may fix a piece of code that fails its test run before LASDA gives up on that piece.</span></span></label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
-            <button type="button" id="genBtn" disabled>Generate the code again</button>
+          <div class="row">
+            <button type="button" id="genBtn" hidden>Generate the code again</button>
             <button type="button" class="btn-stop" id="genStopBtn" hidden>Stop</button>
           </div>
           <div id="genCard" class="status-card" hidden>
@@ -848,8 +857,8 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.3</span>Apply the code &amp; produce the results</h3>
-          <p class="hint">Runs the code above from a clean start. Every table and figure, a results index (results.json) and one workbook with all tables (results.xlsx) are saved in the analysis folder.</p>
+          <h3 class="sub-title"><span class="sub-tag">4.7</span>Results</h3>
+          <p class="hint">Runs the code above from a clean start and gives you two files: the replication code and the results (every table in one workbook). Tables, figures and an index of every result are saved in the analysis folder too.</p>
           <div class="actions">
             <button type="button" class="btn-primary btn-lg" id="applyBtn" disabled>Apply the code &amp; produce results</button>
             <button type="button" class="btn-stop btn-lg" id="applyStopBtn" hidden>Stop</button>
@@ -1043,7 +1052,8 @@
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const tip = (text, about) => `<span class="tooltip" tabindex="0" role="button" aria-label="What is ${about}?">?<span class="tooltip-text" role="tooltip">${text}</span></span>`;
+  const tipAbout = (text, label) => `<span class="tooltip" tabindex="0" role="button" aria-label="About ${label}?">?<span class="tooltip-text" role="tooltip">${text}</span></span>`;
+  const tip = (text, about, verb = "is") => `<span class="tooltip" tabindex="0" role="button" aria-label="What ${verb} ${about}?">?<span class="tooltip-text" role="tooltip">${text}</span></span>`;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // ---------- State (saved in this browser, except the API key) ----------
@@ -1289,26 +1299,31 @@
       const ok = SUPPORTED.python;
       $("#filesBody").innerHTML = d.files.map((f) => {
         const supported = ok.includes(f.ext);
-        return `<tr><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable</span>'}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" value="${esc(f.file)}" ${supported ? "checked" : "disabled"} aria-label="Select ${esc(f.file)} to preview"></td></tr>`;
+        const dis = supported ? "" : "disabled";
+        return `<tr><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" ${dis} aria-label="Use ${esc(f.file)} in the analysis"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable</span>'}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" ${dis} aria-label="Preview ${esc(f.file)}"></td></tr>`;
       }).join("");
       $("#filesBox").hidden = false;
-      $("#filesBody").querySelectorAll("input").forEach((i) => i.addEventListener("change", () => {   // ticking opens it below
-        clearTimeout(S.profileTimer); S.profileTimer = setTimeout(loadProfile, 350);
+      // Both columns start empty: the user decides what to work with and what to look at
+      $("#filesBody").querySelectorAll("input[data-col=use]").forEach((i) => i.addEventListener("change", () => {
+        clearTimeout(S.useTimer); S.useTimer = setTimeout(loadProfile, 350);
       }));
-      if (document.querySelector("#filesBody input:checked")) loadProfile();   // no extra click: preview straight away
+      $("#filesBody").querySelectorAll("input[data-col=preview]").forEach((i) => i.addEventListener("change", () => {
+        clearTimeout(S.previewTimer); S.previewTimer = setTimeout(loadPreview, 350);
+      }));
+      S.profile = null; S.previewProfile = null; $("#profileBox").innerHTML = ""; fillAsIsFiles(); refreshDataChoices();
+      setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with, and \"Preview\" to look at a file.", "progress");
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
   }
   async function loadProfile() {
-    const files = [...document.querySelectorAll("#filesBody input:checked")].map((i) => i.value);
+    const files = [...document.querySelectorAll("#filesBody input[data-col=use]:checked")].map((i) => i.value);
     if (!files.length) {
-      S.profile = null; $("#profileBox").innerHTML = ""; fillAsIsFiles(); refreshDataChoices();
-      setNote($("#dataNote"), "Select a file to preview it (and to work with it).", "warn"); return;
+      S.profile = null; fillAsIsFiles(); refreshDataChoices(); done(2, false);
+      setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with.", "progress"); return;
     }
     setNote($("#dataNote"), "Reading the data…", "progress");
     try {
       const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
       S.profile = d;
-      renderProfile(d);
       const errors = d.datasets.filter((x) => x.error);
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
@@ -1317,6 +1332,18 @@
       api("/prep/earlier", { folder: $("#folder").value.trim() }).then((x) => { S.earlier = x.earlier; refreshDataChoices(); }).catch(() => {});
       if (good) { unlock(3); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+  }
+  async function loadPreview() {
+    const files = [...document.querySelectorAll("#filesBody input[data-col=preview]:checked")].map((i) => i.value);
+    if (!files.length) { S.previewProfile = null; $("#profileBox").innerHTML = ""; return; }
+    $("#profileBox").innerHTML = '<p class="hint">Reading the files…</p>';
+    try {
+      const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
+      S.previewProfile = d;
+      renderProfile(d);
+      const errors = d.datasets.filter((x) => x.error);
+      if (errors.length) setNote($("#dataNote"), errors.map((x) => `${x.file}: ${x.error}`).join("\n"), "error");
+    } catch (e) { $("#profileBox").innerHTML = ""; setNote($("#dataNote"), e.message, "error"); }
   }
   function renderProfile(d) {
     $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x) => `
@@ -1347,7 +1374,7 @@
     if (!showData || dataBox.dataset.loaded) return;
     dataBox.innerHTML = '<p class="hint">Reading the first rows…</p>';
     try {
-      const d = await api("/data/rows", { profile_id: S.profile.profile_id, file: b.dataset.file, n: 500 });
+      const d = await api("/data/rows", { profile_id: S.previewProfile.profile_id, file: b.dataset.file, n: 500 });
       dataBox.innerHTML = `<p class="hint" style="margin:8px 0 6px">The first ${d.rows.length.toLocaleString()} of ${(d.total_rows || d.rows.length).toLocaleString()} rows. Column names as the model sees them (hover for the original name).</p>
         <div class="table-wrap data-grid"><table class="data"><thead><tr><th class="rownum">#</th>${d.columns.map((c, i) => `<th title="${esc(d.originals[i])}">${esc(c)}</th>`).join("")}</tr></thead>
         <tbody>${d.rows.map((r, i) => `<tr><td class="rownum">${i + 1}</td>${r.map((v) => `<td>${v == null ? '<span class="muted">·</span>' : esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -1421,7 +1448,7 @@
         </div>
         <div><label>Expected direction</label><select data-f="expected_direction">${DIRS.map(([v, l]) => `<option value="${v}" ${h.expected_direction === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div><label>Key quantity ${tip("The one number that answers the hypothesis, e.g. the regression coefficient of income, or the difference between two group averages.", "the key quantity")}</label><input type="text" data-f="key_quantity" value="${esc(h.key_quantity || "")}"></div>
-        <div class="span-2"><label>Assumption checks ${tip("Conditions the test relies on, e.g. that the leftover errors are roughly normal. LASDA checks them and reports any that fail.", "assumption checks")}</label><input type="text" data-f="assumption_checks" value="${esc(h.assumption_checks || "")}"></div>
+        <div class="span-2"><label>Assumption checks ${tip("Conditions the test relies on, e.g. that the leftover errors are roughly normal. LASDA checks them and reports any that fail.", "assumption checks", "are")}</label><input type="text" data-f="assumption_checks" value="${esc(h.assumption_checks || "")}"></div>
       </div>`;
     div.querySelector("[data-remove]").onclick = () => { div.remove(); planChanged(); };
     div.querySelector('[data-f="model"]').addEventListener("change", (e) => {   // the researcher overrides the rule
@@ -1455,8 +1482,8 @@
         <div class="span-2" data-only="predict"><label>Predictors (comma separated; only what is known before the outcome)</label><input type="text" data-f="variables" value="${val("variables")}"></div>` : kind === "prescriptive" ? `
         <div><label>Outcome to improve</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
         <div><label>Goal</label><select data-f="goal"><option value="max" ${x.goal !== "min" ? "selected" : ""}>Raise it</option><option value="min" ${x.goal === "min" ? "selected" : ""}>Lower it</option></select></div>
-        <div><label>Levers <span class="muted">(numbers you can change)</span> ${tip("Things your organisation can actually change, as numbers: price, staff hours, ad spend. LASDA predicts what happens to the outcome when they change.", "levers")}</label><input type="text" data-f="variables" value="${val("variables")}" placeholder="price, staff_hours"></div>
-        <div><label>Controls <span class="muted">(other causes of the outcome)</span> ${tip("Other things that affect the outcome and also go together with the levers, e.g. store size. Without them, their effect is wrongly credited to the levers.", "controls")}</label><input type="text" data-f="controls" value="${val("controls")}" placeholder="store_size, region"></div>
+        <div><label>Levers <span class="muted">(numbers you can change)</span> ${tip("Things your organisation can actually change, as numbers: price, staff hours, ad spend. LASDA predicts what happens to the outcome when they change.", "levers", "are")}</label><input type="text" data-f="variables" value="${val("variables")}" placeholder="price, staff_hours"></div>
+        <div><label>Controls <span class="muted">(other causes of the outcome)</span> ${tip("Other things that affect the outcome and also go together with the levers, e.g. store size. Without them, their effect is wrongly credited to the levers.", "controls", "are")}</label><input type="text" data-f="controls" value="${val("controls", "are")}" placeholder="store_size, region"></div>
         <div class="span-2"><label>What-if scenarios <span class="muted">(one per line: name: lever +10% | -5 | =3)</span></label><textarea data-f="scenarios" style="min-height:70px" placeholder="Cut price: price -10%&#10;More staff: staff_hours +2">${esc((x.scenarios || []).map((sc) => sc.name + ": " + Object.entries(sc.changes).map(([k, v]) => k + " " + v).join(", ")).join("\n"))}</textarea></div>
         <div><label>Budget <span class="muted">(optional: find its best use)</span></label><input type="number" data-f="budget" value="${x.budget ?? ""}" placeholder="e.g. 10000"></div>
         <div><label>Cost per unit of each lever <span class="muted">(one per line)</span></label><textarea data-f="costs" style="min-height:56px" placeholder="staff_hours: 25&#10;ad_spend: 1">${esc(Object.entries(x.costs || {}).map(([k, v]) => k + ": " + v).join("\n"))}</textarea></div>
@@ -1497,7 +1524,7 @@
     });
   }
   function renderPlan(plan, warnings) {
-    $("#planEditor").hidden = false;
+    $("#planEditor").hidden = false; $("#planWait").hidden = true;
     $("#planTitle").value = plan.title || "";
     $("#planPrep").value = plan.data_preparation || "";
     $("#planDesc").value = plan.descriptives || "";
@@ -1912,7 +1939,7 @@
         <button type="button" data-reveal="${esc(r.replication_dir)}">Show the code folder</button>
       </div>`;
     $("#analysisCode").value = r.code; $("#analysisCodeBox").hidden = false;
-    $("#applyBtn").disabled = false;
+    $("#applyBtn").disabled = false; $("#genWaitHint").hidden = true; $("#genBtn").hidden = false;
     $("#genResult").querySelectorAll("[data-fix-section]").forEach((b) => b.onclick = async (e) => {
       e.preventDefault(); e.stopPropagation();   // the button sits in the section's summary: do not fold it
       let note = "";
@@ -1956,10 +1983,12 @@
       <div class="table-wrap"><table class="data"><thead><tr><th>Analysis</th><th>Test</th><th>Estimate ${tip("The size of the effect, e.g. how much the outcome changes for each unit of the predictor.", "the estimate")}</th><th>95% CI ${tip("Confidence interval: the range the true value most likely lies in. If it does not include 0, the effect is clear.", "the confidence interval")}</th><th>p ${tip("How likely a result this strong would be if there were really no effect. Below the significance level (usually 0.05) counts as significant.", "the p value")}</th><th>n</th><th>Robustness</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${concerns.length ? `<div class="note is-warn"><b>LASDA's checks flagged:</b>${bullets(concerns)}</div>` : ""}
       <div class="result-actions">
-        ${r.results_xlsx ? `<button type="button" class="btn-download" id="downloadResultsBtn">Download results (.xlsx)</button>` : ""}
+        ${r.code_zip ? `<button type="button" class="btn-download btn-primary" id="downloadCodeBtn">Download the replication code (.zip)</button>` : ""}
+        ${r.results_xlsx ? `<button type="button" class="btn-download btn-primary" id="downloadResultsBtn">Download the results (.xlsx)</button>` : ""}
         <button type="button" data-reveal="${esc(r.results_dir)}">Show the results folder</button>
-        <button type="button" class="btn-primary" id="toReportBtn">Make charts (Step 5)</button>
+        <button type="button" id="toReportBtn">Next: charts (Step 5) and report (Step 6)</button>
       </div>`;
+    if (r.code_zip) $("#downloadCodeBtn").onclick = () => downloadFile(r.code_zip, r.code_zip.split(/[\\/]/).pop());
     if (r.results_xlsx) $("#downloadResultsBtn").onclick = () => downloadFile(r.results_xlsx, ($("#analysisName").value.trim().replace(/\W+/g, "_") || "LASDA") + "_results.xlsx");
     $("#toReportBtn").onclick = () => go(5);   // charts first, then the report (Step 6)
     done(4, true); refreshDataChoices("results");
@@ -2303,10 +2332,10 @@
       DEFAULT_TEMPLATE = d.template;
       S.models = d.models;
       const chosen = saved.robustness || d.default_robustness;
-      $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b><span>(${esc(r.detail.replace(/[.?]$/, ""))})</span></label>`).join("");
+      $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b>${tipAbout(esc(r.detail), esc(r.label.toLowerCase()))}</label>`).join("");
       if (!$("#template").value) $("#template").value = saved.template || d.template;
       const clean = saved.cleaning || d.default_cleaning;
-      $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b><span>(${esc(r.detail.replace(/\.$/, ""))})</span></label>`).join("");
+      $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b>${tipAbout(esc(r.detail[0].toUpperCase() + r.detail.slice(1).replace(/\.?$/, ".")), esc(r.label.toLowerCase()))}</label>`).join("");
     } catch (e) { /* helper not running yet */ }
   }
   async function previewPrompt() {
@@ -2329,7 +2358,7 @@
   function collectInfo() {
     const cfg = llmConfig();
     const files = S.profile ? S.profile.datasets.filter((x) => !x.error).map((x) => x.file)
-      : [...document.querySelectorAll("#filesBody input:checked")].map((i) => i.value);
+      : [...document.querySelectorAll("#filesBody input[data-col=use]:checked")].map((i) => i.value);
     const editorPlan = !$("#planEditor").hidden ? readPlan() : S.plan;
     return {
       analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model, writing_model: writerConfig().model,
@@ -2382,7 +2411,8 @@
     invalidate(); updateNamePreview(); persist();
     if (c.folder && S.helper) {
       await scan();
-      document.querySelectorAll("#filesBody input").forEach((i) => { if (!i.disabled) i.checked = (c.files || []).includes(i.value); });
+      document.querySelectorAll("#filesBody input[data-col=use]").forEach((i) => { if (!i.disabled) i.checked = (c.files || []).includes(i.value); });
+      if ((c.files || []).length) loadProfile();
     }
     $("#includeSamples").checked = !!c.include_samples;
     if (c.plan) {
@@ -2391,7 +2421,7 @@
       renderPlan(c.plan, []);
       setNote($("#planNote"), `The plan from ${fileName} is loaded below. Load the data preview, review the plan, then approve it again.`, "progress");
     }
-    const missing = (c.files || []).filter((f) => ![...document.querySelectorAll("#filesBody input")].some((i) => i.value === f));
+    const missing = (c.files || []).filter((f) => ![...document.querySelectorAll("#filesBody input[data-col=use]")].some((i) => i.value === f));
     setNote($("#dataNote"), `Loaded ${fileName}. ${c.mode === "cloud" ? "Paste your API key in Step 1 (keys are never saved), then validate. " : "Validate the LLM setup in Step 1, "}then load the data preview.` +
       (missing.length ? ` Not found in the folder: ${missing.join(", ")}.` : ""), missing.length ? "warn" : "success");
   }

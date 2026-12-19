@@ -604,7 +604,7 @@ def analysis_resume(req: ApplyRequest):
     if r["gen"]:
         OPENABLE.update({r["gen"]["script"], r["gen"]["replication_dir"]} | ({r["gen"]["code_zip"]} if r["gen"]["code_zip"] else set()))
     if r["applied"]:
-        OPENABLE.update({r["applied"]["results_dir"], r["applied"]["results_json"]}
+        OPENABLE.update({r["applied"]["results_dir"], r["applied"]["results_json"]} | ({r["applied"]["code_zip"]} if r["applied"]["code_zip"] else set())
                         | ({r["applied"]["results_xlsx"]} if r["applied"]["results_xlsx"] else set()))
     return r
 
@@ -728,7 +728,8 @@ def analysis_apply(req: ApplyRequest):
 
     def run(job):
         result = engine.apply_analysis(job, run_dir, req.code)
-        OPENABLE.update({result["results_dir"], result["results_json"]} | ({result["results_xlsx"]} if result["results_xlsx"] else set()))
+        OPENABLE.update({result["results_dir"], result["results_json"], result["code_zip"]}
+                        | ({result["results_xlsx"]} if result["results_xlsx"] else set()))
         return result
 
     return {"job_id": start_job("run", run).id}

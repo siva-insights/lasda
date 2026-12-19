@@ -28,7 +28,18 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (helper start, title, Step 2 views, fix one part, new analysis)
+## Done in the last block (Step 2 columns, Step 4 in seven parts)
+
+- Step 2 file list: "Use in analysis" (left; the files LASDA works with = S.profile) and "Preview" (right; its own
+  profile S.previewProfile, cards and Data view); both empty at the start. 2.2 example line removed (placeholder
+  stays). 2.3 bubbles rewritten (the "Question? lowercase" typo) with a clear Descriptive vs Exploratory difference.
+- Step 4: 4.1 Select data to analyse, 4.2 Select the analysis code language, 4.3 Select robustness checks (one line
+  each, ? bubbles; "another check: describe it in 4.4"), 4.4 Instruction to the model (collapsed) + significance,
+  seed, repair attempts + Draft the analysis plan, 4.5 Review and approve the plan (buttons only with a plan),
+  4.6 Analysis code, 4.7 Results: Download the replication code (.zip, made at Apply so edits are in it) and
+  Download the results (.xlsx). Step 3 cleaning list also uses ? bubbles.
+
+## Earlier: helper start, title, Step 2 views, fix one part, new analysis
 
 - The helper no longer opens the web page at start (its window has "Open LASDA"); a second launch brings the running
   helper's window forward.
