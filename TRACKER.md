@@ -25,7 +25,22 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (LASDA Helper chat)
+## Done in the last block (Community menu, views/users, search engines)
+
+- Community in the top bar is now a menu like SEDG's (Raise an issue / Join the conversation / Research using LASDA;
+  arrow keys, Escape, outside click). A "X views · X users" pill like SEDG's sits beside it (hidden under 1240 px).
+- Counts use SEDG's Supabase table `site_metrics` (rpc increment_site_metric) under `lasda_page_views` (every load)
+  and `lasda_users` (once per browser, a localStorage flag). Automated browsers (navigator.webdriver) are not counted.
+  The pill stays hidden until the rows exist. **Siva to run once in Supabase (SQL editor):**
+  `insert into site_metrics (metric_name, metric_count) values ('lasda_page_views', 0), ('lasda_users', 0);`
+  (Claude did not write to the database.) GoatCounter: lasda.goatcounter.com was never created (400 "no site");
+  either create it (free, code "lasda") for countries/referrers or remove the script.
+- Search engines: canonical, robots, Open Graph/Twitter tags with og-image.png (1200x630), JSON-LD
+  SoftwareApplication, sitemap.xml (https://siva-insights.github.io/lasda/sitemap.xml). Siva to do: Google Search
+  Console (URL-prefix property, verification meta tag goes under the comment in <head>), submit the sitemap, request
+  indexing; repo About website + topics; links from SEDG, personal site, Zenodo, posts.
+
+## Block before (LASDA Helper chat)
 
 - Follow-up 3: Bunny redrawn higher in its circle, ears popping out above it (the SVG is taller than the button; a
   clip keeps the body inside the circle). Nine moods, set by `data-mood` on #chatButton (CSS shows each mood's parts):
