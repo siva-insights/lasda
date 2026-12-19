@@ -2,7 +2,6 @@
 prose, and any number in that prose that does not match a computed value is highlighted for the reader to check."""
 import math
 import re
-
 from pathlib import Path
 
 from docx import Document
@@ -470,19 +469,17 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                           "different lever values, not as what a change would cause.")
             show_item(x, False, "Predicted with a regression of the outcome on the levers and the controls, averaged over "
                       "every case (95% bootstrap CIs). " + assumption)
+    if [x for x in meta.get("charts") or [] if x.get("enabled", True)]:
+        _heading(doc, "Charts you asked for", level=2)
+        for x in meta["charts"]:
+            if x.get("enabled", True):
+                show_item(x, False)
     if meta.get("explore"):
         _heading(doc, "Exploratory patterns (no hypothesis)", level=2)
         for x in meta["explore"]:
             show_item(x, True)
     rest_t = [t for t in tables if t["name"] not in shown_tables]
-    added = meta.get("added_charts") or []
-    shown_figs.update(Path(a["file"]).stem for a in added)
-    rest_f = [f for n, f in fig_by_name.items() if n not in shown_figs and not n.startswith("chart_")]
-    if added:
-        _heading(doc, "Additional charts (added by the researcher in the dashboard)", level=2)
-        for a in added:
-            _picture(doc, a["path"], Inches(5.8), a.get("description") or a.get("title", ""))
-            doc.add_paragraph(f"Figure: {a.get('title', '')}").runs[0].italic = True
+    rest_f = [f for n, f in fig_by_name.items() if n not in shown_figs]
     if rest_t or rest_f:
         _heading(doc, "Other tables and figures", level=2)
         for t in rest_t:
@@ -492,6 +489,22 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
             _picture(doc, f, Inches(5.8), f"Figure {f.stem.replace('_', ' ')} from the analysis output")
             doc.add_paragraph(f"Figure: {f.stem.replace('_', ' ')}").runs[0].italic = True
 
+    _review(doc, meta)
+
+    if narrative.get("discussion"):
+        _heading(doc, "5. Discussion")
+        for chunk in str(narrative["discussion"]).split("\n\n"):
+            _para(doc, chunk, allowed, flagged)
+    if narrative.get("limitations"):
+        _heading(doc, "6. Limitations")
+        _para(doc, narrative["limitations"], allowed, flagged)
+
+    _appendices(doc, plan, meta, flagged)
+    doc.save(path)
+    return sorted(flagged)
+
+
+def _review(doc, meta):
     _heading(doc, "Results review", level=2)
     concerns = meta.get("concerns") or []
     if concerns:
@@ -503,14 +516,9 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     else:
         doc.add_paragraph("No concerns were flagged by LASDA's checks or the reviewing model.")
 
-    if narrative.get("discussion"):
-        _heading(doc, "5. Discussion")
-        for chunk in str(narrative["discussion"]).split("\n\n"):
-            _para(doc, chunk, allowed, flagged)
-    if narrative.get("limitations"):
-        _heading(doc, "6. Limitations")
-        _para(doc, narrative["limitations"], allowed, flagged)
 
+
+def _appendices(doc, plan, meta, flagged):
     _approved_plan_appendix(doc, plan, meta)
     if meta.get("analysis_prompt"):
         _heading(doc, "Appendix A2: Analysis prompt")
@@ -537,5 +545,96 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         r = p.add_run(f"{len(flagged)} number(s) in the text could not be matched to a computed result and are "
                       "highlighted: " + ", ".join(sorted(flagged)) + ".")
         r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+
+
+# ---------- Reports that follow the researcher's template ----------
+
+def template_outline(path):
+    """The structure of a report template: its headings in order (with levels) and the example text under each.
+    Word (.docx/.dotx): Title and Heading 1-4 styles. Text (.md/.txt): lines starting with #, ##, ... or numbered
+    headings such as "2. Methods". Only the structure is used, not the look."""
+    path = Path(path)
+    title, sections = "", []
+    if path.suffix.lower() in (".docx", ".dotx"):
+        doc = Document(str(path))
+        for para in doc.paragraphs:
+            style, text = (para.style.name or "").lower(), para.text.strip()
+            if not text:
+                continue
+            m = re.match(r"heading (\d)", style)
+            if style == "title" and not title:
+                title = text
+            elif m:
+                sections.append({"heading": text, "level": min(int(m.group(1)), 3), "guidance": []})
+            elif sections:
+                sections[-1]["guidance"].append(text)
+    else:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            text = line.strip()
+            m = re.match(r"^(#{1,4})\s+(.+)$", text) or re.match(r"^((?:\d+\.)+)\s+([A-Z].{0,80})$", text)
+            if m:
+                level = len(m.group(1)) if m.group(1).startswith("#") else m.group(1).count(".")
+                if level == 1 and not title and m.group(1) == "#" and not sections:
+                    title = m.group(2).strip()
+                    continue
+                sections.append({"heading": m.group(2).strip(), "level": min(level, 3), "guidance": []})
+            elif text and sections:
+                sections[-1]["guidance"].append(text)
+    for x in sections:
+        x["guidance"] = " ".join(x["guidance"])[:1200]
+    if not sections:
+        raise ValueError("No headings found. In Word, use the Heading 1, Heading 2 ... styles; in a text file, start "
+                         "heading lines with # or ## (or number them: 1. Introduction).")
+    return {"title": title, "sections": sections[:40], "file": path.name}
+
+
+def build_template_report(path, template, written, plan, decisions, tables, figures, meta, allowed):
+    """The report in the template's structure: its headings in order, each with the text the model wrote for it and
+    the figures and tables it placed there; what was not placed comes after; LASDA's review and appendices last."""
+    from .engine import table_cell
+    doc = _new_doc()
+    flagged = set()
+    title = doc.add_heading(template.get("title") or plan.get("title") or "Data analysis report", level=0)
+    for r in title.runs:
+        r.font.color.rgb = ACCENT
+    sub = doc.add_paragraph()
+    label = f"Analysis: {meta['analysis_name']} · " if meta.get("analysis_name") else ""
+    sub.add_run(f"{label}Prepared with LASDA (LLM assisted systematic data analysis) · {meta['date']}").italic = True
+    note = doc.add_paragraph()
+    note.add_run("How to read this report. ").bold = True
+    note.add_run(f"It follows the structure of the template {template.get('file', '')}. Every table and figure comes "
+                 "directly from the analysis code's output; the text was written by the model from those results, and "
+                 "numbers in it that LASDA could not match to a computed result are highlighted in yellow.")
+    fig_by_name = {f.stem: f for f in figures}
+    tab_by_name = {t["name"]: t for t in tables}
+    shown_f, shown_t = set(), set()
+    for sec, out in zip(template["sections"], written):
+        _heading(doc, sec["heading"], level=sec.get("level", 1))
+        for chunk in [c for c in str(out.get("text") or "").split("\n\n") if c.strip()]:
+            _para(doc, chunk.strip(), allowed, flagged)
+        for name in out.get("tables") or []:
+            t = tab_by_name.get(name)
+            if t and name not in shown_t:
+                doc.add_paragraph().add_run(f"Table: {name.replace('_', ' ')}").bold = True
+                _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:26]])
+                shown_t.add(name)
+        for name in out.get("figures") or []:
+            f = fig_by_name.get(name)
+            if f and name not in shown_f:
+                _picture(doc, f, Inches(5.8), f"Figure {name.replace('_', ' ')}")
+                doc.add_paragraph(f"Figure: {name.replace('_', ' ')}").runs[0].italic = True
+                shown_f.add(name)
+    rest_t = [t for t in tables if t["name"] not in shown_t]
+    rest_f = [f for n, f in fig_by_name.items() if n not in shown_f]
+    if rest_t or rest_f:
+        _heading(doc, "Other tables and figures from the analysis", level=1)
+        for t in rest_t:
+            doc.add_paragraph().add_run(f"Table: {t['name'].replace('_', ' ')}").bold = True
+            _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:26]])
+        for f in rest_f:
+            _picture(doc, f, Inches(5.8), f"Figure {f.stem.replace('_', ' ')}")
+            doc.add_paragraph(f"Figure: {f.stem.replace('_', ' ')}").runs[0].italic = True
+    _review(doc, meta)
+    _appendices(doc, plan, meta, flagged)
     doc.save(path)
     return sorted(flagged)

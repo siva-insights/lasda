@@ -29,6 +29,9 @@ How to analyse:
 Robustness checks for every hypothesis:
 {{ROBUSTNESS_CHECKS}}
 
+Charts the researcher wants (each becomes a chart in the analysis):
+{{CHARTS}}
+
 Code ({{LANGUAGE}}):
 - Begin every section with one comment line "Summary: <one plain sentence on what this code does>".
 - Keep the code plain and commented so a researcher can follow and rerun it."""
@@ -67,13 +70,19 @@ def robustness_text(keys):
     return "\n".join(lines) or "- (none requested)"
 
 
-def fill_template(template, hypotheses, instructions, robustness, alpha, language):
+def fill_template(template, hypotheses, instructions, robustness, alpha, language, charts=""):
     """The analysis prompt with the researcher's inputs filled in (quoted in the report as approved)."""
     hyp = hypotheses.strip() or ("(No hypotheses given: propose 2 to 4 useful, testable research questions from the data, "
                                  "ids Q1, Q2, ...)")
     values = {"HYPOTHESES": hyp, "GENERAL_INSTRUCTIONS": instructions.strip() or "(none)",
-              "ROBUSTNESS_CHECKS": robustness_text(robustness), "ALPHA": str(alpha), "LANGUAGE": LANG_LABEL[language]}
+              "ROBUSTNESS_CHECKS": robustness_text(robustness), "ALPHA": str(alpha), "LANGUAGE": LANG_LABEL[language],
+              "CHARTS": "\n".join(f"- {x}" for x in chart_lines(charts)) or "(none)"}
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), template or DEFAULT_TEMPLATE)
+
+
+def chart_lines(text):
+    """The charts the researcher asked for, one per line (bullets and numbering removed)."""
+    return [re.sub(r"^\s*(?:[-*\u2022]|\d+[.)]|C\d+:)\s*", "", x).strip() for x in str(text or "").splitlines() if x.strip()]
 
 
 PLAN_SYSTEM = """You are a careful applied statistician helping a researcher analyse their own data.
@@ -248,6 +257,13 @@ Reply with JSON: {{"matches": true or false, "issue": "one sentence describing t
 def section_task(section, alpha, robustness=()):
     if section.get("kind") in ("prepare", "eda", "eda_extra"):
         return prep_task(section["kind"], section.get("prep_text", ""))
+    if section.get("chart"):
+        c = section["chart"]
+        return (f"Draw the chart the researcher asked for, from analysis_data: {c.get('question', '')}\n"
+                f"Save it with save_figure, named \"{c['id'].lower()}_chart\" (in Stata: graph export \"output/figures/"
+                f"{c['id'].lower()}_chart.png\", replace width(1600)). Give it a clear title and label both axes; use only "
+                "variables that exist; aggregate first when there are many rows. Draw only this chart: no tests, no "
+                "record_result.")
     h = section.get("hyp")
     if section.get("robust_only"):
         return (f"The main test of {h['id']} ({h['statement']}; {h['test']}) is already done in the previous section, "
@@ -285,6 +301,8 @@ def focused_plan(plan, section):
     """Only the part of the plan a section needs, so small models do not wander into other sections."""
     if section.get("kind") in ("prepare", "eda", "eda_extra"):
         return {"approved_data_preparation": section.get("prep_text", "")}
+    if section.get("chart"):
+        return {"chart": section["chart"].get("question", ""), "variables_mentioned": section["chart"].get("variables", [])}
     base = {"data_preparation": plan.get("data_preparation", ""), "descriptives": plan.get("descriptives", "")}
     h = section.get("hyp")
     if not h:
@@ -386,6 +404,38 @@ Reply with the COMPLETE corrected script in one fenced code block.
 
 ## Rules
 {LANG_RULES[language]}"""
+
+
+def template_section_prompt(section, results_text, tables_text, figures, data_summary, instructions):
+    """One section of a report that follows the researcher's template."""
+    figs = "\n".join(f"- {name}: {what}" for name, what in figures) or "(none)"
+    return f"""Write one section of a research report that follows the researcher's template.
+
+## The section heading (from the template)
+{section['heading']}
+
+## The template's text under this heading (an example of what belongs here)
+{section.get('guidance') or "(no example text: write what a reader expects under this heading)"}
+
+## The analysis results (computed by LASDA; cite numbers exactly as given)
+{results_text}
+
+## Result tables (first rows)
+{tables_text}
+
+## Figures you may place in this section
+{figs}
+
+## The data
+{data_summary}
+
+## The researcher's instructions
+{instructions.strip() or "(none)"}
+
+Write "text": this section about THIS analysis, following the template's kind of content and sentence structure
+(paragraphs separated by a blank line; plain text, no markdown, no heading). Use only numbers from the results above.
+If the template's example asks for something this analysis does not have, say so in one sentence. Put in "figures"
+and "tables" the exact names of the figures and tables that belong in this section (or none). Reply with one JSON object."""
 
 
 def schema(**fields):

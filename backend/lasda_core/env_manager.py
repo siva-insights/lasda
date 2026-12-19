@@ -156,8 +156,8 @@ def ensure_predict_support():
 
 
 def ensure_dashboard_support():
-    """Install Streamlit (about 230 MB) the first time a dashboard is opened."""
-    _ensure_package("streamlit", DASHBOARD_PACKAGE, "Dashboard")
+    """Install plotly (about 20 MB) the first time a dashboard is built; its plotly.js goes inside dashboard.html."""
+    _ensure_package("plotly", DASHBOARD_PACKAGE, "Dashboard")
 
 
 # ---------- R ----------

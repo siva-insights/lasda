@@ -113,6 +113,14 @@ def normalize_plan(plan, exploratory=False):
             "bounds": _parse_bounds(x.get("bounds")), "budget": budget,
             "assumption_accepted": bool(x.get("assumption_accepted", False)), "suggested": sug,
             "enabled": bool(x.get("enabled", not sug)), "why": _join(x.get("why"))})
+    charts = []
+    for i, x in enumerate([x for x in (plan.get("charts") or []) if isinstance(x, dict)], start=1):
+        sug = bool(x.get("suggested", False))
+        q = _join(x.get("question") or x.get("request"))
+        if q:
+            charts.append({"id": str(x.get("id") or f"C{i}").strip().replace(" ", ""), "question": q,
+                           "variables": _as_list(x.get("variables")), "suggested": sug,
+                           "enabled": bool(x.get("enabled", not sug)), "why": _join(x.get("why"))})
     for x in prescriptive:
         if not x["question"] and x["outcome"] and x["variables"]:
             x["question"] = f"What would happen to {x['outcome']} if we changed {', '.join(x['variables'])}?"
@@ -124,6 +132,7 @@ def normalize_plan(plan, exploratory=False):
         "explore": explore,
         "predictive": predictive,
         "prescriptive": prescriptive,
+        "charts": charts,
         "title": str(plan.get("title") or "Data analysis report").strip(),
         "data_preparation": _text(plan.get("data_preparation")),
         "descriptives": _text(plan.get("descriptives")),
@@ -132,8 +141,9 @@ def normalize_plan(plan, exploratory=False):
     }
 
 
-ITEM_KEYS = ("descriptive", "explore", "predictive", "prescriptive")   # plan lists run by LASDA's library
-ITEM_LABEL = {"descriptive": "Descriptive", "explore": "Explore", "predictive": "Predictive", "prescriptive": "Prescriptive"}
+ITEM_KEYS = ("descriptive", "explore", "predictive", "prescriptive", "charts")   # plan lists besides the hypotheses
+ITEM_LABEL = {"descriptive": "Descriptive", "explore": "Explore", "predictive": "Predictive", "prescriptive": "Prescriptive",
+              "charts": "Chart"}
 _SPEC = re.compile(r"^(=-?|[+-]?)\d+(\.\d+)?%?$")
 
 
@@ -360,7 +370,7 @@ def plan_warnings(plan, prof):
 
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
-              insights=("descriptive", "diagnostic")):
+              insights=("descriptive", "diagnostic"), charts=""):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt."""
     data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
     job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
@@ -368,6 +378,13 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
     raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha, insights),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=exploratory)
+    wanted = prompts.chart_lines(charts)
+    if wanted:   # every chart the researcher asked for in 4.4, in their words (the model's own ideas are dropped)
+        plan["charts"] = [{"id": f"C{i}", "question": q, "variables": [], "suggested": False, "enabled": True, "why": ""}
+                          for i, q in enumerate(wanted, start=1)]
+    else:        # charts nobody asked for are only suggestions
+        for x in plan["charts"]:
+            x.update(suggested=True, enabled=False, why=x.get("why") or "Suggested by the model; you did not ask for charts.")
     _ensure_insights(plan, prof, insights)
     warnings = plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
@@ -907,6 +924,21 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
         {"python": env_manager.ensure_predict_support, "r": env_manager.ensure_r_predict_support}.get(language, lambda: None)()
     for kind, x in items:
         sec = {"key": x["id"], "title": f"{ITEM_LABEL[kind]} {x['id']}", "item": x}
+        if kind == "charts":   # a chart the researcher asked for: written by the code model, test-run like a hypothesis
+            try:
+                code, ok, problem, tries = _section(ctx, {"key": x["id"], "title": sec["title"], "chart": x}, setup_code)
+            except StopRequested:
+                raise
+            except Exception as e:
+                code, ok, problem, tries = "", False, str(e), 0
+            attempts += tries
+            if ok:
+                item_code += code
+            item_sections.append({"key": x["id"], "title": sec["title"], "summary": codegen.extract_summary(code) if ok else "",
+                                  "status": "ok" if ok else "failed", "problem": "" if ok else problem, "code": code if ok else ""})
+            if not ok:
+                failed[x["id"]] = problem
+            continue
         unavailable = "Not available for Stata yet." if language not in ("python", "r") else ""
         if unavailable:
             job.step(x["id"], "skipped", unavailable)
@@ -919,7 +951,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             job.step(x["id"], "failed", problem.splitlines()[-1][:120] if problem else "")
         item_sections.append({"key": x["id"], "title": sec["title"], "summary": codegen.extract_summary(code) if ok else "",
                               "status": "ok" if ok else "failed", "problem": "" if ok else problem, "code": code if ok else ""})
-    if hyps and len(failed) == len(hyps) and not item_code:
+    if hyps and all(h["id"] in failed for h in hyps) and not item_code:
         first = next(iter(failed.values()), "")
         raise RuntimeError(f"No hypothesis could be tested automatically ({first.splitlines()[0] if first else 'unknown'}). "
                            f"Every attempt and its log are in {log_dir}. Try a stronger code model.")
@@ -1042,6 +1074,11 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
             new += rcode if rok else ""
         elif ok and current != current_main:   # the robustness checks that were there stay
             new += current[len(current_main):] if current.startswith(current_main) else ""
+    elif item[0] == "charts":
+        sec = {"key": key, "title": title, "chart": item[1]}
+        if body.strip():
+            sec.update(start_body=body, start_problem=problem)
+        new, ok, last, _ = _section(ctx, sec, "")
     else:
         new, ok, last = _fixed_section(ctx, {"key": key, "title": title, "item": item[1]}, "", _item_body(item[0], item[1], language))
     if not ok:
@@ -1076,9 +1113,9 @@ Two steps, each in its own folder; the cleaned dataset links them, so each can b
    It writes the cleaned dataset `data_preparation/output/analysis_data.csv`.
 2. `analysis/`: set `DATA_DIR` at the top of `{script_name}` to `data_preparation/output`, then from that folder run:
    `{run}`. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/).
-3. For the LASDA Word report, open LASDA, go to Step 6 (Report) and choose **Use a results folder**, then pick this folder.
-4. Interactive dashboard (results, chart builder, data): `pip install streamlit`, then from this folder run
-   `streamlit run dashboard/dashboard.py`.
+3. For the LASDA Word report, open LASDA, go to Step 5 (Report) and choose **Use a results folder**, then pick this folder.
+4. The interactive dashboard (if you built one in Step 6): open `dashboard/dashboard.html` in a browser;
+   `python dashboard/dashboard.py` rebuilds it.
 
 {SPSS_NOTE if spss else ""}`analysis/analysis_plan.json` is the approved plan, `analysis/analysis_prompt.txt` the analysis prompt the code was
 written from, and `analysis/data_profile.json` the data description the model saw. The code was written by a language
@@ -1097,7 +1134,7 @@ def _package_files(run_dir):
     """The code package: both folders and the README, without the data, run outputs or LASDA's scratch folders."""
     run_dir = Path(run_dir)
     out = [run_dir / "README.md"] if (run_dir / "README.md").exists() else []
-    for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):
+    for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):   # dashboard: Step 6 (dashboard.py and dashboard.html)
         for f in sorted((run_dir / sub).rglob("*")):
             rel = f.relative_to(run_dir).as_posix()
             if (f.is_file() and "/lasda_log/work/" not in rel and f.name != "analysis_data.csv" and f.suffix != ".zip"
@@ -1161,8 +1198,6 @@ def apply_analysis(job, run_dir, code=None, timeout=1800):
     state.update(applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"))
     _save_state(log_dir / "generation.json", state)
     out = _collect_results(run_dir, rep, state)
-    from . import dashboards
-    dashboards.install(run_dir)   # Step 5 (and the replication package) use it
     names = state.get("names") or analysis_info.file_names("Analysis")
     out["code_zip"] = str(_zip_code(run_dir, run_dir / names["zip"].replace("_Replication_", "_Code_")))   # the code as run
     job.step("results", "done", f"{len(out['items'])} analyses, {len(out['tables'])} tables, {len(out['figures'])} figures")
@@ -1270,8 +1305,8 @@ def _results_xlsx(out_dir):
         return None
 
 
-def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None):
-    """Step 6: the interpretation model reads the results Step 4 produced (or results the researcher produced by
+def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None, template=None):
+    """Step 5: the interpretation model reads the results Step 4 produced (or results the researcher produced by
     running the code themselves), flags concerns, interprets them, and LASDA builds the Word report and the
     replication package. run_code=True first runs the analysis script from a clean start."""
     rep = _find_rep(folder)
@@ -1296,7 +1331,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
                                    "instructions": brief_saved.get("general_instructions_as_entered", ""),
                                    "approved_at": brief_saved.get("plan_approved_at"),
                                    "include_samples": brief_saved.get("example_rows_shared_with_model")}
-    if instructions is not None:   # report instructions given in Step 6, for the interpretation model
+    if instructions is not None:   # report instructions given in Step 5, for the interpretation model
         brief = {**brief, "instructions": instructions}
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     script = next((rep / f"analysis.{e}" for e in ("py", "R", "do") if (rep / f"analysis.{e}").exists()), None)
@@ -1354,8 +1389,13 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     results_text = _results_text(plan, decisions)
     tables_text = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:16]) for t in tables[:12])
     data_summary = profile_for_prompt(prof, include_samples=False, max_cols=60)
-    narrative = _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary,
-                                 brief.get("instructions", ""), alpha, seed, tables)
+    if template and template.get("sections"):   # the researcher's template: its structure, section by section
+        (rep / "report_template.json").write_text(json.dumps(template, indent=1, ensure_ascii=False), encoding="utf-8")
+        written = _write_template_sections(job, writer, convo, template, results_text, tables_text, tables, rep, plan,
+                                           data_summary, brief.get("instructions", ""), seed)
+    else:
+        narrative = _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary,
+                                     brief.get("instructions", ""), alpha, seed, tables)
 
     job.step("report", "running")
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
@@ -1376,11 +1416,14 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
             "sections": sections, "robustness": robustness, "ran_by_user": not state.get("applied_at"), "prep": prep_state,
             "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
             "predictive": plan.get("predictive", []), "prescriptive": plan.get("prescriptive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
-            "raw_profile": _load_state(rep / "data_profile_raw.json") or None,
-            "added_charts": _added_charts(out_dir)}
+            "raw_profile": _load_state(rep / "data_profile_raw.json") or None, "charts": plan.get("charts", [])}
     report_path = out_dir / names["report"]
-    unverified = build_report(report_path, plan, prof, decisions, tables, sorted((rep / "output" / "figures").glob("*.png")),
-                              narrative, meta, allowed)
+    figures = sorted((rep / "output" / "figures").glob("*.png"))
+    if template and template.get("sections"):
+        from .report import build_template_report
+        unverified = build_template_report(report_path, template, written, plan, decisions, tables, figures, meta, allowed)
+    else:
+        unverified = build_report(report_path, plan, prof, decisions, tables, figures, narrative, meta, allowed)
     _write_readme(out_dir, language, meta, decisions)
     info_path = out_dir / names["info"]
     analysis_info.build(info_path, {**(state.get("info_config") or {}), "plan": plan, "approved_at": brief.get("approved_at"),
@@ -1392,14 +1435,6 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     return {"run_dir": str(out_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
             "replication_zip": str(zip_path), "script": str(script), "attempts": meta["attempts"],
             "decisions": decisions, "unverified_numbers": unverified, "failed": failed, "concerns": concerns}
-
-
-def _added_charts(run_dir):
-    """Charts and images the researcher added in the Step 5 dashboard, for the Word report."""
-    d = Path(run_dir) / "dashboard" / "added"
-    items = json.loads((d / "charts.json").read_text(encoding="utf-8")) if (d / "charts.json").exists() else []
-    return [{**a, "path": str(d / a["file"])} for a in items
-            if a.get("file") and a.get("in_report", True) and (d / a["file"]).exists()]   # charts the researcher ticked
 
 
 def _check_flags(tables, decisions, items=()):
@@ -1468,6 +1503,41 @@ def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_t
     job.step("text", "done" if narrative.get("executive_summary") or narrative["hypotheses"] else "failed",
              "" if missing <= 0 else "some paragraphs could not be written; the tables are complete")
     return narrative
+
+
+def _write_template_sections(job, writer, convo, template, results_text, tables_text, tables, rep, plan, data_summary,
+                             instructions, seed):
+    """One model call per template section (in parallel when the model is not local): the text and which figures and
+    tables belong there. A section that fails is left with a note; the tables and figures still appear."""
+    owners = {x["id"].lower(): x.get("question") or x.get("statement") or "" for x in plan["hypotheses"] + plan_items(plan)}
+    figures = []
+    for f in sorted((rep / "output" / "figures").glob("*.png")):
+        figures.append((f.stem, owners.get(f.stem.split("_")[0], f.stem.replace("_", " "))))
+    sch = prompts.schema(text="text", figures="texts", tables="texts")
+    names_t, names_f = {t["name"] for t in tables}, {f for f, _ in figures}
+    done_count = [0]
+
+    def write(sec):
+        user = prompts.template_section_prompt(sec, results_text, tables_text, figures, data_summary, instructions)
+        try:
+            out, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job, schema=sch)
+            convo.add(f"template_{sec['heading'][:40]}", prompts.NARRATIVE_SYSTEM, user, reply)
+            return {"text": str(out.get("text") or ""), "figures": [x for x in out.get("figures") or [] if x in names_f],
+                    "tables": [x for x in out.get("tables") or [] if x in names_t]}
+        except StopRequested:
+            raise
+        except Exception as e:
+            job.say(f"Template section {sec['heading']}: {e}")
+            return {"text": "(This section could not be written; see the tables and figures of the analysis.)",
+                    "figures": [], "tables": []}
+        finally:
+            done_count[0] += 1
+            job.step("text", detail=f"{done_count[0]} of {len(template['sections'])} template sections written")
+
+    with ThreadPoolExecutor(max_workers=2 if writer.is_local else 4) as pool:
+        written = list(pool.map(write, template["sections"]))
+    job.step("text", "done")
+    return written
 
 
 def _sanity_flags(decisions, prepared_rows):
@@ -1575,6 +1645,9 @@ def _section_problems(rep, sec):
         return []
     if sec.get("robust_only"):
         return []   # a check that does not apply may be skipped; running cleanly is enough
+    if sec.get("chart"):
+        figs = list((rep / "output" / "figures").glob(f"{sec['chart']['id'].lower()}_*.png"))
+        return [] if figs else [f'The chart was not saved: call save_figure with the name "{sec["chart"]["id"].lower()}_chart".']
     if not sec.get("hyp"):
         if not (rep / "output" / "tables" / "descriptives.csv").exists():
             return ['The table "descriptives" was not saved (use save_table with the name "descriptives").']
@@ -1826,6 +1899,7 @@ def _with_summary(body, sec, lang):
         return body
     h = sec.get("hyp")
     text = (f"Tests {h['id']} ({h['statement']}) with {h['test'] or 'the planned test'}." if h
+            else f"Draws chart {sec['chart']['id']}: {sec['chart'].get('question', '')}" if sec.get("chart")
             else "Prepares the data and computes the descriptive statistics.")
     return f"{prompts.SUMMARY_MARK[lang]} Summary: {text}\n" + body
 
@@ -1990,8 +2064,7 @@ def _write_readme(run_dir, language, meta, decisions):
         "- `LASDA_<name>_Analysis_Info_<date>.docx`: every input of this analysis; load it in LASDA to run it again",
         "- `analysis/researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered",
         "- `analysis/output/`: results produced by the script; `results.json` lists every analysis with its tables and figures",
-        "- `dashboard/dashboard.py`: an interactive dashboard of the results (`pip install streamlit`, then "
-        "`streamlit run dashboard/dashboard.py` from this folder); charts added there go into the Word report",
+        "- `dashboard/` (if built in Step 6): `dashboard.html` (open in any browser) and `dashboard.py` (rebuilds it)",
         "- `lasda_log/` (in each folder): every code attempt, its run log, and every prompt and model reply", "",
         "## Results", "",
         "| Hypothesis | Test | Estimate | p | Decision |", "|---|---|---|---|---|",

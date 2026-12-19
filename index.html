@@ -459,8 +459,8 @@
         <a href="#step2" data-step="2"><span class="nav-step">2</span>Data &amp; hypotheses</a>
         <a href="#step3" data-step="3"><span class="nav-step">3</span>Prepare data</a>
         <a href="#step4" data-step="4"><span class="nav-step">4</span>Analysis</a>
-        <a href="#step5" data-step="5"><span class="nav-step">5</span>Visualise</a>
-        <a href="#step6" data-step="6"><span class="nav-step">6</span>Report</a>
+        <a href="#step5" data-step="5"><span class="nav-step">5</span>Report</a>
+        <a href="#step6" data-step="6"><span class="nav-step">6</span>Dashboard</a>
       </div>
       <a href="#community" class="nav-community">Community</a>
       <div id="helperPill" hidden><span></span></div>
@@ -791,7 +791,9 @@
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model to create the analysis plan <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">The model drafts the plan from this instruction. LASDA fills in your hypotheses (Step 2), the checks above and the settings below; you only need to change it for something special, such as another robustness check or a method you prefer.</span></span></h3>
-          <details class="setup-tip" id="promptBox">
+          <label for="chartsWanted">Charts you want (optional) <span class="tooltip" tabindex="0" role="button" aria-label="What are charts you want?">?<span class="tooltip-text" role="tooltip">One chart per line, in plain words, e.g. “Average monthly fee by plan as bars”. Each becomes a chart in the plan (C1, C2, ...) that you can edit in 4.5; the code model draws it with the analysis, and it goes into the results and the report.</span></span></label>
+          <textarea id="chartsWanted" style="min-height:64px" placeholder="Average monthly fee by plan, as bars.&#10;Share of customers who churned by number of support tickets, as a line."></textarea>
+          <details class="setup-tip" id="promptBox" style="margin-top:12px">
             <summary>Show or edit the instruction (optional)</summary>
             <p class="hint">Placeholders in double braces are filled in for you: <code>{{HYPOTHESES}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>. LASDA adds the data description and the rules that keep the results readable; the report quotes the filled prompt.</p>
           <textarea id="template" class="mono" style="min-height:300px"></textarea>
@@ -849,6 +851,9 @@
             <div class="list-title">Prescriptive analysis <span class="hint" style="margin:0">what should we do; what-if scenarios and budget allocation for levers you can change</span></div>
             <div id="prescCards"></div>
             <div class="add-row"><button type="button" id="addPrescBtn">+ Add a what-if analysis</button></div>
+            <div class="list-title">Charts <span class="hint" style="margin:0">the charts you asked for; drawn by the code model with the analysis</span></div>
+            <div id="chartCards"></div>
+            <div class="add-row"><button type="button" id="addChartBtn">+ Add a chart</button></div>
             </details>
             <div id="planWarnings" class="note is-warn" hidden></div>
             <div class="step-footer">
@@ -905,70 +910,13 @@
       </div>
     </section>
 
-    <!-- ============ Step 5: Visualise ============ -->
+    <!-- ============ Step 5: Report ============ -->
     <section class="panel" id="step5" aria-labelledby="step5Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">5</span>
         <div class="panel-head-text">
-          <h2 id="step5Title">Visualise</h2>
-          <p class="panel-desc">Charts beyond the ones the analysis made. Describe the charts you want and the code model draws them, or explore the data yourself in an interactive dashboard. Tick the charts that should go into the Word report (Step 6). Works with results, or straight from your data.</p>
-        </div>
-        <div class="panel-head-actions">
-          <button type="button" class="btn-sm btn-upload" id="dashFolderBtn">Use a results folder</button>
-        </div>
-      </div>
-      <div class="panel-body">
-        <div class="title-row" style="margin-top:0">
-          <label for="dashData" class="sub-title" style="margin:0">Data for the charts <span class="tooltip" tabindex="0" role="button" aria-label="What is what the dashboard shows?">?<span class="tooltip-text" role="tooltip">Results from Step 4 (with every table and figure), or just data: the prepared data from Step 3 or a file you loaded in Step 2. With only data you get the chart builder and the data tables.</span></span></label>
-          <select id="dashData"><option value="">Load your data in Step 2, or use a results folder</option></select>
-        </div>
-        <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
-
-        <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">5.1</span>Ask for charts</h3>
-          <label for="chartRequest">Describe the charts you want <span class="tooltip" tabindex="0" role="button" aria-label="What is asking for charts?">?<span class="tooltip-text" role="tooltip">Say in plain words what to show, one chart per line. The code model writes the chart code, LASDA runs it on your data (and the result tables, if there are results) and fixes it if it fails. You then tick which charts go into the report. The chart code is saved next to the charts.</span></span></label>
-          <textarea id="chartRequest" style="min-height:90px" placeholder="Average monthly fee by plan, as bars with the number of customers on each bar.&#10;Churn rate by number of support tickets, as a line.&#10;Satisfaction against tenure, coloured by region."></textarea>
-          <div class="actions">
-            <button type="button" class="btn-primary" id="chartBtn">Make the charts</button>
-            <button type="button" class="btn-stop" id="chartStopBtn" hidden>Stop</button>
-          </div>
-          <div id="chartCard" class="status-card" hidden>
-            <div class="status-title" id="chartTitle">Drawing the charts</div>
-            <div id="chartStage" class="hint" style="margin-top:6px"></div>
-            <div id="chartProgress" class="progress"><div></div></div>
-            <ol id="chartSteps" class="steps"></ol>
-            <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="chartLog" class="log"></pre></details>
-            <div id="chartResult"></div>
-          </div>
-          <div id="chartGallery"></div>
-        </div>
-
-        <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">5.2</span>Explore interactively</h3>
-          <p class="hint">A dashboard on this computer (Streamlit, installed the first time, about 230 MB): every analysis with its tables and figures, a chart builder for the data and the result tables, and the data itself. Nothing on it is written by a language model.</p>
-        <div class="actions">
-          <button type="button" class="btn-primary" id="dashBtn">Open the dashboard</button>
-          <button type="button" class="btn-stop btn-lg" id="dashStopBtn" hidden>Stop</button>
-        </div>
-        <div id="dashCard" class="status-card" hidden>
-          <div class="status-title" id="dashTitle">Starting the dashboard</div>
-          <div id="dashStage" class="hint" style="margin-top:6px"></div>
-          <div id="dashProgress" class="progress"><div></div></div>
-          <ol id="dashSteps" class="steps"></ol>
-          <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="dashLog" class="log"></pre></details>
-          <div id="dashResult"></div>
-        </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ Step 6: Report ============ -->
-    <section class="panel" id="step6" aria-labelledby="step6Title">
-      <div class="panel-head">
-        <span class="step-num" aria-hidden="true">6</span>
-        <div class="panel-head-text">
-          <h2 id="step6Title">Report</h2>
-          <p class="panel-desc">The interpretation model reads the results from Step 4, flags anything doubtful, and interprets them in a Word report with the replication package. Charts you added in Step 5 go in too.</p>
+          <h2 id="step5Title">Report</h2>
+          <p class="panel-desc">The interpretation model reads the results from Step 4, flags anything doubtful, and writes a Word report, following your instructions and, if you give one, your template. The replication package comes with it.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="ownResultsBtn">Use a results folder</button>
@@ -980,6 +928,13 @@
         </div>
       </div>
       <div class="panel-body">
+        <div class="title-row" style="margin-bottom:10px">
+          <span class="sub-title" style="margin:0">Report template (optional) <span class="tooltip" tabindex="0" role="button" aria-label="What is a report template?">?<span class="tooltip-text" role="tooltip">A Word file (.docx) or a text outline (.md or .txt). LASDA follows its structure: its headings in order, and the kind of content and sentences under each, written about your results; figures and tables go where they fit. Its look (fonts, colours) is not used.</span></span></span>
+          <span class="row" style="margin:0"><button type="button" class="btn-sm btn-upload" id="templateBtn">Choose a template</button>
+          <button type="button" class="btn-sm btn-ghost" id="templateClearBtn" hidden>Remove</button></span>
+          <input type="file" id="templateFile" accept=".docx,.dotx,.md,.txt" hidden>
+        </div>
+        <div id="templateInfo" class="note" role="status"></div>
         <label for="instructions">Report instructions</label>
         <p class="hint">For the interpretation model: audience, tone, length, what to emphasise.</p>
         <textarea id="instructions" style="min-height:90px" placeholder="Audience: marketing managers; keep it short and plain.&#10;Explain effect sizes in practical terms.&#10;Start with what we should do differently."></textarea>
@@ -994,6 +949,84 @@
           <ol id="runSteps" class="steps"></ol>
           <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="runLog" class="log"></pre></details>
           <div id="runResult"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Step 6: Interactive dashboard ============ -->
+    <section class="panel" id="step6" aria-labelledby="step6Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">6</span>
+        <div class="panel-head-text">
+          <h2 id="step6Title">Interactive dashboard</h2>
+          <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. Works with any data from Step 2, 3 or 4.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Select data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The prepared data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or the data behind the Step 4 results.</span></span></h3>
+        <select id="dashData" aria-labelledby="dashDataTitle"><option value="">Load your data in Step 2 first</option></select></div>
+        <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">6.2</span><label for="dashInstruction" style="margin:0">Instruct the model to create the dashboard plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard instruction?">?<span class="tooltip-text" role="tooltip">Who will use it and what they need to see or compare, which charts, which filters (e.g. region, year) and which key numbers. Leave empty for a clear overview of the data.</span></span></h3>
+          <textarea id="dashInstruction" style="min-height:80px" placeholder="For the sales team: monthly revenue over time, revenue by region and product, filters for region and year, and key numbers for total revenue and number of orders."></textarea>
+          <div class="actions">
+            <button type="button" class="btn-primary" id="dashPlanBtn">Draft the dashboard plan</button>
+            <button type="button" class="btn-stop" id="dashPlanStopBtn" hidden>Stop</button>
+            <span id="dashPlanState" class="hint" style="margin:0"></span>
+          </div>
+          <div id="dashPlanNote" class="note"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">6.3</span>Review and approve the dashboard plan</h3>
+          <p class="hint" id="dashPlanWait">The plan appears here once the model has drafted it.</p>
+          <div id="dashPlanEditor" hidden>
+            <div class="grid-2">
+              <div><label for="dashTitleIn">Title</label><input type="text" id="dashTitleIn"></div>
+              <div><label for="dashFilters">Filters <span class="muted">(variables, comma separated)</span></label><input type="text" id="dashFilters"></div>
+              <div class="span-2"><label for="dashDesc">Description</label><input type="text" id="dashDesc"></div>
+              <div class="span-2"><label for="dashKpis">Key numbers <span class="muted">(one per line: label = summary of variable, e.g. “Average fee = mean of monthly_fee”, or “Customers = count”)</span></label><textarea id="dashKpis" style="min-height:64px"></textarea></div>
+            </div>
+            <div class="list-title">Charts</div>
+            <div id="dashCharts"></div>
+            <datalist id="dashVars"></datalist>
+            <div class="add-row"><button type="button" id="addDashChartBtn">+ Add a chart</button></div>
+            <div id="dashWarnings" class="note is-warn" hidden></div>
+            <div class="step-footer">
+              <span class="hint" style="margin:0">Changed your mind? Edit the instruction (6.2) and draft again.</span>
+              <button type="button" class="btn-primary btn-lg" id="dashApproveBtn">Approve plan &amp; generate code</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">6.4</span>Generate the dashboard code</h3>
+          <p class="hint" id="dashCodeWait">LASDA writes dashboard.py here from the approved plan: the plan as a settings block (CONFIG) at the top, then LASDA's tested drawing code.</p>
+          <div id="dashCodeBox" hidden>
+            <div class="result-actions" style="margin-top:0"><button type="button" class="btn-download" id="dashCodeDl">Download dashboard.py</button></div>
+            <label for="dashCode" style="margin-top:10px">dashboard.py <span class="hint" style="margin:0">(you can edit it, e.g. the CONFIG at the top; Build runs what is here)</span></label>
+            <textarea id="dashCode" class="mono code-editor" spellcheck="false"></textarea>
+          </div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">6.5</span>Dashboard</h3>
+          <p class="hint">Build runs dashboard.py and writes dashboard.html: one file that opens in any browser and works offline. The data it shows is inside the file, so share it only with people who may see that data.</p>
+          <div class="actions">
+            <button type="button" class="btn-primary" id="dashBuildBtn" disabled>Build the dashboard</button>
+            <button type="button" class="btn-preview" id="dashViewBtn" disabled>View Dashboard</button>
+            <button type="button" class="btn-download" id="dashDownloadBtn" disabled>Download Dashboard</button>
+            <button type="button" class="btn-stop" id="dashStopBtn" hidden>Stop</button>
+          </div>
+          <div id="dashCard" class="status-card" hidden>
+            <div class="status-title" id="dashTitle">Building the dashboard</div>
+            <div id="dashStage" class="hint" style="margin-top:6px"></div>
+            <div id="dashProgress" class="progress"><div></div></div>
+            <ol id="dashSteps" class="steps"></ol>
+            <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="dashLog" class="log"></pre></details>
+            <div id="dashResult"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1428,7 +1461,7 @@
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
-      template: $("#template").value || null, robustness: robustnessKeys(),
+      template: $("#template").value || null, robustness: robustnessKeys(), charts: $("#chartsWanted").value,
     };
   }
   async function draftPlan() {
@@ -1507,8 +1540,8 @@
         <button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
       ${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}
       <div class="grid-2">
-        <div class="span-2"><label>Question</label><input type="text" data-f="question" value="${val("question")}"></div>
-        ${kind === "predictive" ? `
+        <div class="span-2"><label>${kind === "charts" ? "The chart, in plain words" : "Question"}</label><input type="text" data-f="question" value="${val("question")}"></div>
+        ${kind === "charts" ? "" : kind === "predictive" ? `
         <div><label>Kind</label><select data-f="kind"><option value="predict" ${x.kind !== "forecast" ? "selected" : ""}>Prediction model (new cases from predictors)</option><option value="forecast" ${x.kind === "forecast" ? "selected" : ""}>Forecast (an outcome over time)</option></select></div>
         <div><label>Outcome</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
         <div><label data-only="predict">Time order (optional) ${tip("If cases happen over time, give the date: the model is then tested on the latest cases, so it never learns from the future.", "time order")}</label><label data-only="forecast">Date or time variable</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="date variable"></div>
@@ -1525,7 +1558,7 @@
         <div class="span-2 note" style="margin:0"><label style="display:flex;gap:8px;align-items:flex-start;margin:0;font-weight:500"><input type="checkbox" data-f="assumption_accepted" ${x.assumption_accepted ? "checked" : ""} style="margin-top:3px">
           <span>I accept the causal assumption ${tip("A model of past data shows what went together, not what causes what. Reading the scenarios as 'what would happen' is right only if the levers really cause the outcome and the controls include every other cause linked to the levers.", "the causal assumption")}: changing the levers changes the outcome, and the controls cover the other causes that also relate to the levers. <span class="muted">Without it, LASDA reports the numbers as associations, not effects.</span></span></label></div>` : `
         <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>`}
-        ${kind === "predictive" || kind === "prescriptive" ? "" : kind === "descriptive" ? `
+        ${kind === "predictive" || kind === "prescriptive" || kind === "charts" ? "" : kind === "descriptive" ? `
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
         <div><label>Trend over</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="optional date or year"></div>` : `
         <div><label>Kind of pattern</label><select data-f="kind">${[["associations", "Strongest associations"], ["segments", "Segments (clusters)"], ["anomalies", "Unusual cases"], ["drivers", "Top drivers of an outcome"]]
@@ -1569,6 +1602,7 @@
     $("#explCards").innerHTML = ""; (plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     $("#predCards").innerHTML = ""; (plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
     $("#prescCards").innerHTML = ""; (plan.prescriptive || []).forEach((x) => $("#prescCards").appendChild(itemCard(x, "prescriptive")));
+    $("#chartCards").innerHTML = ""; (plan.charts || []).forEach((x) => $("#chartCards").appendChild(itemCard(x, "charts")));
     S.figures = plan.figures || [];
     renderPlanList();
     showWarnings(warnings);
@@ -1591,6 +1625,7 @@
     document.querySelectorAll("#predCards .item-card").forEach((c) => add(c, q(c, "kind") === "forecast" ? "Forecast (from the series' own past)"
       : "Prediction model (tested on cases it has not seen)", q(c, "question")));
     document.querySelectorAll("#prescCards .item-card").forEach((c) => add(c, q(c, "budget") ? "What-if scenarios and budget" : "What-if scenarios", q(c, "question")));
+    document.querySelectorAll("#chartCards .item-card").forEach((c) => add(c, "Chart", q(c, "question")));
     ul.innerHTML = rows.length ? "" : '<li class="hint">No analyses yet.</li>';
     rows.forEach((r) => {
       const inc = r.c.querySelector('[data-f="enabled"]');
@@ -1617,7 +1652,7 @@
     return {
       title: $("#planTitle").value, data_preparation: $("#planPrep").value, descriptives: $("#planDesc").value,
       figures: S.figures || [],
-      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"), prescriptive: readItems("prescCards"),
+      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"), prescriptive: readItems("prescCards"), charts: readItems("chartCards"),
       hypotheses: [...document.querySelectorAll(".hyp-card")].map((c) => {
         const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el.type === "checkbox" ? el.checked : el.value; };
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
@@ -1676,10 +1711,10 @@
     }
     return true;
   }
-  // The data Steps 4 and 5 can use: the cleaned data from Step 3, any loaded file as it is, or (Step 5) results
+  // The data Steps 4 and 6 can use: the prepared data from Step 3, any loaded file as it is, or (Step 6) the data behind the results
   function dataChoices(sel, withResults) {
     const opts = [];
-    if (withResults && S.applied) opts.push(["results", "The results from Step 4 (with every table and figure)"]);
+    if (withResults && S.applied) opts.push(["results", "The data behind the Step 4 results"]);
     if (S.own) opts.push(["own", `Your cleaned file: ${S.own.source} (${S.own.prepared_rows.toLocaleString()} rows)`]);
     if (S.cleaned) opts.push(["prep", "The prepared data from Step 3"]);
     (S.profile ? S.profile.datasets.filter((x) => !x.error) : []).forEach((x) => opts.push(["file:" + x.file, `${x.file} as it is`]));
@@ -1908,9 +1943,8 @@
     gen: { card: "gen", step: 4, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
     apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
     afix: { card: "apply", step: 4, title: "Fixing the analysis code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
-    run: { card: "run", step: 6, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
-    chart: { card: "chart", step: 5, title: "Drawing the charts", stopped: "Stopped", failedTitle: "The charts could not be drawn", btn: "#chartBtn", stop: "#chartStopBtn" },
-    dash: { card: "dash", step: 5, title: "Starting the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not start", btn: "#dashBtn", stop: "#dashStopBtn" },
+    run: { card: "run", step: 5, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
+    dbuild: { card: "dash", step: 6, title: "Building the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not be built", btn: "#dashBuildBtn", stop: "#dashStopBtn" },
   };
   async function followJob(kind, job_id, t0) {
     const ui = JOB_UI[kind], c = ui.card, card = $(`#${c}Card`);
@@ -1943,7 +1977,7 @@
     $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
-      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dash: renderDashboard, chart: renderCharts,
+      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dbuild: renderDashBuilt,
          pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r), gfix: renderSectionFixed })[kind](d.result);
     } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind, d);
     else if (d && kind === "gfix" && S.gen) {   // the fix did not work: keep the list and the code as they were
@@ -2017,7 +2051,7 @@
       startJob("gfix", "/analysis/fix-section", { llm: llmConfig(), run_dir: S.gen.run_dir, key: b.dataset.fixSection,
         code: $("#analysisCode").value, note, max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
     });
-    warm(writerConfig());   // the interpretation model writes the report in Step 6
+    warm(writerConfig());   // the interpretation model writes the report in Step 5
   }
   function renderSectionFixed(r) {   // one part fixed: the editor gets the new code, the list shows the part as working
     const sections = S.gen.sections.map((x) => (x.key === r.key ? { ...x, ...r.section, plan_check: x.plan_check } : x));
@@ -2050,7 +2084,7 @@
       ${concerns.length ? `<div class="note is-warn"><b>LASDA's checks flagged:</b>${bullets(concerns)}</div>` : ""}
       <div class="result-actions">
         <button type="button" data-reveal="${esc(r.results_dir)}">Show the results folder</button>
-        <button type="button" id="toReportBtn">Next: charts (Step 5) and report (Step 6)</button>
+        <button type="button" id="toReportBtn">Next: the report (Step 5)</button>
       </div>`;
     $("#viewResultsBtn").disabled = false;
     $("#viewResultsBtn").onclick = () => {
@@ -2064,7 +2098,7 @@
       S.gen.code_zip = r.code_zip;
       const dl = document.querySelector("#genResult [data-download]"); if (dl) dl.dataset.download = r.code_zip;
     }
-    $("#toReportBtn").onclick = () => go(5);   // charts first, then the report (Step 6)
+    $("#toReportBtn").onclick = () => go(5);
     done(4, true); refreshDataChoices("results");
   }
   // ---------- Continue the last analysis after a reload (its state is read from its folder; nothing runs again) ----------
@@ -2095,91 +2129,114 @@
     if (!S.validated) setNote($("#langNote"), "Validate the LLM setup in Step 1 before writing new code; everything already made is shown below.", "progress");
   }
 
-  // Step 5.1: charts asked for in plain words
-  async function makeCharts() {
-    if (!$("#chartRequest").value.trim()) { alert("Describe the charts you want first."); $("#chartRequest").focus(); return; }
+  // ---------- Step 6: interactive dashboard (plan -> approve -> dashboard.py -> dashboard.html) ----------
+  const DASH_TYPES = ["bar", "line", "scatter", "histogram", "box", "pie", "heatmap", "table"];
+  const DASH_AGGS = ["count", "sum", "mean", "median", "min", "max"];
+  function dashChartCard(c) {
+    const div = document.createElement("div");
+    div.className = "item-card dash-chart";
+    const opt = (list, v) => list.map((x) => `<option value="${x}" ${x === v ? "selected" : ""}>${x}</option>`).join("");
+    const field = (f, label) => `<div><label>${label}</label><input type="text" data-f="${f}" list="dashVars" value="${esc(c[f] || "")}"></div>`;
+    div.innerHTML = `<div class="item-head"><b>${esc(c.title || "New chart")}</b><button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
+      <div class="grid-2">
+        <div class="span-2"><label>Title</label><input type="text" data-f="title" value="${esc(c.title || "")}"></div>
+        <div><label>Chart type</label><select data-f="type">${opt(DASH_TYPES, c.type || "bar")}</select></div>
+        <div><label>Summary</label><select data-f="agg">${opt(DASH_AGGS, c.agg || "count")}</select></div>
+        ${field("x", "x (across)")}${field("y", "y (optional)")}${field("color", "Colour by (optional)")}
+        <div><label>Description</label><input type="text" data-f="description" value="${esc(c.description || "")}"></div>
+      </div>`;
+    div.querySelector("[data-remove]").onclick = () => div.remove();
+    return div;
+  }
+  const kpiLine = (k) => `${k.label} = ${k.agg === "count" && !k.column ? "count" : `${k.agg} of ${k.column}`}`;
+  function renderDashPlan(r) {
+    const p = r.plan;
+    $("#dashPlanEditor").hidden = false; $("#dashPlanWait").hidden = true;
+    if (r.variables) $("#dashVars").innerHTML = r.variables.map((v) => `<option value="${esc(v)}">`).join("");
+    $("#dashTitleIn").value = p.title || ""; $("#dashDesc").value = p.description || "";
+    $("#dashFilters").value = (p.filters || []).join(", ");
+    $("#dashKpis").value = (p.kpis || []).map(kpiLine).join("\n");
+    $("#dashCharts").innerHTML = ""; (p.charts || []).forEach((c) => $("#dashCharts").appendChild(dashChartCard(c)));
+    const w = r.warnings || [];
+    $("#dashWarnings").hidden = !w.length; $("#dashWarnings").innerHTML = w.length ? "<b>Adjusted to fit the data:</b><br>" + w.map(esc).join("<br>") : "";
+  }
+  function readDashPlan() {
+    const kpis = $("#dashKpis").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const m = l.match(/^(.*?)=\s*(count|sum|mean|median|min|max)(?:\s+of\s+(\S+))?\s*$/i);
+      return m ? { label: m[1].trim(), agg: m[2].toLowerCase(), column: m[3] || "" } : { label: l, agg: "count", column: "" };
+    });
+    const charts = [...document.querySelectorAll("#dashCharts .dash-chart")].map((c) => {
+      const f = (k) => c.querySelector(`[data-f="${k}"]`).value.trim();
+      return { title: f("title"), type: f("type"), agg: f("agg"), x: f("x"), y: f("y"), color: f("color"), description: f("description") };
+    });
+    return { title: $("#dashTitleIn").value.trim(), description: $("#dashDesc").value.trim(),
+             filters: $("#dashFilters").value.split(",").map((x) => x.trim()).filter(Boolean), kpis, charts };
+  }
+  function resetDashboard() {
+    $("#dashBuildBtn").disabled = true; $("#dashViewBtn").disabled = true; $("#dashDownloadBtn").disabled = true;
+    $("#dashCodeBox").hidden = true; $("#dashCodeWait").hidden = false; $("#dashCard").hidden = true; S.dashBuilt = null;
+  }
+  async function draftDashPlan() {
     if (!(await ready({ llm: true }))) return;
-    const choice = $("#dashData").value;
-    if (!choice) { alert("Choose the data first (Data for the charts, at the top of Step 5)."); $("#dashData").focus(); return; }
-    const folder = await dataFor(choice);
-    if (!folder) return;
-    S.chartFolder = folder;
-    startJob("chart", "/charts/make", { llm: llmConfig(), folder, request: $("#chartRequest").value,
-      max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+    if (!$("#dashData").value) { alert("Choose the data first (6.1)."); $("#dashData").focus(); return; }
+    $("#dashPlanBtn").disabled = true; setNote($("#dashPlanNote"), "");
+    const run = await dataFor($("#dashData").value);
+    if (!run) { $("#dashPlanBtn").disabled = false; return; }
+    S.dashRun = run; resetDashboard();
+    try {
+      const { job_id } = await api("/dashboard/plan", { llm: llmConfig(), writer: writerConfig(), run_dir: run,
+        instruction: $("#dashInstruction").value, seed: parseInt($("#seed").value || "42", 10) });
+      S.dashPlanJob = job_id; $("#dashPlanStopBtn").hidden = false;
+      const t0 = Date.now();
+      const d = await pollJob(job_id, (j) => { $("#dashPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
+      if (d.status === "done") { renderDashPlan(d.result); $("#dashPlanState").textContent = "Plan drafted: review it in 6.3.";
+        $("#dashPlanEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
+      else { $("#dashPlanState").textContent = ""; setNote($("#dashPlanNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
+    } catch (e) { setNote($("#dashPlanNote"), e.message, "error"); $("#dashPlanState").textContent = ""; }
+    S.dashPlanJob = null; $("#dashPlanStopBtn").hidden = true; $("#dashPlanBtn").disabled = false;
   }
-  function renderCharts(r) {
-    $("#chartCard").className = "status-card is-success";
-    $("#chartTitle").textContent = `${r.charts.length} chart(s) drawn`;
-    $("#chartStage").textContent = "Tick the ones that should go into the Word report.";
-    $("#chartProgress").firstElementChild.style.width = "100%";
-    $("#chartResult").innerHTML = `<div class="result-actions"><button type="button" data-open="${esc(r.code_file)}">Open the chart code</button></div>`;
-    showGallery(S.chartFolder);
+  async function approveDashPlan() {
+    if (!S.dashRun) { alert("Draft the dashboard plan first (6.2)."); return; }
+    try {
+      const r = await api("/dashboard/generate", { run_dir: S.dashRun, plan: readDashPlan(), instruction: $("#dashInstruction").value });
+      renderDashPlan({ plan: r.plan, warnings: r.warnings });
+      S.dashScript = r.script;
+      $("#dashCode").value = r.code; $("#dashCodeBox").hidden = false; $("#dashCodeWait").hidden = true;
+      $("#dashBuildBtn").disabled = false;
+      $("#dashCodeBox").scrollIntoView({ behavior: smooth(), block: "start" });
+    } catch (e) { setNote($("#dashPlanNote"), e.message, "error"); }
   }
-  async function showGallery(folder) {
-    if (!folder) return;
-    let items = [];
-    try { items = (await api("/charts/list", { folder })).charts; } catch (e) { return; }
-    const box = $("#chartGallery");
-    box.className = items.length ? "chart-gallery" : "";
-    box.innerHTML = items.map((c) => `<figure class="chart-card ${c.in_report ? "is-in" : ""}" style="margin:0">
-        <img src="${esc(HELPER + "/download?path=" + encodeURIComponent(c.path))}" alt="${esc(c.description || c.title)}">
-        <figcaption><div class="chart-title">${esc(c.title)}</div><div class="chart-desc">${esc(c.description || "")}</div></figcaption>
-        <div class="row">
-          <label style="margin:0;font-weight:500"><input type="checkbox" data-chart="${esc(c.file)}" ${c.in_report ? "checked" : ""}> In the Word report</label>
-          <button type="button" class="btn-sm btn-ghost" data-chart-remove="${esc(c.file)}">Remove</button>
-          <button type="button" class="btn-sm btn-ghost" data-chart-dl="${esc(c.path)}" data-name="${esc(c.file)}">Download</button>
-        </div></figure>`).join("");
-    box.querySelectorAll("[data-chart]").forEach((el) => el.onchange = async () => {
-      await api("/charts/select", { folder, file: el.dataset.chart, in_report: el.checked }).catch((e) => alert(e.message));
-      el.closest(".chart-card").classList.toggle("is-in", el.checked);
-    });
-    box.querySelectorAll("[data-chart-remove]").forEach((el) => el.onclick = async () => {
-      if (!confirm("Remove this chart?")) return;
-      await api("/charts/select", { folder, file: el.dataset.chartRemove, remove: true }).catch((e) => alert(e.message));
-      showGallery(folder);
-    });
-    box.querySelectorAll("[data-chart-dl]").forEach((el) => el.onclick = () => downloadFile(el.dataset.chartDl, el.dataset.name));
+  function buildDashboard() {
+    if (!S.dashRun) return;
+    $("#dashViewBtn").disabled = true; $("#dashDownloadBtn").disabled = true;
+    startJob("dbuild", "/dashboard/build", { run_dir: S.dashRun, code: $("#dashCode").value });
   }
-  // Step 5.2
-  async function openDashboard(folder) {
-    if (!folder) {
-      const choice = $("#dashData").value;
-      if (!choice) { alert("Choose the data first (Data for the charts, at the top of Step 5)."); $("#dashData").focus(); return; }
-      folder = await dataFor(choice);
-      if (!folder) return;
-    }
-    S.chartFolder = folder;
-    startJob("dash", "/dashboard/start", { folder });
-  }
-  function renderDashboard(r) {
+  function renderDashBuilt(r) {
+    S.dashBuilt = r;
     $("#dashCard").className = "status-card is-success";
-    $("#dashTitle").textContent = "The dashboard is running";
-    $("#dashStage").textContent = `${r.url} · results from ${r.folder}`;
+    $("#dashTitle").textContent = "Dashboard ready";
+    $("#dashStage").textContent = `${r.charts} chart(s) · ${Number(r.rows).toLocaleString()} rows · ${r.size_mb} MB · saved as ${r.html}`;
     $("#dashProgress").firstElementChild.style.width = "100%";
-    $("#dashResult").innerHTML = `
-      <div class="result-actions">
-        <a class="btn btn-primary" href="${esc(r.url)}" target="_blank" rel="noopener">Open the dashboard in a new tab</a>
-        <button type="button" id="dashEmbedBtn">Show it on this page</button>
-        <button type="button" id="dashEndBtn">Stop the dashboard</button>
-      </div>
-      <p class="hint" style="margin-top:8px">Charts you add to the report there appear under "Additional charts" when you write the report in Step 6 (write it again if you already did).</p>
-      <div id="dashFrameBox" hidden><iframe id="dashFrame" title="LASDA dashboard" style="width:100%;height:85vh;border:1px solid var(--border);border-radius:var(--r-md);margin-top:10px"></iframe></div>`;
-    $("#dashEmbedBtn").onclick = () => {
-      const box = $("#dashFrameBox"), show = box.hidden;
-      if (show && !$("#dashFrame").src) $("#dashFrame").src = r.url;
-      box.hidden = !show; $("#dashEmbedBtn").textContent = show ? "Hide it" : "Show it on this page";
-    };
-    $("#dashEndBtn").onclick = async () => {
-      await api("/dashboard/stop", {}).catch(() => {});
-      $("#dashCard").className = "status-card"; $("#dashTitle").textContent = "Dashboard stopped"; $("#dashResult").innerHTML = "";
-      $("#dashStage").textContent = "Open it again any time.";
-    };
-    done(5, true);
+    $("#dashResult").innerHTML = "";
+    $("#dashViewBtn").disabled = false; $("#dashDownloadBtn").disabled = false;
+    done(6, true);
   }
-  // Step 6
+  // Step 5: the report (following the researcher's template, if one is given)
+  function showTemplate() {
+    const t = S.template;
+    $("#templateClearBtn").hidden = !t;
+    setNote($("#templateInfo"), t ? `Following ${t.file}: ${t.sections.length} sections (${t.sections.map((x) => x.heading).slice(0, 8).join(" · ")}${t.sections.length > 8 ? " · …" : ""}).` : "", t ? "success" : null);
+  }
+  async function loadTemplate2(file) {
+    try {
+      const b64 = await new Promise((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = fail; fr.readAsDataURL(file); });
+      S.template = await api("/report/template", { content_base64: b64, filename: file.name });
+    } catch (e) { S.template = null; setNote($("#templateInfo"), e.message, "error"); return; }
+    showTemplate();
+  }
   function runReport(folder) {
-    done(6, false);
-    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value });
+    done(5, false);
+    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value, template: S.template || null });
   }
   async function interpretOwn() {
     try {
@@ -2206,7 +2263,7 @@
   function renderResult(r) {
     $("#runCard").className = "status-card is-success";
     $("#runTitle").textContent = "Report and replication package ready";
-    done(6, true);
+    done(5, true);
     $("#runStage").textContent = `Saved in ${r.run_dir}`;
     $("#runProgress").firstElementChild.style.width = "100%";
     const warn = r.unverified_numbers.length ? `<div class="note is-warn">${r.unverified_numbers.length} number(s) in the report text could not be matched to a computed result and are highlighted in yellow in the report: ${esc(r.unverified_numbers.join(", "))}.</div>` : "";
@@ -2314,9 +2371,10 @@
     $("#hypCards").appendChild(hypCard({ id: "H" + n, statement: "", dependent_variable: "", independent_variables: [], controls: [], test: "", expected_direction: "positive" }));
     planChanged();
   };
-  ["addDescBtn", "addExplBtn", "addPredBtn", "addPrescBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
+  ["addDescBtn", "addExplBtn", "addPredBtn", "addPrescBtn", "addChartBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
   $("#addDescBtn").onclick = () => $("#descCards").appendChild(itemCard({ id: "D" + ($("#descCards").children.length + 1), variables: [] }, "descriptive"));
   $("#addPredBtn").onclick = () => $("#predCards").appendChild(itemCard({ id: "P" + ($("#predCards").children.length + 1), variables: [] }, "predictive"));
+  $("#addChartBtn").onclick = () => $("#chartCards").appendChild(itemCard({ id: "C" + ($("#chartCards").children.length + 1), question: "", variables: [] }, "charts"));
   $("#addPrescBtn").onclick = () => $("#prescCards").appendChild(itemCard({ id: "R" + ($("#prescCards").children.length + 1), variables: [], controls: [], scenarios: [] }, "prescriptive"));
   $("#addExplBtn").onclick = () => $("#explCards").appendChild(itemCard({ id: "E" + ($("#explCards").children.length + 1), variables: [], kind: "associations" }, "explore"));
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
@@ -2336,8 +2394,17 @@
     runReport(folder);
   };
   $("#ownResultsBtn").onclick = interpretOwn;
-  $("#dashBtn").onclick = () => openDashboard();
-  $("#chartBtn").onclick = makeCharts;
+  $("#templateBtn").onclick = () => $("#templateFile").click();
+  $("#dashPlanBtn").onclick = draftDashPlan;
+  $("#dashApproveBtn").onclick = approveDashPlan;
+  $("#dashBuildBtn").onclick = buildDashboard;
+  $("#addDashChartBtn").onclick = () => $("#dashCharts").appendChild(dashChartCard({ type: "bar", agg: "count" }));
+  $("#dashPlanStopBtn").onclick = () => S.dashPlanJob && api(`/jobs/${S.dashPlanJob}/stop`, {});
+  $("#dashViewBtn").onclick = () => S.dashBuilt && openPath(S.dashBuilt.html, false);
+  $("#dashDownloadBtn").onclick = () => S.dashBuilt && downloadFile(S.dashBuilt.zip, S.dashBuilt.zip.split(/[\/]/).pop());
+  $("#dashCodeDl").onclick = () => S.dashScript && downloadFile(S.dashScript, "dashboard.py");
+  $("#templateFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadTemplate2(f); };
+  $("#templateClearBtn").onclick = () => { S.template = null; showTemplate(); };
   for (const [sel, state] of [["#planData", "#planDataState"], ["#dashData", "#dashDataState"]]) {
     $(sel).addEventListener("change", async (e) => {
       if (e.target.value !== "pick") { e.target.dataset.last = e.target.value; return; }
@@ -2345,13 +2412,8 @@
       if (!run) { e.target.value = e.target.dataset.last || ""; refreshDataChoices(); }
     });
   }
-  // Back from the dashboard tab: charts added there show up in 5.1's gallery
-  window.addEventListener("focus", () => { if (S.chartFolder) showGallery(S.chartFolder); });
-  $("#dashFolderBtn").onclick = async () => {
-    try { const d = await api("/browse-folder", {}); if (d.path) { unlock(6); openDashboard(d.path); } } catch (e) { alert(e.message); }
-  };
   // One Stop button per card: it stops whichever job is showing there
-  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"], ["chart", "#chartStopBtn"]]) {
+  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"]]) {
     $(stop).onclick = () => {
       const kind = Object.keys(S.jobs).find((k) => S.jobs[k] && JOB_UI[k].card === card);
       if (!kind || !confirm("Stop this step?")) return;
@@ -2363,8 +2425,8 @@
   // Closing or reloading the page while LASDA works: ask first (the helper finishes a run either way)
   // Reload or close: ask first if the page holds work; going ahead starts an empty page (the model setup in Step 1
   // stays, and everything LASDA made stays in its folders: "Use a results folder" opens it again)
-  const pageHasWork = () => Object.values(S.jobs).some(Boolean) || S.planJob || S.prepPlanJob || S.profile || S.prep || S.plan || S.gen ||
-    ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "chartRequest"].some((id) => $("#" + id).value.trim());
+  const pageHasWork = () => Object.values(S.jobs).some(Boolean) || S.planJob || S.prepPlanJob || S.dashPlanJob || S.profile || S.prep || S.plan || S.gen ||
+    ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "chartsWanted", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
     const keepKeys = ["mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
@@ -2445,7 +2507,7 @@
       max_attempts: parseInt($("#maxAttempts").value || "4", 10), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
       template: $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : "", robustness: robustnessKeys(),
-      prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), prep: !$("#prepPlanEditor").hidden ? readPrep() : null,
+      prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), prep: !$("#prepPlanEditor").hidden ? readPrep() : null, charts: $("#chartsWanted").value,
       insights: insightKeys(),
     };
   }
@@ -2481,7 +2543,7 @@
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
     $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || "";
     if (c.template) $("#template").value = c.template;
-    $("#prepInstructions").value = c.prep_instructions || "";
+    $("#prepInstructions").value = c.prep_instructions || ""; $("#chartsWanted").value = c.charts || "";
     if (c.prep && (c.prep.steps || []).length) { renderPrepPlan(c.prep); openPrepFlow(true); }
     if (c.insights && c.insights.length) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = c.insights.includes(i.value); });
     if (c.cleaning && c.cleaning.length) document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = c.cleaning.includes(i.value); });

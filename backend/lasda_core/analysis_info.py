@@ -94,6 +94,8 @@ def build(path, cfg):
     _lines(doc, cfg.get("hypotheses", ""))
     _h(doc, "Report instructions", 1)
     _lines(doc, cfg.get("instructions", ""))
+    _h(doc, "Charts you want", 1)
+    _lines(doc, cfg.get("charts", ""))
 
     _h(doc, "Data preparation instructions", 1)
     _lines(doc, cfg.get("prep_instructions", ""))
@@ -158,6 +160,10 @@ def build(path, cfg):
             _kv(doc, "Allowed change", "; ".join(f"{k}: {b[0]:g} to {b[1]:g}" for k, b in (x.get("bounds") or {}).items()))
             _kv(doc, "Budget", "" if x.get("budget") is None else f"{x['budget']:g}")
             _kv(doc, "Causal assumption accepted", "yes" if x.get("assumption_accepted") else "no")
+            _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+        for x in plan.get("charts", []):
+            _h(doc, f"Chart {x['id']}", 2)
+            _kv(doc, "Chart", x.get("question", ""))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
         for h in plan.get("hypotheses", []):
             _h(doc, f"Hypothesis {h.get('id', '')}", 2)
@@ -259,6 +265,8 @@ def parse(path):
             cfg["hypotheses"] = _text(lines)
         elif level == 1 and key in ("general instructions", "report instructions"):
             cfg["instructions"] = _text(lines)
+        elif level == 1 and key == "charts you want":
+            cfg["charts"] = _text(lines)
         elif level == 1 and key == "analysis prompt template":
             cfg["template"] = _text(lines)
         elif level == 1 and key == "approved analysis plan":
@@ -272,6 +280,9 @@ def parse(path):
                 plan["descriptives"] = _text(lines).strip("\n")
             elif key == "figures":
                 plan["figures"] = [x for x in lines if x.strip()]
+            elif key.startswith("chart "):
+                plan.setdefault("charts", []).append({"id": head.split(" ", 1)[1].strip(), "question": kv.get("chart", ""),
+                                                      "enabled": kv.get("included", "yes").startswith("y")})
             elif key.startswith("prescriptive "):
                 plan.setdefault("prescriptive", []).append({
                     "id": head.split(" ", 1)[1].strip(), "question": kv.get("question", ""), "outcome": kv.get("outcome", ""),
@@ -307,7 +318,7 @@ def parse(path):
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
     if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore") or plan.get("predictive")
-                 or plan.get("prescriptive")):
+                 or plan.get("prescriptive") or plan.get("charts")):
         cfg["plan"] = plan
     return cfg
 

@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (steps independent, Visualise = 5 and Report = 6, plain words + ? help)
+Last updated: 2026-12-18 (charts in the plan, report templates, Step 6 interactive dashboard)
 
 ## Where things stand
 
@@ -28,7 +28,26 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (same last step in 3 and 4, overwrite option)
+## Done in the last block (charts in the plan, report templates, Step 6 dashboard)
+
+- Steps now: 1 Setup, 2 Data, 3 Prepare, 4 Analysis, 5 Report, 6 Interactive dashboard. The old Visualise step
+  (ask-for-charts, Streamlit dashboard) is gone: `charts.py`, `dashboards.py`, `lasda_dashboard.py` removed;
+  Streamlit no longer used (uninstalled from LASDA's Python).
+- Charts in the analysis: 4.4 "Charts you want" (one per line, also {{CHARTS}} in the instruction) -> plan items
+  C1.. (`plan["charts"]`, ITEM_KEYS) -> code-model sections (any language) checked for a saved `c1_*` figure ->
+  results, workbook, report ("Charts you asked for"); Fix this part works on them. Analysis Info saves them.
+- Report template (Step 5): .docx/.dotx (Title + Heading styles) or .md/.txt (#, ## or 1. headings);
+  `report.template_outline` -> one model call per section (`prompts.template_section_prompt`: heading, the
+  template's example text, results, tables, figures) -> `build_template_report` (template order; figures/tables
+  placed by the model; the rest after; LASDA review + appendices last). Structure only, not looks.
+- Step 6 dashboard: 6.1 data, 6.2 instruction -> `/dashboard/plan` (interpretation model; JSON plan: title,
+  filters, kpis, charts of 8 types) -> `normalize_plan` (exact variables, type rules, warnings) -> 6.3 edit/approve ->
+  `/dashboard/generate` writes dashboard.py (CONFIG + fixed builder) -> 6.5 `/dashboard/build` runs it ->
+  dashboard.html (plotly.js + data inside, offline; JS filters, KPIs, charts, numbers tables; long date axes by
+  month/year; Okabe-Ito colours) + zip (html, py, README). plotly installed on demand (~20 MB).
+- Download Results workbook also has a "figures" sheet with every figure.
+
+## Block before (same last step in 3 and 4, overwrite option)
 
 - 3.7 and 4.7 have the same three buttons: Apply the prep/analysis code, View Prepared Data / View Results, Download
   Prepared Data / Download Results (.xlsx). The code downloads sit with the code (3.6 preparation code, 4.6

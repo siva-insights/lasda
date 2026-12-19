@@ -8,3 +8,4 @@ statsmodels
 matplotlib
 scikit-learn
 openpyxl
+plotly

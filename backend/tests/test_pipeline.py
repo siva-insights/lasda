@@ -130,21 +130,13 @@ def test_prepare_then_analyse(data_dir, fake_llm, prep_lang, analysis_lang):
     assert back["prep"]["prepared_rows"] == 295 and back["gen"]["code"] == Path(res["script"]).read_text()
     assert {x["id"] for x in back["applied"]["items"]} == {"H1", "D1"} and back["plan"]["hypotheses"][0]["id"] == "H1"
 
-    # a chart added in the Step 6 dashboard goes into the report, with its alt text
-    added = run_dir / "dashboard" / "added"
-    added.mkdir(parents=True)
-    import shutil as _sh
-    _sh.copy2(next((run_dir / "analysis" / "output" / "figures").glob("*.png")), added / "chart_1_spend.png")
-    (added / "charts.json").write_text(json.dumps([{"file": "chart_1_spend.png", "title": "Spend by region",
-                                                     "description": "Bar chart of mean spend in each region"}]))
     rep = engine.report_from_folder(Job("t"), cfg, run_dir, instructions="Keep it short.")
     assert Path(rep["report"]).exists()
     import docx
     from docx.oxml.ns import qn
     doc = docx.Document(rep["report"])
-    assert any("Additional charts" in x.text for x in doc.paragraphs)
     alts = [e.get("descr") for e in doc.element.body.iter(qn("wp:docPr"))]
-    assert alts and all(alts) and "Bar chart of mean spend in each region" in alts
+    assert alts and all(alts)                                          # every picture has alt text
     assert all(t.rows[0]._tr.trPr is not None and t.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None for t in doc.tables)
     names = zipfile.ZipFile(rep["replication_zip"]).namelist()
     assert any(n.startswith("data_preparation/prepare_data.") for n in names)
@@ -171,61 +163,6 @@ def test_repair(data_dir, fake_llm):
     fake_llm["code"] = gen["code"]   # the model returns the working script
     fixed = engine.repair_code(Job("t"), cfg, gen["run_dir"], "prep", broken, "KeyError: regionn")
     assert 'customers["region"]' in fixed["code"]
-
-
-def test_dashboard_app(data_dir, fake_llm, tmp_path):
-    """The Step 6 dashboard runs on a real analysis folder (with LASDA's Python, if Streamlit is installed there)."""
-    import subprocess
-    from lasda_core import dashboards
-    from lasda_core.env_manager import analysis_python as real_python
-    py = real_python()
-    if not py or subprocess.run([py, "-c", "import streamlit"], capture_output=True).returncode:
-        pytest.skip("Streamlit is not installed in LASDA's Python")
-    prof = profiler.profile(data_dir, ["customers.csv"])
-    applied = engine.use_data_as_is(Job("t"), prof, "customers.csv")
-    run_dir = Path(applied["run_dir"])
-    cfg = LLMConfig("ollama", "fake")
-    engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run_dir)
-    engine.apply_analysis(Job("t"), run_dir)
-    app = dashboards.install(run_dir)
-    script = tmp_path / "t.py"
-    script.write_text(f"""
-from streamlit.testing.v1 import AppTest
-at = AppTest.from_file({str(app)!r}, default_timeout=120).run()
-assert not at.exception, [e.message for e in at.exception]
-chart = lambda: [r for r in at.radio if r.label == "Chart"][0]   # widgets are found again after every rerun
-for kind in list(chart().options):
-    chart().set_value(kind).run()
-    assert not at.exception, (kind, [e.message for e in at.exception])
-print("ok", [t.label for t in at.tabs])
-""")
-    r = subprocess.run([py, str(script)], capture_output=True, text=True, timeout=600)
-    assert r.returncode == 0 and "ok" in r.stdout, r.stdout[-1500:] + r.stderr[-3000:]
-
-
-def test_charts_from_a_request(data_dir, fake_llm, monkeypatch):
-    """Step 5.1: charts written by the (stand-in) code model, repaired after a failure, ticked into the report."""
-    from lasda_core import charts
-    monkeypatch.setattr(charts, "analysis_python", lambda: sys.executable)
-    prof = profiler.profile(data_dir, ["customers.csv"])
-    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv", info_config={"analysis_name": "Charts"})["run_dir"])
-    assert engine.earlier_prepared(data_dir)[0]["run_dir"] == str(run_dir)
-    replies = iter([
-        'fig, ax = plt.subplots()\nax.bar(analysis_data["regionn"], 1)\nsave_chart(fig, "x", "y")',   # a typo: fails first
-        'm = analysis_data.groupby("region")["spend"].mean()\nfig, ax = plt.subplots()\nax.bar(m.index, m.values)\n'
-        'ax.set_xlabel("region"); ax.set_ylabel("mean spend")\nsave_chart(fig, "Mean spend by region", "Bars: mean spend in each region.")\n'
-        'fig, ax = plt.subplots()\nax.scatter(analysis_data["satisfaction"], analysis_data["spend"])\n'
-        'save_chart(fig, "Spend against satisfaction", "Each dot is a customer.")'])
-    monkeypatch.setattr(charts, "chat", lambda *a, **k: "```python\n" + next(replies) + "\n```")
-    r = charts.make_charts(Job("t"), LLMConfig("ollama", "fake"), run_dir, "Mean spend by region; spend against satisfaction")
-    assert [c["title"] for c in r["charts"]] == ["Mean spend by region", "Spend against satisfaction"]
-    assert all(Path(c["path"]).exists() and c["in_report"] is False for c in r["charts"])
-    assert Path(r["code_file"]).exists() and "save_chart" in Path(r["code_file"]).read_text()
-    assert engine._added_charts(run_dir) == []                       # nothing goes into the report until ticked
-    charts.select(run_dir, r["charts"][0]["file"], in_report=True)
-    assert [a["title"] for a in engine._added_charts(run_dir)] == ["Mean spend by region"]
-    left = charts.select(run_dir, r["charts"][1]["file"], remove=True)
-    assert len(left) == 1 and not Path(r["charts"][1]["path"]).exists()
 
 
 def test_fix_one_section(data_dir, fake_llm):
@@ -304,3 +241,97 @@ def test_rerun_overwrite_or_new_folder(data_dir, fake_llm):
     assert (run / "analysis" / "analysis.py").exists()                                 # the earlier one stays
     out = engine.apply_analysis(Job("t"), b["run_dir"])
     assert out["code_zip"] and Path(out["code_zip"]).exists()
+
+
+def test_charts_in_the_plan(data_dir, fake_llm):
+    """4.4 'Charts you want' -> plan items C1.. -> chart code by the code model -> a figure in the results and report."""
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv")["run_dir"])
+    plan = engine.normalize_plan({**PLAN, "charts": [{"id": "C1", "question": "Mean spend by region as bars"}]})
+    assert plan["charts"][0]["enabled"] and "charts" in engine.ITEM_KEYS
+    fake_llm["code"] = ('# Summary: Draws chart C1.\nm = analysis_data.groupby("region")["spend"].mean()\n'
+                        'fig, ax = plt.subplots()\nax.bar(m.index, m.values)\nax.set_ylabel("mean spend")\nsave_figure(fig, "c1_chart")')
+    res = engine.generate_code(Job("t"), cfg, cfg, plan, "python", 0.05, 42, {}, "p", [], run_dir=run_dir)
+    assert "Chart C1" in res["code"] and not res["failed"]
+    out = engine.apply_analysis(Job("t"), run_dir)
+    c1 = next(x for x in out["items"] if x["id"] == "C1")
+    assert c1["kind"] == "Chart" and c1["figures"] == ["c1_chart"] and c1["decision"] == "Done"
+    rep = engine.report_from_folder(Job("t"), cfg, run_dir)
+    import docx
+    assert any(x.text == "Charts you asked for" for x in docx.Document(rep["report"]).paragraphs)
+
+
+def test_chart_lines_and_make_plan_rules():
+    from lasda_core import prompts
+    assert prompts.chart_lines("- Spend by region\n2) Churn over time\n\nC3: Pie of plans") == ["Spend by region", "Churn over time", "Pie of plans"]
+    assert "- Spend by region" in prompts.fill_template(None, "H1: x", "", [], 0.05, "python", "Spend by region")
+
+
+def test_report_follows_a_template(data_dir, fake_llm, monkeypatch, tmp_path):
+    """Step 5 with a template: its headings in order, each written about this analysis, figures placed by the model."""
+    import docx
+    from lasda_core.report import template_outline
+    t = docx.Document()
+    t.add_heading("Quarterly churn review", level=0)
+    t.add_heading("Summary", level=1)
+    t.add_paragraph("Two sentences on the main finding.")
+    t.add_heading("What drives churn", level=1)
+    t.add_paragraph("Figure 1 shows ... Describe the strongest effect.")
+    t.save(tmp_path / "template.docx")
+    outline = template_outline(tmp_path / "template.docx")
+    assert outline["title"] == "Quarterly churn review" and [x["heading"] for x in outline["sections"]] == ["Summary", "What drives churn"]
+    assert "Figure 1 shows" in outline["sections"][1]["guidance"]
+    md = tmp_path / "t.md"
+    md.write_text("# My report\n## Background\nWhy.\n## Findings\nWhat.\n")
+    assert [x["heading"] for x in template_outline(md)["sections"]] == ["Background", "Findings"]
+
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv")["run_dir"])
+    engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run_dir)
+    out = engine.apply_analysis(Job("t"), run_dir)
+    fig = out["figures"][0]
+
+    def chat_json(cfg, system, user, **k):
+        if "follows the researcher's template" in user:
+            head = user.split("## The section heading (from the template)\n", 1)[1].split("\n", 1)[0]
+            return ({"text": f"About {head}: satisfaction raised spend.", "figures": [fig] if head.startswith("What") else [],
+                     "tables": []}, "{}")
+        return ({"concerns": []}, "{}")
+    monkeypatch.setattr(engine, "chat_json", chat_json)
+    rep = engine.report_from_folder(Job("t"), cfg, run_dir, template=outline)
+    d = docx.Document(rep["report"])
+    heads = [p.text for p in d.paragraphs if p.style.name.startswith("Heading") or p.style.name == "Title"]
+    assert heads[0] == "Quarterly churn review" and heads.index("Summary") < heads.index("What drives churn")
+    body = [p.text for p in d.paragraphs]
+    i = body.index("What drives churn")
+    assert body[i + 1].startswith("About What drives churn") and f"Figure: {fig.replace('_', ' ')}" in body[i + 1:i + 6]
+    assert (run_dir / "analysis" / "report_template.json").exists()
+
+
+def test_dashboard_build(data_dir, monkeypatch):
+    """Step 6: a build plan checked against the data -> dashboard.py -> one dashboard.html with the data inside."""
+    from lasda_core import dashboard
+    monkeypatch.setattr(dashboard, "analysis_python", lambda: sys.executable)
+    monkeypatch.setattr(dashboard.env_manager, "ensure_dashboard_support", lambda: None)
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv")["run_dir"])
+    plan, warnings = dashboard.check_plan(run_dir, {
+        "title": "Spend", "filters": ["region", "signup_date", "nope"],
+        "kpis": [{"label": "Customers", "column": "", "agg": "count"}, {"label": "Mean spend", "column": "spend", "agg": "mean"}],
+        "charts": [{"title": "Spend by region", "type": "bar", "x": "region", "y": "spend", "agg": "mean"},
+                   {"title": "Spend over time", "type": "line", "x": "signup_date", "y": "spend", "agg": "sum"},
+                   {"title": "Wrong", "type": "scatter", "x": "region", "y": "spend"},
+                   {"title": "Odd", "type": "radar", "x": "region"}]})
+    assert [c["type"] for c in plan["charts"]] == ["bar", "line"] and len(warnings) == 3
+    script = dashboard.write_code(run_dir, plan, "for managers")
+    assert "CONFIG = {'title': 'Spend'" in script.read_text()
+    r = dashboard.build(Job("t"), run_dir)
+    html = Path(r["html"]).read_text()
+    assert r["charts"] == 2 and r["rows"] == 300 and "Plotly" in html and '"region"' in html
+    assert Path(r["zip"]).exists()
+    # an edit to dashboard.py (the CONFIG) changes the dashboard when it is built again
+    edited = script.read_text().replace("'title': 'Spend'", "'title': 'Spend, edited'")
+    r2 = dashboard.build(Job("t"), run_dir, edited)
+    assert "Spend, edited" in Path(r2["html"]).read_text()

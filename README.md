@@ -42,16 +42,19 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it
    buys the most, and checks the causal assumption you accepted, missing controls, weak lever effects, extrapolation
    beyond the observed values, curved effects and whether resampled data pick the same lever.
-5. **Visualise.** Charts beyond the ones the analysis made, from the Step 4 results or straight from your data.
-   **5.1 Ask for charts:** describe them in plain words; the code model writes the chart code (matplotlib), LASDA runs
-   it on your data and the result tables and repairs it if it fails, and you tick which charts go into the Word report
-   (the code is saved next to them). **5.2 Explore interactively:** a Streamlit dashboard (installed the first time)
-   with every analysis, a chart builder (bar, histogram, box plot, scatter, line, heatmap; colour-blind-safe colours;
-   the numbers behind each chart) and the data; its charts can go into the report too.
-6. **Report.** Add report instructions (audience, tone, length). The interpretation model reads the results, flags
-   doubtful ones, and interprets them in one Word report (data preparation, results, charts you added, discussion),
-   with a replication package. **Use a results folder** writes the report from results made earlier or by code you
-   ran yourself.
+5. **Report.** Add report instructions and, if you like, a **report template** (a Word .docx or a .md/.txt outline).
+   With a template, the report follows its structure: its headings in order, each written about your results in
+   the kind of content and sentences the template shows, with figures and tables placed where they fit. Without
+   one, LASDA's standard report. Either way: numbers in the text that match no computed value are highlighted, and
+   the review, the approved plan and the reproducibility notes close the report.
+6. **Interactive dashboard.** 6.1 choose the data, 6.2 say what it should show, 6.3 review and edit the build plan
+   (charts, filters, key numbers), 6.4 LASDA writes `dashboard.py` from it (the plan as a CONFIG block plus LASDA's
+   drawing code; editable), 6.5 **Build the dashboard** → `dashboard.html`: one file that opens in any browser and
+   works offline, with filters, key numbers, charts and "the numbers behind this chart" tables. The data is inside
+   the file, so share it only with people who may see the data. **Download Dashboard** gives both files.
+
+Charts for the report go in Step 4: **Charts you want** (4.4) become plan items C1, C2, ... (4.5) that the code model
+draws with the analysis.
 
 **No step depends on another.** Start where you need to: clean data only (Steps 2-3), analyse a file as it is (Steps
 2 and 4), chart a file straight away (Steps 2 and 5), or analyse a cleaned file you already have: Step 4, **Data to

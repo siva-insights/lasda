@@ -10,7 +10,7 @@ text. Every number comes from code that runs on your computer.
                                         ├─► Models: Ollama on this computer, or a cloud API (your key, never saved)
                                         ├─► LASDA's own Python (~/.lasda/python-env): reads data, runs Python code
                                         ├─► R / Stata / SPSS, if installed: runs code in those languages
-                                        └─► Streamlit (Step 5): the dashboard, on 127.0.0.1 only
+                                        └─► plotly (Step 6): its plotly.js goes inside each dashboard.html
 ```
 
 - **The page** has no server of its own. Everything goes through the helper at `http://localhost:8765`. The helper
@@ -32,8 +32,8 @@ needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, thro
 | 2 Data & hypotheses | 2.1 folder and files (Data view / Variable view), 2.2 hypotheses, 2.3 insights | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
 | 3 Prepare (optional) | Language + plain-word instructions → **Generate** → edit → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
 | 4 Analysis | Language, **Draft plan**, tick or untick, **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
-| 5 Visualise | 5.1 describe charts → **Make the charts**, tick which go in the report; 5.2 **Open the dashboard** | `charts.make_charts` (the code model writes matplotlib code, LASDA runs and repairs it; charts wait in `dashboard/added/` unticked); `dashboards.py` starts the Streamlit dashboard |
-| 6 Report | Report instructions, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text; `report.py` builds the Word file (with the charts added in Step 5); the replication zip |
+| 5 Report | Report instructions, optional template, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text, section by section of the template if given (`report.template_outline`, `build_template_report`); the replication zip |
+| 6 Dashboard | Data, instruction → **Draft the dashboard plan** → edit/approve → code → **Build** / View / Download | `dashboard.make_plan` (model) → `normalize_plan` (checked against the data) → `write_code` (dashboard.py = CONFIG + `library/lasda_dashboard_builder.py`) → `build` (runs it: dashboard.html with plotly.js and the data inside) |
 
 Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
@@ -50,8 +50,8 @@ Fix it with the model (`repair_code`) appears when an edited script fails; **Fix
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |
 | `lasda_core/library/lasda_tests.py` and `.R` | LASDA's tested statistics library (tests, describe, explore, predict, forecast, prescribe), the same in Python and R |
-| `lasda_core/charts.py` | Step 5.1: charts asked for in plain words (code model + test run + repair) |
-| `lasda_core/library/lasda_dashboard.py` | The Step 5.2 Streamlit dashboard (fixed code) |
+| `lasda_core/dashboard.py` | Step 6: dashboard plan, checks, dashboard.py, build |
+| `lasda_core/library/lasda_dashboard_builder.py` | The fixed dashboard builder (writes dashboard.html; filters and charts in JavaScript with plotly.js) |
 | `lasda_core/report.py` | The Word report (python-docx); pictures get alt text, tables get header rows |
 | `lasda_core/spss.py` | SPSS syntax written by rules from the approved plan |
 | `lasda_core/llm.py` | Talking to Ollama and the cloud APIs |
@@ -67,8 +67,7 @@ Fix it with the model (`repair_code`) appears when an edited script fails; **Fix
   data_preparation/   prepare_data.<py|R|do|sps>, output/analysis_data.csv (cleaned data), lasda_log/
   analysis/           analysis.<py|R|do>, analysis_plan.json, output/ (tables/, figures/, results.json,
                       results_summary.csv, results.xlsx), lasda_log/ (every prompt, reply, attempt and log)
-  dashboard/          dashboard.py, added/ (charts made in Step 5 + charts.json: which go into the report),
-                      chart_code_<time>.py (the code of the charts you asked for)
+  dashboard/          dashboard.py (the plan + LASDA's builder), dashboard.html (the dashboard), the download zip
   README.md           how to rerun everything without LASDA
   LASDA_<Name>_Analysis_<date>.docx, ..._Analysis_Info_....docx, ..._Code_....zip, ..._Replication_....zip
 ```

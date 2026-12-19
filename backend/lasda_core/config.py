@@ -24,7 +24,7 @@ ANALYSIS_PACKAGES = [
 PARQUET_PACKAGE = "pyarrow"
 # Installed only when a predictive analysis is included (about 45 MB)
 PREDICT_PACKAGE = "scikit-learn"
-DASHBOARD_PACKAGE = "streamlit"   # Step 5 dashboards (about 230 MB with its dependencies), installed on first use
+DASHBOARD_PACKAGE = "plotly"   # Step 6 dashboards: its plotly.js goes inside each dashboard.html (installed on first use)
 # R packages LASDA installs (base R covers the statistics; these read Excel/SPSS/Stata files)
 R_PACKAGES = ["readxl", "haven"]
 

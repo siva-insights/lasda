@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, charts, codegen, components, dashboards, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, codegen, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -461,6 +461,7 @@ class AnalysisSettings(BaseModel):
     cleaning: list[str] = list(prompts.DEFAULT_CLEANING)
     insights: list[str] = ["descriptive", "diagnostic"]   # which kinds of insight the researcher asked for
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
+    charts: str = ""                 # 4.4: the charts the researcher wants, one per line
 
     def run_language(self):
         """SPSS: the analysis runs in LASDA's Python library and LASDA adds an SPSS syntax file (analysis.sps)."""
@@ -468,7 +469,7 @@ class AnalysisSettings(BaseModel):
 
     def analysis_prompt(self):
         return prompts.fill_template(self.template, self.hypotheses, self.instructions, self.robustness, self.alpha,
-                                     self.run_language())
+                                     self.run_language(), self.charts)
 
 
 @app.get("/analysis/template")
@@ -683,7 +684,8 @@ def analysis_plan(req: AnalysisSettings):
         except Exception as e:
             _fail(e)
     job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
-                    req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights)
+                    req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
+                    req.charts)
     return {"job_id": job.id}
 
 
@@ -753,36 +755,6 @@ def analysis_apply(req: ApplyRequest):
     return {"job_id": start_job("run", run).id}
 
 
-class DashboardRequest(BaseModel):
-    folder: str                      # the analysis folder (LASDA_outputs/<name>_<date>, or a results folder)
-
-
-@app.post("/dashboard/start", dependencies=guard)
-def dashboard_start(req: DashboardRequest):
-    """Step 5: open the Streamlit dashboard of an analysis folder (results and data, or data only) on this computer."""
-    p = Path(req.folder).expanduser()
-    if (p / engine.PREP_DIR / "output" / "analysis_data.csv").exists():
-        run_dir = p                                    # a LASDA analysis folder: with results, or data only
-    else:
-        try:
-            rep = engine._find_rep(req.folder)
-        except Exception as e:
-            _fail(e)
-        run_dir = rep.parent if rep.name in (engine.ANALYSIS_DIR, "replication") else rep
-    return {"job_id": start_job("run", dashboards.start, str(run_dir)).id}
-
-
-@app.post("/dashboard/stop", dependencies=guard)
-def dashboard_stop():
-    dashboards.stop()
-    return {"stopped": True}
-
-
-@app.get("/dashboard/status", dependencies=guard)
-def dashboard_status():
-    return dashboards.status()
-
-
 class EarlierRequest(BaseModel):
     folder: str
 
@@ -793,69 +765,102 @@ def prep_earlier(req: EarlierRequest):
     return {"earlier": engine.earlier_prepared(req.folder)}
 
 
-class ChartsRequest(BaseModel):
+# ---------- Step 6: interactive dashboard (build plan -> approve -> dashboard.py -> dashboard.html) ----------
+
+class DashPlanRequest(BaseModel):
     llm: LLMBody
-    folder: str
-    request: str
-    max_attempts: int = 4
+    writer: LLMBody | None = None
+    run_dir: str
+    instruction: str = ""
+    seed: int = 42
 
 
-@app.post("/charts/make", dependencies=guard)
-def charts_make(req: ChartsRequest):
-    """Step 5.1: the code model writes chart code for the researcher's request; LASDA runs and repairs it."""
+@app.post("/dashboard/plan", dependencies=guard)
+def dashboard_plan(req: DashPlanRequest):
+    """6.2 -> 6.3: the model drafts the build plan from the instruction (the interpretation model, like the other plans)."""
     try:
-        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+        cfg = _writer(req, llm.LLMConfig.from_dict(req.llm.model_dump()))
     except Exception as e:
         _fail(e)
-    run_dir = _lasda_dir(req.folder)
+    run_dir = _lasda_dir(req.run_dir)
+    return {"job_id": start_job("plan", dashboard.make_plan, cfg, run_dir, req.instruction, req.seed).id}
+
+
+class DashCodeRequest(BaseModel):
+    run_dir: str
+    plan: dict
+    instruction: str = ""
+
+
+@app.post("/dashboard/generate", dependencies=guard)
+def dashboard_generate(req: DashCodeRequest):
+    """6.4: dashboard.py from the approved plan (checked against the data first)."""
+    run_dir = _lasda_dir(req.run_dir)
+    plan, warnings = dashboard.check_plan(run_dir, req.plan)
+    script = dashboard.write_code(run_dir, plan, req.instruction)
+    OPENABLE.update({str(script)})
+    return {"plan": plan, "warnings": warnings, "script": str(script), "code": script.read_text(encoding="utf-8")}
+
+
+@app.post("/dashboard/build", dependencies=guard)
+def dashboard_build(req: ApplyRequest):
+    """6.5: run dashboard.py (as written or edited) -> dashboard.html."""
+    run_dir = _lasda_dir(req.run_dir)
 
     def run(job):
-        r = charts.make_charts(job, cfg, run_dir, req.request, max(1, min(req.max_attempts, 8)))
-        OPENABLE.update({c["path"] for c in r["charts"]} | {r["code_file"]})
+        r = dashboard.build(job, run_dir, req.code)
+        OPENABLE.update({r["html"], r["script"], r["zip"]})
         return r
 
     return {"job_id": start_job("run", run).id}
 
 
-class ChartSelect(BaseModel):
-    folder: str
-    file: str = ""
-    in_report: bool = True
-    remove: bool = False
+class TemplateRequest(BaseModel):
+    content_base64: str
+    filename: str
 
 
-@app.post("/charts/list", dependencies=guard)
-def charts_list(req: ChartSelect):
-    items = charts.listing(_lasda_dir(req.folder))
-    OPENABLE.update(c["path"] for c in items)
-    return {"charts": items}
-
-
-@app.post("/charts/select", dependencies=guard)
-def charts_select(req: ChartSelect):
-    """Tick a chart in or out of the report, or remove it."""
-    if "/" in req.file or "\\" in req.file or not req.file:
-        _fail("Unknown chart.")
-    return {"charts": charts.select(_lasda_dir(req.folder), req.file, req.in_report, req.remove)}
+@app.post("/report/template", dependencies=guard)
+def report_template(req: TemplateRequest):
+    """Read the structure (headings and the example text under them) of a report template."""
+    import base64
+    import tempfile
+    from lasda_core.report import template_outline
+    ext = Path(req.filename).suffix.lower()
+    if ext not in (".docx", ".dotx", ".md", ".txt"):
+        _fail("Use a Word file (.docx or .dotx) or a text file (.md or .txt) as the template.")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / ("template" + ext)
+            f.write_bytes(base64.b64decode(req.content_base64))
+            out = template_outline(f)
+            out["file"] = Path(req.filename).name
+            return out
+    except ValueError as e:
+        _fail(e)
+    except Exception as e:
+        _fail(f"Could not read this template ({e}).")
 
 
 class ReportRequest(BaseModel):
     writer: LLMBody
     folder: str                      # the analysis folder from Step 4, or one where the user ran the code themselves
     run_code: bool = False           # True: run the analysis script from a clean start first
-    instructions: str | None = None  # report instructions for the interpretation model (Step 6)
+    instructions: str | None = None  # report instructions for the interpretation model (Step 5)
+    template: dict | None = None     # the structure of the researcher's report template (headings + example text)
 
 
 @app.post("/analysis/report", dependencies=guard)
 def analysis_report(req: ReportRequest):
-    """Step 6: read the results, let the interpretation model review and interpret them, and write the report."""
+    """Step 5: read the results, let the interpretation model review and interpret them, and write the report."""
     try:
         writer = llm.LLMConfig.from_dict(req.writer.model_dump())
     except Exception as e:
         _fail(e)
 
     def run(job):
-        result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code, instructions=req.instructions)
+        result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code, instructions=req.instructions,
+                                            template=req.template)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"], result["info"]})
         return result
@@ -882,7 +887,7 @@ def job_stop(job_id: str):
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
 INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "insights",
-             "prep_language", "report_instructions",
+             "prep_language", "report_instructions", "charts",
              "prep_instructions", "cleaning", "prep", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 
@@ -1045,9 +1050,7 @@ if __name__ == "__main__":
         except requests.RequestException:
             pass
         sys.exit(0)
-    import atexit
     import signal
-    atexit.register(dashboards.stop)   # the dashboard never outlives the helper
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # a kill signal also runs the cleanup
     threading.Thread(target=_on_start, daemon=True).start()
     if "--no-gui" in sys.argv:
