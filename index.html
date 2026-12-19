@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LASDA: Local LLM Assisted Systematic Data Analysis</title>
-  <meta name="description" content="LASDA turns a folder of data and your hypotheses into a Word report and replication code, using local LLMs so the data stays on your computer.">
+  <title>LASDA: LLM Assisted Systematic Data Analysis</title>
+  <meta name="description" content="LASDA turns your data and hypotheses into a tested analysis, a Word report and replication code, with a local LLM (the data stays on your computer) or a cloud LLM with your own key.">
   <meta name="theme-color" content="#ffffff">
   <meta name="color-scheme" content="light">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232346c4'/%3E%3Crect x='7' y='17' width='4' height='8' rx='1' fill='%23fff'/%3E%3Crect x='14' y='12' width='4' height='13' rx='1' fill='%23fff'/%3E%3Crect x='21' y='8' width='4' height='17' rx='1' fill='%23b9cbf5'/%3E%3C/svg%3E">
@@ -50,6 +50,19 @@
     strong, b { font-weight: 600; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .data-choice { margin-top: 14px; max-width: 520px; }
+    .code-sec-wrap { position: relative; }
+    .code-sec-wrap .code-sec > summary { padding-right: 130px; }
+    .code-sec-wrap .sec-fix { position: absolute; top: 17px; right: 12px; }
+    .view-switch { display: inline-flex; gap: 0; margin: 8px 0; }
+    .view-switch button { border-radius: 0; }
+    .view-switch button:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); }
+    .view-switch button:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; margin-left: -1px; }
+    .view-switch button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); font-weight: 600; }
+    .data-grid { max-height: 440px; overflow: auto; }
+    .data-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); box-shadow: inset 0 -1px 0 var(--border); white-space: nowrap; }
+    .data-grid td { white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+    .data-grid .rownum { position: sticky; left: 0; z-index: 1; background: var(--surface-2); color: var(--text-3); text-align: right; }
+    .data-grid thead th.rownum { z-index: 3; }
     .chart-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
     .chart-card { border: 1px solid var(--border); border-radius: var(--r-lg); padding: 10px; background: var(--surface); }
     .chart-card.is-in { border-color: var(--accent-border); box-shadow: 0 0 0 1px var(--accent-border); }
@@ -326,7 +339,7 @@
     .add-row button { width: 100%; min-height: 46px; margin-top: 12px; border: 1.5px dashed var(--border-strong); background: var(--surface-2); box-shadow: none; color: var(--accent-text); font-weight: 600; }
     .result-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
     .result-actions button { justify-content: flex-start; min-height: 48px; text-align: left; }
-    .cite-button-wrap { margin-top: 16px; }
+    .cite-button-wrap { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px; }
     .modal { display: none; position: fixed; inset: 0; z-index: 1000; overflow-y: auto; padding: 16px; background: rgba(16, 24, 40, 0.42); overscroll-behavior: contain; }
     .modal.is-open { display: block; }
     .modal-content { width: min(620px, 100%); margin: min(16vh, 140px) auto 24px; background: var(--surface); border-radius: var(--r-xl); box-shadow: 0 24px 48px -12px rgba(16, 24, 40, 0.28); border: 1px solid var(--border); }
@@ -446,18 +459,15 @@
   <main class="container" id="main">
     <header class="page-head">
       <p class="page-eyebrow">For researchers and analysts</p>
-      <h1>Local LLM Assisted Systematic Data Analysis (LASDA)</h1>
+      <h1>LLM Assisted Systematic Data Analysis (LASDA)</h1>
       <div class="head-meta"><span class="updated" id="lastUpdated" hidden></span></div>
-      <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R, SPSS or Stata. With a local model, your data never leaves your computer.</p>
+      <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R, SPSS or Stata. Use a local model, and your data never leaves your computer, or a cloud model with your own key, which sees only the description of your data. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
       <div class="cite-button-wrap">
         <button type="button" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
+              <button type="button" id="newAnalysisBtn" title="Clears the inputs of the current analysis (your model setup stays)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Start a new analysis</button>
       </div>
     </header>
 
-    <div class="callout" role="note">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></svg>
-      <div><b>How LASDA keeps the numbers honest.</b> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</div>
-    </div>
 
     <div id="resumeBox" class="resume-box" role="region" aria-label="Continue your last analysis" hidden></div>
 
@@ -467,7 +477,7 @@
         <span class="step-num" aria-hidden="true">1</span>
         <div class="panel-head-text">
           <h2 id="step1Title">LLM Setup</h2>
-          <p class="panel-desc">Install the helper app, choose where the model runs and which language the analysis is written in, then validate. One-time setup; LASDA remembers your choices.</p>
+          <p class="panel-desc">Install the helper app and choose where the models run (on this computer or in the cloud). One-time setup; LASDA remembers your choices and checks them when a step first needs a model.</p>
         </div>
       </div>
       <div class="panel-body">
@@ -573,7 +583,7 @@
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
           <h2 id="step2Title">Data &amp; hypotheses</h2>
-          <p class="panel-desc">Name the analysis, choose the folder with your data (CSV, TSV, Excel, Stata .dta, SPSS .sav; Parquet for Python) and write your hypotheses.</p>
+          <p class="panel-desc">Choose your data (CSV, TSV, Excel, Stata .dta, SPSS .sav, Parquet) and look at it, then say what you want to know.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Analysis Config</button>
@@ -586,6 +596,7 @@
         </div>
       </div>
       <div class="panel-body">
+        <h3 class="sub-title"><span class="sub-tag">2.1</span>Select data</h3>
         <div style="margin-bottom:16px">
           <label for="analysisName">Analysis name</label>
           <input type="text" id="analysisName" maxlength="60" placeholder="e.g. Customer Loyalty Study">
@@ -608,8 +619,15 @@
         </div>
         <div id="dataNote" class="note"></div>
         <div id="profileBox"></div>
-        <div style="margin-top:18px">
-          <label>What insights do you need?</label>
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.2</span>Hypotheses and questions</h3>
+          <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What is hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 4, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
+          <p class="hint">For Diagnostic, one hypothesis per line (H1: ...), using the variable names above where you can. For Descriptive and Explore, plain questions are fine (e.g. "How does spending differ by region?"). Leave empty and LASDA suggests analyses from the data.</p>
+          <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.3</span>What insights do you need? <span class="tooltip" tabindex="0" role="button" aria-label="What is the kinds of insight?">?<span class="tooltip-text" role="tooltip">Tells the model which kinds of analysis to plan in Step 4. Each kind you tick gets at least one analysis (LASDA adds one if the model leaves it out). Kinds you do not tick appear only as unticked suggestions.</span></span></h3>
           <p class="hint">Tick one or more. LASDA runs only what you choose; it may suggest more, which you approve or not in Step 4.</p>
           <div class="insight-list" id="insightBox">
             <label><input type="checkbox" name="insight" value="explore"><b>Explore patterns</b><span>(no hypothesis yet? segments, strongest associations, unusual cases, top drivers)</span></label>
@@ -618,11 +636,6 @@
             <label><input type="checkbox" name="insight" value="predictive"><b>Predictive</b><span>(what is likely to happen? prediction models and forecasts, tested on held-out data against a baseline)</span></label>
             <label><input type="checkbox" name="insight" value="prescriptive"><b>Prescriptive</b><span>(what should we do? what-if scenarios and the best use of a budget for what you can change, with the assumption behind them stated)</span></label>
           </div>
-        </div>
-        <div style="margin-top:18px">
-          <label for="hypotheses">Hypotheses or questions</label>
-          <p class="hint">For Diagnostic, one hypothesis per line (H1: ...), using the variable names above where you can. For Descriptive and Explore, plain questions are fine (e.g. "How does spending differ by region?"). Leave empty and LASDA suggests analyses from the data.</p>
-          <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;H3: Older customers use the app less."></textarea>
         </div>
         <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data.</p>
       </div>
@@ -954,7 +967,7 @@
         <div id="citationContent">
           <div class="citation-row">
             <div class="citation-style">Cite</div>
-            <div>Mariappan, S. S. (2026). LASDA: Local LLM Assisted Systematic Data Analysis. https://github.com/siva-insights/lasda</div>
+            <div>Mariappan, S. S. (2026). LASDA: LLM Assisted Systematic Data Analysis. https://github.com/siva-insights/lasda</div>
           </div>
         </div>
       </div>
@@ -1304,7 +1317,12 @@
     $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x, i) => `
       <details class="dataset-card" ${i === 0 ? "open" : ""}>
         <summary><span class="token">${esc(x.dataset)}</span> ${esc(x.file)} <span class="muted" style="font-weight:400">· ${x.rows.toLocaleString()} rows · ${x.columns.length} columns${x.truncated ? " · previewed from the first 200,000 rows" : ""}</span></summary>
-        <div class="table-wrap"><table class="data">
+        <div class="view-switch" role="group" aria-label="View of ${esc(x.file)}">
+          <button type="button" class="btn-sm" data-view="data" data-file="${esc(x.file)}" aria-pressed="false">Data view</button>
+          <button type="button" class="btn-sm" data-view="vars" data-file="${esc(x.file)}" aria-pressed="true">Variable view</button>
+        </div>
+        <div class="data-view" data-file="${esc(x.file)}" hidden></div>
+        <div class="table-wrap var-view"><table class="data">
           <thead><tr><th>Variable (as the model sees it)</th><th>Original name</th><th>Type</th><th>Missing</th><th>Summary</th></tr></thead>
           <tbody>${x.columns.map((c) => `<tr><td><code>${esc(c.name)}</code>${c.label ? `<div class="muted">${esc(c.label)}</div>` : ""}</td><td>${esc(c.original)}</td><td>${esc(c.kind)}</td><td>${c.missing_pct}%</td><td>${
             c.mean != null ? `mean ${c.mean}, sd ${c.sd}, ${c.min} to ${c.max}` : esc(Object.entries(c.top_values || {}).slice(0, 4).map(([k, v]) => `${k} (${v})`).join(", "))
@@ -1312,6 +1330,25 @@
         </table></div>
       </details>`).join("");
   }
+
+  // Data view: the first rows of a file, the header fixed while scrolling (the rows stay on this computer)
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-view]");
+    if (!b) return;
+    const card = b.closest(".dataset-card"), dataBox = card.querySelector(".data-view"), varBox = card.querySelector(".var-view");
+    const showData = b.dataset.view === "data";
+    card.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    dataBox.hidden = !showData; varBox.hidden = showData;
+    if (!showData || dataBox.dataset.loaded) return;
+    dataBox.innerHTML = '<p class="hint">Reading the first rows…</p>';
+    try {
+      const d = await api("/data/rows", { profile_id: S.profile.profile_id, file: b.dataset.file, n: 500 });
+      dataBox.innerHTML = `<p class="hint" style="margin:8px 0 6px">The first ${d.rows.length.toLocaleString()} of ${(d.total_rows || d.rows.length).toLocaleString()} rows. Column names as the model sees them (hover for the original name).</p>
+        <div class="table-wrap data-grid"><table class="data"><thead><tr><th class="rownum">#</th>${d.columns.map((c, i) => `<th title="${esc(d.originals[i])}">${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>${d.rows.map((r, i) => `<tr><td class="rownum">${i + 1}</td>${r.map((v) => `<td>${v == null ? '<span class="muted">·</span>' : esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      dataBox.dataset.loaded = "1";
+    } catch (err) { dataBox.innerHTML = `<div class="note is-error">${esc(err.message)}</div>`; }
+  });
 
   // ---------- Step 3 ----------
   // The analysis plan and code use the prepared dataset (Step 3); the preparation itself uses the raw files
@@ -1773,6 +1810,7 @@
     pgen: { card: "pgen", step: 3, title: "Writing the preparation code", stopped: "Stopped", failedTitle: "The preparation code could not be written", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
     prep: { card: "prep", step: 3, title: "Preparing the data", stopped: "Data preparation stopped", failedTitle: "The data could not be prepared", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
     pfix: { card: "prep", step: 3, title: "Fixing the preparation code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
+    gfix: { card: "gen", step: 4, title: "Fixing one part of the code", stopped: "Stopped", failedTitle: "That part could not be fixed", btn: "#genBtn", stop: "#genStopBtn" },
     gen: { card: "gen", step: 4, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
     apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
     afix: { card: "apply", step: 4, title: "Fixing the analysis code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
@@ -1812,8 +1850,14 @@
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
       ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dash: renderDashboard, chart: renderCharts,
-         pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r) })[kind](d.result);
+         pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r), gfix: renderSectionFixed })[kind](d.result);
     } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind, d);
+    else if (d && kind === "gfix" && S.gen) {   // the fix did not work: keep the list and the code as they were
+      const edited = $("#analysisCode").value;
+      renderGenerated(S.gen); $("#analysisCode").value = edited;
+      $("#genCard").className = "status-card is-error"; $("#genTitle").textContent = JOB_UI.gfix.failedTitle;
+      $("#genResult").insertAdjacentHTML("afterbegin", `<div class="note is-error">${esc(d.error || "Stopped.")}</div>`);
+    }
     if (kind === "gen" && !S.gen) $("#applyBtn").disabled = true;
     return d;
   }
@@ -1849,10 +1893,13 @@
       const pc = x.plan_check, badge = x.status !== "ok" ? '<span class="badge warn">not analysed</span>'
         : pc && pc.matches === false ? '<span class="badge warn">check against plan</span>' : pc && pc.matches ? '<span class="badge ok">matches plan</span>' : "";
       const robust = x.robustness_failed ? ' <span class="badge no">robustness checks could not run</span>' : "";
-      return `<details class="code-sec"><summary><span style="flex:1"><span class="sec-title">${esc(x.title)}</span>
+      const fixable = x.key && !String(x.key).endsWith("_robust");
+      return `<div class="code-sec-wrap"><details class="code-sec" ${x.status !== "ok" ? "open" : ""}><summary><span style="flex:1"><span class="sec-title">${esc(x.title)}</span>
         <span class="sec-sum">${esc(x.summary || (x.status === "ok" ? "" : "The code could not be made to work: " + (x.problem || "").split("\n")[0]))}</span>
         ${pc && pc.matches === false ? `<span class="sec-sum" style="color:var(--warn)">Plan check: ${esc(pc.issue)}</span>` : ""}</span>${badge}${robust}</summary>
-        ${x.code ? `<pre>${esc(x.code)}</pre>` : ""}</details>`;
+        ${x.code ? `<pre>${esc(x.code)}</pre>` : ""}</details>
+        ${fixable ? `<button type="button" class="btn-sm sec-fix ${x.status !== "ok" ? "btn-primary" : ""}" data-fix-section="${esc(x.key)}" data-failed="${x.status !== "ok" ? "1" : ""}"
+          title="${x.status !== "ok" ? "The code model rewrites only this part and test-runs it; the rest of the code stays as it is." : "Something wrong in this part? Say what, and the code model fixes only this part."}">Fix this part</button>` : ""}</div>`;
     }).join("");
     $("#genResult").innerHTML = `${secs}
       <div class="result-actions">
@@ -1861,7 +1908,25 @@
       </div>`;
     $("#analysisCode").value = r.code; $("#analysisCodeBox").hidden = false;
     $("#applyBtn").disabled = false;
+    $("#genResult").querySelectorAll("[data-fix-section]").forEach((b) => b.onclick = async (e) => {
+      e.preventDefault(); e.stopPropagation();   // the button sits in the section's summary: do not fold it
+      let note = "";
+      if (!b.dataset.failed) {
+        note = prompt(`What is wrong in ${b.dataset.fixSection}? (in your own words)`) || "";
+        if (!note.trim()) return;
+      }
+      if (!(await ready({ llm: true }))) return;
+      S.fixing = b.dataset.fixSection;
+      startJob("gfix", "/analysis/fix-section", { llm: llmConfig(), run_dir: S.gen.run_dir, key: b.dataset.fixSection,
+        code: $("#analysisCode").value, note, max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+    });
     warm(writerConfig());   // the interpretation model writes the report in Step 6
+  }
+  function renderSectionFixed(r) {   // one part fixed: the editor gets the new code, the list shows the part as working
+    const sections = S.gen.sections.map((x) => (x.key === r.key ? { ...x, ...r.section, plan_check: x.plan_check } : x));
+    const failed = { ...(S.gen.failed || {}) }; delete failed[r.key];
+    renderGenerated({ ...S.gen, code: r.code, sections, failed });
+    $("#genStage").textContent = `${r.section.title} fixed · apply the code to run it`;
   }
   function applyAnalysis() {
     if (!S.gen) return;
@@ -2162,6 +2227,16 @@
   $("#ownResultsBtn").onclick = interpretOwn;
   $("#dashBtn").onclick = () => openDashboard();
   $("#chartBtn").onclick = makeCharts;
+  // Inputs are kept in this browser so a reload loses nothing; this starts over (the model setup in Step 1 stays)
+  $("#newAnalysisBtn").onclick = () => {
+    if (Object.values(S.jobs).some(Boolean)) { alert("LASDA is still working on a step. Wait for it to finish or stop it first."); return; }
+    if (!confirm("Start a new analysis? This clears the name, data folder, hypotheses, instructions and plan on this page. Your model setup stays, and the files LASDA already made stay in their folders.")) return;
+    const keepKeys = ["mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts"];
+    const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
+    localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
+    ["lasda_last_run", "lasda_last_code", "lasda_prep_open"].forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  };
   for (const [sel, state] of [["#planData", "#planDataState"], ["#dashData", "#dashDataState"]]) {
     $(sel).addEventListener("change", async (e) => {
       if (e.target.value !== "pick") { e.target.dataset.last = e.target.value; return; }
@@ -2557,7 +2632,7 @@
     const list = document.getElementById("researchList");
     list.innerHTML = `<div class="topic-empty">Looking up papers…</div>`;
     try {
-      const queries = [fetchOpenAlexWorks(`search=${encodeURIComponent('"Local LLM Assisted Systematic Data Analysis"')}`),
+      const queries = [fetchOpenAlexWorks(`search=${encodeURIComponent('"LLM Assisted Systematic Data Analysis"')}`),
                        fetchOpenAlexWorks(`search=${encodeURIComponent('"siva-insights.github.io/lasda"')}`)];
       if (LASDA_OPENALEX_ID) queries.push(fetchOpenAlexWorks(`filter=cites:${LASDA_OPENALEX_ID}`));
       const byId = new Map();

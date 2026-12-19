@@ -947,6 +947,89 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             "code": text, "sections": sections, "failed": failed, "attempts": attempts, "language": language}
 
 
+_BANNER = re.compile(r"\n(?:#|\*) ---- (.+?) ----\.?\n")
+
+
+def _split_sections(text):
+    """The script as [(title, text)]: LASDA's header first (title "", up to and including its "Analysis" marker),
+    then one entry per section banner."""
+    head_end = next((m.end() for m in _BANNER.finditer(text) if m.group(1) == "Analysis"), 0)
+    marks = list(_BANNER.finditer(text, max(head_end - 1, 0)))
+    out = [("", text[:marks[0].start()] if marks else text)]
+    for i, m in enumerate(marks):
+        out.append((m.group(1), text[m.start():marks[i + 1].start() if i + 1 < len(marks) else len(text)]))
+    return out
+
+
+def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attempts=4, timeout=1800):
+    """4.2 "Fix this part": the code model repairs one section (one hypothesis) until it runs; every other part of
+    the analysis code stays exactly as it is. Library items are simply rebuilt from the plan."""
+    run_dir = Path(run_dir)
+    rep = run_dir / ANALYSIS_DIR
+    log_dir = rep / "lasda_log"
+    state = _load_state(log_dir / "generation.json")
+    if not state:
+        raise RuntimeError("Generate the analysis code first.")
+    language = state["language"]
+    tool = _tool(language, state.get("stata_path"))
+    plan = normalize_plan(json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8")))
+    script = rep / f"analysis.{codegen.EXT[language]}"
+    text = (code if code is not None else script.read_text(encoding="utf-8")).replace("\r\n", "\n")
+    h = next((x for x in plan["hypotheses"] if x["id"] == key), None)
+    item = next(((k, x) for k in ITEM_KEYS for x in plan.get(k, []) if x["id"] == key), None)
+    if not h and not item:
+        raise RuntimeError(f"{key} is not in the approved plan.")
+    title = f"Hypothesis {key}" if h else f"{ITEM_LABEL[item[0]]} {key}"
+    parts = _split_sections(text)
+    mine = [t for name, t in parts if name == title or name.startswith(title + ":")]
+    current = "".join(mine)
+    current_main = next((t for name, t in parts if name == title), "")
+    body = current_main.split("\n", 2)[2] if current_main.count("\n") >= 2 else ""
+    known = next((x.get("problem") for x in state.get("sections", []) if x.get("key") == key and x.get("problem")), "")
+    problem = note.strip() or known or "This part does not work: find the error and fix it."
+    head = parts[0][1]
+    ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": state.get("alpha", 0.05),
+           "seed": state.get("seed", 42) + 7, "log_dir": log_dir, "tool": tool, "timeout": timeout,
+           "convo": _Conversation(log_dir / "prompts_and_replies.jsonl"), "max_attempts": max_attempts,
+           "analysis_prompt": (rep / "analysis_prompt.txt").read_text(encoding="utf-8") if (rep / "analysis_prompt.txt").exists() else "",
+           "robustness": state.get("robustness", [])}
+    job.define_steps([(key, f"Fixing {title} ({cfg.describe()})")])
+    if h:
+        sec = {"key": key, "title": title, "hyp": h}
+        if body.strip():
+            call = next((ln.strip() for ln in body.splitlines() if ln.strip().startswith("lasda_test(")), "")
+            planned = library_call(h, language, ctx["robustness"]).strip() if h.get("model") else ""
+            if call and call == planned:   # LASDA's tested call, as the plan made it: keep it, change only what is asked
+                sec["keep"] = call
+                problem += ("\n\nThis part calls LASDA's tested library. Keep this line exactly as it is:\n" + call +
+                            "\nAdd or change only what is asked, after that line (e.g. an extra table with save_table). "
+                            "Do not rewrite the test itself.")
+            sec.update(start_body=body, start_problem=problem)
+        new, ok, last, _ = _section(ctx, sec, "")
+        if ok and not body.strip() and [k for k in ctx["robustness"] if k != "multiple_testing"]:
+            rsec = {"key": key + "_robust", "step": key, "title": f"{title}: robustness checks", "hyp": h, "robust_only": True}
+            rcode, rok, _, _ = _section(ctx, rsec, new)
+            new += rcode if rok else ""
+        elif ok and current != current_main:   # the robustness checks that were there stay
+            new += current[len(current_main):] if current.startswith(current_main) else ""
+    else:
+        new, ok, last = _fixed_section(ctx, {"key": key, "title": title, "item": item[1]}, "", _item_body(item[0], item[1], language))
+    if not ok:
+        raise RuntimeError(f"{title} could not be fixed in {max_attempts} attempts: {last.splitlines()[0] if last else ''}")
+    kept = "".join(t for name, t in parts if not (name == title or name.startswith(title + ":")))
+    text = kept.rstrip("\n") + "\n" + new
+    script.write_text(text, encoding="utf-8")
+    state.setdefault("failed", {}).pop(key, None)
+    summary = codegen.extract_summary(new)
+    for x in state.get("sections", []):
+        if x.get("key") == key:
+            x.update(status="ok", summary=summary, problem="")
+    state["generated_sha"] = _sha(text)
+    _save_state(log_dir / "generation.json", state)
+    return {"code": text, "key": key, "section": {"key": key, "title": title, "summary": summary, "status": "ok",
+                                                  "problem": "", "code": new}}
+
+
 def _write_code_readme(run_dir, prep_state, language, script_name, spss=False):
     run = {"python": "python " + script_name + "   (install the packages in requirements.txt first)",
            "r": "Rscript " + script_name + "   (needs the readxl and haven packages; glmnet and ranger for predictive items)",
@@ -1475,7 +1558,10 @@ def _section(ctx, sec, prior):
 
     job.step(step, "running", "writing the robustness checks" if sec.get("robust_only") else "writing the code")
     robust = ctx.get("robustness", ()) if sec.get("robust_only") else ()   # main tests first, robustness separately
-    user = prompts.section_prompt(lang, head, prior, plan, sec, alpha, ctx.get("analysis_prompt", ""), robust)
+    if sec.get("start_body"):   # 4.2 "Fix this part": repair the code the researcher has, not a fresh attempt
+        user = prompts.section_repair_prompt(lang, head, prior, plan, sec, sec["start_body"], sec["start_problem"], "", alpha, robust)
+    else:
+        user = prompts.section_prompt(lang, head, prior, plan, sec, alpha, ctx.get("analysis_prompt", ""), robust)
     reply = chat(ctx["cfg"], prompts.CODE_SYSTEM, user, seed=ctx["seed"], job=job, on_progress=progress("writing the code"))
     ctx["convo"].add(f"{key}_code", prompts.CODE_SYSTEM, user, reply)
     body = _clean_body(codegen.extract_code(reply), lang)
@@ -1500,7 +1586,11 @@ def _section(ctx, sec, prior):
             body = _clean_body(codegen.extract_code(reply), lang)
             continue
         bad = codegen.forbidden_calls(lang, body)
-        if bad:
+        if sec.get("keep") and sec["keep"] not in body:
+            problem = ("Keep LASDA's tested library line exactly as it was:\n" + sec["keep"] +
+                       "\nThen add or change only what was asked, after it.")
+            log_text = ""
+        elif bad:
             problem = ("The code uses calls a LASDA analysis may not use: " + ", ".join(bad) +
                        ". Remove them; the analysis only reads the loaded data and writes outputs.")
             log_text = ""

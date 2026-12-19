@@ -28,7 +28,20 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (clean-data question, charts on request)
+## Done in the last block (helper start, title, Step 2 views, fix one part, new analysis)
+
+- The helper no longer opens the web page at start (its window has "Open LASDA"); a second launch brings the running
+  helper's window forward.
+- Title: "LLM Assisted Systematic Data Analysis" (page, README, CITATION.cff, report); lead mentions local and cloud.
+  "How LASDA keeps the numbers honest" is a "?" bubble at the end of the lead (no separate box).
+- Step 2: 2.1 Select data (Data view: first 500 rows via `/data/rows` + `profiler.rows`, sticky header and row
+  numbers; Variable view), 2.2 Hypotheses and questions, 2.3 What insights do you need.
+- 4.2 "Fix this part" on each section (`/analysis/fix-section`, `engine.fix_section`): repairs one hypothesis (or
+  rebuilds one library item); the rest of the script stays byte for byte; a planned `lasda_test` call must be kept
+  (the model may only add after it). On failure the list and the editor stay as they were.
+- "Start a new analysis" clears the analysis inputs kept in the browser (the model setup stays).
+
+## Earlier block (clean-data question, charts on request)
 
 - Step 3 starts with "Is your data already clean?": Yes = the file as it is, straight to Step 4; No opens 3.1/3.2.
   3.2 buttons: Apply the prep code / View Cleaned Data / Download Cleaned Data (`<name>_cleaned_data.csv`).

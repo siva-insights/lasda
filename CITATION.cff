@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
-title: "LASDA: Local LLM Assisted Systematic Data Analysis"
+title: "LASDA: LLM Assisted Systematic Data Analysis"
 authors:
   - family-names: Mariappan
     given-names: Siva Shanmugam

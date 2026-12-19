@@ -222,3 +222,44 @@ def test_charts_from_a_request(data_dir, fake_llm, monkeypatch):
     assert [a["title"] for a in engine._added_charts(run_dir)] == ["Mean spend by region"]
     left = charts.select(run_dir, r["charts"][1]["file"], remove=True)
     assert len(left) == 1 and not Path(r["charts"][1]["path"]).exists()
+
+
+def test_fix_one_section(data_dir, fake_llm):
+    """4.2 Fix this part: one broken section is repaired by the model; the rest of the code stays as it was."""
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv")["run_dir"])
+    plan = engine.normalize_plan(PLAN)
+    res = engine.generate_code(Job("t"), cfg, cfg, plan, "python", 0.05, 42, {}, "p", [], run_dir=run_dir)
+    broken = res["code"].replace('outcome=\'spend\'', 'outcome=\'spendd\'')
+    assert broken != res["code"]
+    d1_before = [t for n, t in engine._split_sections(broken) if n == "Descriptive D1"][0]
+    fake_llm["code"] = ('# Summary: Tests H1 with OLS regression.\n'
+                        'lasda_test("H1", "ols", analysis_data, outcome="spend", predictors=["satisfaction"])')
+    out = engine.fix_section(Job("t"), cfg, run_dir, "H1", broken, note="The outcome name is misspelled.")
+    parts = dict(engine._split_sections(out["code"]))
+    assert parts["Descriptive D1"] == d1_before                       # untouched
+    assert 'outcome="spend"' in parts["Hypothesis H1"] and "spendd" not in out["code"]
+    assert list(parts).count("Hypothesis H1") == 1
+    applied = engine.apply_analysis(Job("t"), run_dir, out["code"])
+    assert next(x for x in applied["items"] if x["id"] == "H1")["decision"] == "Supported"
+
+
+def test_data_view_rows(data_dir):
+    rows = profiler.rows(data_dir, "customers.csv", 7)
+    assert len(rows) == 7 and len(rows[0]) == 6 and rows[0][0] == "1"
+
+
+def test_fix_keeps_library_call(data_dir, fake_llm, monkeypatch):
+    """A fix asked for in plain words keeps LASDA's tested lasda_test call; a rewrite without it is sent back."""
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv")["run_dir"])
+    res = engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run_dir)
+    call = next(ln.strip() for ln in res["code"].splitlines() if ln.strip().startswith('lasda_test("H1"'))
+    replies = iter(['# Summary: x\nimport statsmodels.formula.api as smf\nm = smf.ols("spend ~ satisfaction", analysis_data).fit()',
+                    f'# Summary: Tests H1 and adds the sample size.\n{call}\nsave_table(pd.DataFrame({{"n": [len(analysis_data)]}}), "h1_n")'])
+    monkeypatch.setattr(engine, "chat", lambda cfg, system, user, **k: "OK" if "Reply with OK." in (system, user) else "```\n" + next(replies) + "\n```")
+    out = engine.fix_section(Job("t"), cfg, run_dir, "H1", res["code"], note="Also report the sample size.")
+    h1 = dict(engine._split_sections(out["code"]))["Hypothesis H1"]
+    assert call in h1 and '"h1_n"' in h1 and "smf.ols" not in h1

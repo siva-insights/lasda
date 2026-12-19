@@ -1,8 +1,8 @@
-# LASDA: Local LLM Assisted Systematic Data Analysis
+# LASDA: LLM Assisted Systematic Data Analysis
 
-LASDA turns a folder of data and a list of hypotheses into a Word report and a replication package in Python, R
-or Stata. It uses local LLMs through Ollama, so the data never leaves your computer. Cloud models (Claude, OpenAI,
-Gemini, OpenRouter) can be used with your own API key.
+LASDA turns a folder of data and a list of hypotheses into a Word report and a replication package in Python, R,
+SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves your computer, or with cloud models
+(Claude, OpenAI, Gemini, OpenRouter) and your own API key, which see only the description of the data.
 
 **Live page:** https://siva-insights.github.io/lasda/ (the page also opens at http://localhost:8765 when the helper runs)
 
@@ -19,10 +19,12 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
    and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
    never changes approved code, it only flags problems). Click Validate setup.
-2. **Data & hypotheses.** Tick the insights you need (Explore patterns, Descriptive, Diagnostic, Predictive,
-   Prescriptive). Name the analysis, point LASDA at a folder and write the hypotheses or questions. LASDA
-   lists the files it can read and previews every variable. The model sees only this description and, if you allow
-   it, five example rows; never the data files.
+2. **Data & hypotheses.** 2.1 *Select data*: name the analysis, point LASDA at a folder; each file has a **Data view**
+   (the first 500 rows, header fixed while scrolling) and a **Variable view** (types, missing values, summaries). The
+   model sees only the variable description and, if you allow it, five example rows; never the data files.
+   2.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
+   other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
+   Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
 3. **Prepare the data.** First question: *is your data already clean?* **Yes** analyses the file as it is (Step 4).
    **No** opens 3.1 and 3.2. Choose the preparation language (Python, R, Stata or SPSS) and say in plain words
    how to combine, clean or reshape the files. **Generate** plans the preparation from your words and writes the code;
@@ -34,7 +36,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    the cleaned dataset links the two). The local model drafts the plan from the cleaned variables; untick, add or
    edit analyses and **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
-   you like, then **Apply the code & produce results**: every table and figure, `results.json` (an index of every
+   you like, then **Fix this part** on any section that failed (or that you want changed, in your own words) repairs only that part; **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.
    **Prescriptive** items take levers (numbers you can change), controls (other causes of the outcome), what-if
    scenarios (`price -10%`, `staff +2`, `budget =3`) and optionally a budget with costs per unit and allowed changes.
@@ -135,7 +137,7 @@ is new and needs testing on a machine with Stata 16 or newer.
 
 ## Cite
 
-Mariappan, S. S. (2026). LASDA: Local LLM assisted systematic data analysis (Version 0.1.0) [Computer software].
+Mariappan, S. S. (2026). LASDA: LLM assisted systematic data analysis (Version 0.1.0) [Computer software].
 https://github.com/siva-insights/lasda
 
 BibTeX and other formats: use **Cite this repository** on the GitHub page (from [CITATION.cff](CITATION.cff)) or

@@ -421,6 +421,27 @@ def data_profile(req: ProfileRequest):
     return {"profile_id": pid, **prof}
 
 
+class RowsRequest(BaseModel):
+    profile_id: str
+    file: str
+    n: int = 500
+
+
+@app.post("/data/rows", dependencies=guard)
+def data_rows(req: RowsRequest):
+    """Step 2 Data view: the first rows of one loaded file, with the clean column names."""
+    prof = _profile(req.profile_id)
+    d = next((x for x in prof["datasets"] if x["file"] == req.file and not x.get("error")), None)
+    if d is None:
+        _fail("Not one of the loaded files.")
+    try:
+        rows = profiler.rows(prof["folder"], req.file, max(1, min(req.n, 2000)))
+    except Exception as e:
+        _fail(e)
+    return {"columns": [c["name"] for c in d["columns"]], "originals": [c["original"] for c in d["columns"]],
+            "rows": rows, "total_rows": d.get("rows")}
+
+
 # ---------- Steps 3 and 4: plan and run ----------
 
 class AnalysisSettings(BaseModel):
@@ -586,6 +607,27 @@ def analysis_resume(req: ApplyRequest):
         OPENABLE.update({r["applied"]["results_dir"], r["applied"]["results_json"]}
                         | ({r["applied"]["results_xlsx"]} if r["applied"]["results_xlsx"] else set()))
     return r
+
+
+class FixSectionRequest(BaseModel):
+    llm: LLMBody
+    run_dir: str
+    key: str                         # H1, D1, ...
+    code: str | None = None          # the analysis code as it is in the editor
+    note: str = ""                   # what is wrong, in the researcher's words (optional)
+    max_attempts: int = 4
+
+
+@app.post("/analysis/fix-section", dependencies=guard)
+def analysis_fix_section(req: FixSectionRequest):
+    """4.2 "Fix this part": repair one section of the analysis code; the rest stays as it is."""
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    run_dir = _lasda_dir(req.run_dir)
+    return {"job_id": start_job("run", engine.fix_section, cfg, run_dir, req.key, req.code, req.note,
+                                max(1, min(req.max_attempts, 8))).id}
 
 
 class RepairRequest(BaseModel):
@@ -978,8 +1020,11 @@ def _fallback_window(url):
 
 
 if __name__ == "__main__":
-    if _port_in_use():   # already running: just bring LASDA up
-        webbrowser.open(LASDA_WEB)
+    if _port_in_use():   # already running: bring its window to the front (no browser tab)
+        try:
+            requests.post(f"http://127.0.0.1:{PORT}/helper/focus", json={}, timeout=5)
+        except requests.RequestException:
+            pass
         sys.exit(0)
     import atexit
     import signal
@@ -990,6 +1035,4 @@ if __name__ == "__main__":
         _serve()
     else:
         threading.Thread(target=_serve, daemon=True).start()
-        if "--updated" not in sys.argv:   # after an automatic update the open LASDA tab reconnects by itself
-            threading.Timer(1.5, lambda: webbrowser.open(LASDA_WEB)).start()
-        _window()
+        _window()   # the helper window only; LASDA opens from its "Open LASDA" button (an open LASDA tab reconnects by itself)

@@ -126,6 +126,36 @@ json.dump(out, open(sys.argv[2], "w", encoding="utf-8"))
 '''
 
 
+ROWS_SCRIPT = PROFILE_SCRIPT.split("def num(x):")[0] + r'''
+spec = args["files"][0]
+df, meta, truncated = load(spec["path"], spec["ext"])
+df = df.head(MAX_ROWS)
+rows = [[None if v is None else str(v)[:80] for v in r] for r in df.astype(object).where(df.notna(), None).values.tolist()]
+json.dump({"rows": rows}, open(sys.argv[2], "w", encoding="utf-8"))
+'''
+
+
+def rows(folder, file, n=500):
+    """The first n rows of one data file, as text (Step 2's Data view). The data stays on this computer."""
+    py = analysis_python()
+    if not py:
+        raise RuntimeError("LASDA's Python environment is not installed. Finish Step 1 first.")
+    folder = Path(folder).expanduser().resolve()
+    f = folder / file
+    if not f.is_file() or f.parent != folder:
+        raise ValueError(f"Not a file in the chosen folder: {file}")
+    with tempfile.TemporaryDirectory() as tmp:
+        script, args_f, out_f = Path(tmp) / "rows.py", Path(tmp) / "args.json", Path(tmp) / "out.json"
+        script.write_text(ROWS_SCRIPT, encoding="utf-8")
+        args_f.write_text(json.dumps({"files": [{"file": file, "path": str(f), "ext": f.suffix.lower()}], "max_rows": int(n)}),
+                          encoding="utf-8")
+        r = subprocess.run([py, "-I", str(script), str(args_f), str(out_f)], capture_output=True, text=True,
+                           timeout=600, **_no_window())
+        if r.returncode != 0 or not out_f.exists():
+            raise RuntimeError("Could not read the file:\n" + (r.stderr or r.stdout)[-1200:])
+        return json.loads(out_f.read_text(encoding="utf-8"))["rows"]
+
+
 def scan_folder(folder):
     p = Path(folder).expanduser()
     if not p.is_dir():
