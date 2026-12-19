@@ -282,15 +282,15 @@
     .panel[id^=step] > .panel-head { cursor: pointer; }
     .panel.is-closed > .panel-head { border-bottom: 0; padding: 15px 24px; align-items: center; border-radius: var(--r-xl); }
     .panel.is-closed > .panel-head .step-num { margin-top: 0; }
-    .panel.is-closed .panel-toggle { align-self: center; }
     .panel.is-closed > .panel-body, .panel.is-closed .panel-desc, .panel.is-closed .panel-head-actions { display: none; }
-    .panel-toggle { flex: none; display: grid; place-items: center; width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--text-3); align-self: flex-start; }
+    .panel-toggle { flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-height: 30px; margin: -3px 0; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--text-3); }
+    .panel-title { display: flex; align-items: center; gap: 4px; }
     .panel-toggle .chev { width: 18px; height: 18px; transition: transform 0.18s var(--ease-out); }
     .panel:not(.is-closed) > .panel-head .panel-toggle .chev { transform: rotate(180deg); }
     @media (hover: hover) and (pointer: fine) { .panel.is-closed > .panel-head:hover { background: var(--surface-2); } .panel-toggle:hover:not(:disabled) { background: var(--surface-3); color: var(--text); } }
     @media (prefers-reduced-motion: reduce) { .panel-toggle .chev { transition: none; } }
     .panel-head-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; align-self: flex-start; }
-    @media (max-width: 680px) { .panel-head { flex-wrap: wrap; } .panel-head-actions { width: 100%; order: 3; } .panel-head-text { flex-basis: calc(100% - 110px); } }
+    @media (max-width: 680px) { .panel-head { flex-wrap: wrap; } .panel-head-actions { width: 100%; } .panel-head-text { flex-basis: calc(100% - 60px); } }
     .step-num { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent-border); font-size: var(--text-md); font-weight: 650; }
     .panel.is-done .step-num { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
     .panel.is-locked .panel-body > :not(.lock-note) { opacity: 0.45; pointer-events: none; user-select: none; }
@@ -739,10 +739,9 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">1</span>
         <div class="panel-head-text">
-          <h2 id="step1Title">LLM Setup</h2>
+          <div class="panel-title"><h2 id="step1Title">LLM Setup</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step1Body" aria-labelledby="step1Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">Install the helper app and choose where the models run (on this computer or in the cloud). One-time setup; LASDA remembers your choices and checks them when a step first needs a model.</p>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step1Body" aria-labelledby="step1Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step1Body">
         <div class="sub">
@@ -846,7 +845,7 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
-          <h2 id="step2Title">Data &amp; hypotheses</h2>
+          <div class="panel-title"><h2 id="step2Title">Data &amp; hypotheses</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">Choose your data (CSV, Excel, Stata, SPSS, SAS, R, JSON, Parquet and more, also inside .zip or .gz files) and look at it, then say what you want to know.</p>
         </div>
         <div class="panel-head-actions">
@@ -858,7 +857,6 @@
           </span>
           <input type="file" id="configFile" accept=".docx" hidden>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step2Body">
         <h3 class="sub-title"><span class="sub-tag">2.1</span>Select data</h3>
@@ -915,14 +913,13 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
-          <h2 id="step3Title">Preprocess the data</h2>
+          <div class="panel-title"><h2 id="step3Title">Preprocess the data</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step3Body" aria-labelledby="step3Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Leave 3.1 on Ready to analyse and go to Step 4.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step3Body" aria-labelledby="step3Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step3Body">
         <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 uses the files you ticked in Step 2 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if your instruction in Step 4 says so. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
@@ -1027,14 +1024,13 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
-          <h2 id="step4Title">Analyse</h2>
+          <div class="panel-title"><h2 id="step4Title">Analyse</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">LASDA analyses the data from Step 2, or from Step 3 if you preprocessed it. Choose the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step4Body">
         <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Qualitative: texts such as interviews or open answers; LASDA does not offer this yet.</span></span></h3>
@@ -1186,7 +1182,7 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">5</span>
         <div class="panel-head-text">
-          <h2 id="step5Title">Report</h2>
+          <div class="panel-title"><h2 id="step5Title">Report</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step5Body" aria-labelledby="step5Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">The interpretation model reads the results from Step 4, flags anything doubtful, and writes a Word report, following your instructions and, if you give one, your template. The replication package comes with it.</p>
         </div>
         <div class="panel-head-actions">
@@ -1199,7 +1195,6 @@
           <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step5Body" aria-labelledby="step5Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step5Body">
         <div class="title-row" style="margin-bottom:10px">
@@ -1232,14 +1227,13 @@
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">6</span>
         <div class="panel-head-text">
-          <h2 id="step6Title">Interactive dashboard</h2>
+          <div class="panel-title"><h2 id="step6Title">Interactive dashboard</h2><button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step6Body" aria-labelledby="step6Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
           <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. It uses the data from Step 2 (or Step 3).</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step6Body" aria-labelledby="step6Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step6Body">
         <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The dashboard shows the same data as Step 4: what you ticked in Step 2, or the preprocessed data from Step 3. With several files, choose the one to show; files you merged in Step 4 are listed too.</span></span></h3>
@@ -3044,7 +3038,6 @@
       <div class="result-actions">
         <button type="button" class="btn-primary" data-open="${esc(r.report)}">Open the Word report</button>
         <button type="button" data-reveal="${esc(r.run_dir)}">Show the output folder</button>
-        <button type="button" data-open="${esc(r.info)}">Open the Analysis Info</button>
         <button type="button" class="btn-download" data-download="${esc(r.replication_zip)}">Download the replication package (.zip)</button>
       </div>`;
   }

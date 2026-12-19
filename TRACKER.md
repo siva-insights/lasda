@@ -33,6 +33,8 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   also thinking, 3.1, refined preprocessing text, edited full prompts, corrections, report template, dashboard instruction and plan.
   Replaces Download Analysis Info in 4.5; the report package still has its Analysis Info (same format). Older files still load.
 - Siva: Steps 1 to 6 are closed on arrival and open one at a time with an arrow (`openStep`); running work goes on when closed.
+- Siva: the arrow is next to the step title, so Download Config is last on the right; no "Open the Analysis Info" button in Step 5 (the
+  file is still in the output folder and the replication package).
 - Fixed: loading a config lost the levers, scenarios and costs of what-if analyses. API_LEVEL = 42. 162 tests.
 
 ## Block before (several files in Step 4, sheets, Step 6 data)
