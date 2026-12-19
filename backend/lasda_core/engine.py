@@ -474,7 +474,7 @@ def normalize_prep(prep):
 
 def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, cleaning, seed, include_samples=False):
     """3.4: the interpretation model turns the researcher's words into a preparation plan for them to review (3.5)."""
-    job.define_steps([("plan", f"Drafting the preparation plan ({interp.describe()})")])
+    job.define_steps([("plan", f"Drafting the preprocessing plan ({interp.describe()})")])
     job.step("plan", "running", "waiting for the model")
     raw, _ = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
                        prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses, prep_instructions, cleaning),
@@ -504,9 +504,9 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     models = _models(cfg, interp)
     job.say(f"Output folder: {run_dir}")
-    job.define_steps(([] if prep else [("plan", f"Planning the preparation ({interp.describe()})")])
+    job.define_steps(([] if prep else [("plan", f"Planning the preprocessing ({interp.describe()})")])
                      + [("prepare_model", f"Loading {cfg.describe()}"),
-                        ("prepare", "Writing and test-running the preparation code" if tool else
+                        ("prepare", "Writing and test-running the preprocessing code" if tool else
                          "Writing the SPSS syntax (not tested: SPSS was not found on this computer)"),
                         ("save", "Saving the code")])
     if prep is None:   # no approved plan given: draft one first
@@ -536,7 +536,7 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     if tool:
         code, ok, problem, attempts = _section(ctx, sec, "")
         if not ok:
-            raise RuntimeError(f"The data preparation code failed after {attempts} attempts: {problem}\nEvery attempt and "
+            raise RuntimeError(f"The preprocessing code failed after {attempts} attempts: {problem}\nEvery attempt and "
                                f"its log are in {log_dir}. Simplify the instructions, or try a stronger code model.")
     else:
         code, attempts = _untested_section(ctx, sec), 1
@@ -605,10 +605,10 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     log_dir = prep_dir / "lasda_log"
     state = _load_state(log_dir / "prepare.json")
     if not state:
-        raise RuntimeError("Generate the preparation code first.")
+        raise RuntimeError("Generate the preprocessing code first.")
     language = state["language"]
     tool = _tool(language, state.get("stata_path"))
-    job.define_steps([("run", "Running the preparation code from a clean start"), ("check", "Checking the cleaned data")])
+    job.define_steps([("run", "Running the preprocessing code from a clean start"), ("check", "Checking the cleaned data")])
     script = prep_dir / f"prepare_data.{codegen.EXT[language]}"
     if code is not None:
         script.write_text(code.replace("\r\n", "\n"), encoding="utf-8")
@@ -621,7 +621,7 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     job.step("run", "running")
     ran, log_text = codegen.run_script(job, language, script, tool, timeout)
     (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
-    problems = _prepared_problems(prep_dir) if ran else ["The preparation code stopped with an error."]
+    problems = _prepared_problems(prep_dir) if ran else ["The preprocessing code stopped with an error."]
     if problems:
         job.step("run", "failed")
         raise RuntimeError(" ".join(problems) + "\n\nEnd of the run log:\n" + _tail(log_text, 25))
@@ -708,7 +708,7 @@ def resume(run_dir):
     prep_dir, rep = run_dir / PREP_DIR, run_dir / ANALYSIS_DIR
     ps = _load_state(prep_dir / "lasda_log" / "prepare.json")
     if not ps:
-        raise RuntimeError("This folder has no LASDA data preparation.")
+        raise RuntimeError("This folder has no LASDA preprocessing.")
     out = {"run_dir": str(run_dir), "name": (ps.get("info_config") or {}).get("analysis_name") or run_dir.name,
            "prep_gen": None, "prep": None, "plan": None, "gen": None, "applied": None}
     script = next(iter(sorted(prep_dir.glob("prepare_data.*"))), None)
@@ -772,7 +772,7 @@ def _collapsed_flags(raw, prepared):
         for c in d.get("columns", []):
             if c.get("n_unique") == 1 and before.get(c["name"], 0) > 1:
                 out.append(f"{c['name']}: had {before[c['name']]} different values in the data files but only one after "
-                           "preparation. The preparation probably recoded it wrongly; fix the preparation plan and run it again.")
+                           "preprocessing. The preprocessing probably recoded it wrongly; fix the preprocessing plan and run it again.")
     return out
 
 
@@ -828,7 +828,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     prep_dir = run_dir / PREP_DIR
     prep_state = _load_state(prep_dir / "lasda_log" / "prepare.json")
     if not prep_state.get("applied_at"):
-        raise RuntimeError("Apply the data preparation in Step 3 first (or use the data as it is).")
+        raise RuntimeError("Apply the preprocessing in Step 3 first (or use the data as it is).")
     if new_folder:   # "Overwrite outputs" is off: this generation gets its own folder, with a copy of the prepared data
         raw = _load_state(prep_dir / "data_profile_raw.json")
         new = _run_dir(raw.get("folder") or str(run_dir.parent.parent),
@@ -1404,7 +1404,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     lang_label = codegen.LANG_LABEL[language] + (" (SPSS chosen: LASDA's Python library; SPSS syntax in analysis.sps)"
                                                  if state.get("spss") else "")
     if prep_state.get("language") and prep_state.get("language") != language and not prep_state.get("skipped"):
-        lang_label += f"; data prepared in {codegen.LANG_LABEL[prep_state['language']]}"
+        lang_label += f"; data preprocessed in {codegen.LANG_LABEL[prep_state['language']]}"
     meta = {"model": models + (f"; report text by {writer.describe()}" if writer.describe() not in models else ""),
             "language": lang_label, "versions": codegen.runtime_versions(language, tool) if tool else "",
             "alpha": alpha, "seed": seed, "attempts": state.get("attempts", 0) + prep_state.get("attempts", 0),

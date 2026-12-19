@@ -50,6 +50,12 @@
     strong, b { font-weight: 600; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .data-choice { margin-top: 14px; max-width: 520px; }
+    .error-box { font-size: var(--text-sm); }
+    .error-box pre { margin: 4px 0 0; max-height: 150px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 var(--font-mono, monospace); color: var(--text-2); background: none; border: 0; padding: 0; }
+    .col-all { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
+    .preview-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+    .preview-tools .var-search { width: auto; flex: 0 1 260px; }
+    .preview-tools .view-switch { margin: 0; }
     .title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
     .title-row .sub-title { margin: 0; }
     .title-row select { width: auto; min-width: 200px; max-width: 420px; flex: 0 1 auto; }
@@ -59,7 +65,7 @@
     .settings-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
     @media (max-width: 680px) { .settings-row { grid-template-columns: minmax(0, 1fr); } }
     #planData { max-width: 620px; }
-    #filesBox .col-select { width: 1%; white-space: nowrap; text-align: right; }
+    #filesBox .col-select { width: 1%; white-space: nowrap; text-align: center; }
     .code-sec-wrap { position: relative; }
     .code-sec-wrap .code-sec > summary { padding-right: 130px; }
     .code-sec-wrap .sec-fix { position: absolute; top: 17px; right: 12px; }
@@ -293,7 +299,10 @@
 
     /* Checklist */
     .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
-    .checklist li { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 5px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: var(--text-sm); cursor: default; }
+    .checklist li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: var(--text-xs); cursor: default; }
+    .checklist li .check-mark { width: 16px; height: 16px; font-size: 9px; }
+    .checklist li.all-ok { padding: 5px 6px 5px 6px; gap: 10px; font-size: var(--text-md); border-color: var(--success-border); background: var(--success-bg); color: var(--success); }
+    .checklist li.all-ok .check-mark { width: auto; height: 24px; padding: 0 7px; border-radius: 12px; font-size: 13px; letter-spacing: -2px; background: var(--success); color: #fff; }
     .checklist li.is-bad { flex-basis: 100%; border-radius: var(--r-md); padding: 8px 12px 8px 8px; gap: 10px; border-color: var(--danger-border, var(--border)); background: var(--danger-bg); }
     .checklist li:not(.is-bad) .check-detail { display: none; }
     .checklist li:not(.is-bad) .check-label { font-weight: 500; }
@@ -457,7 +466,7 @@
       <div class="nav-links">
         <a href="#step1" data-step="1"><span class="nav-step">1</span>LLM Setup</a>
         <a href="#step2" data-step="2"><span class="nav-step">2</span>Data &amp; hypotheses</a>
-        <a href="#step3" data-step="3"><span class="nav-step">3</span>Prepare data</a>
+        <a href="#step3" data-step="3"><span class="nav-step">3</span>Preprocess data</a>
         <a href="#step4" data-step="4"><span class="nav-step">4</span>Analysis</a>
         <a href="#step5" data-step="5"><span class="nav-step">5</span>Report</a>
         <a href="#step6" data-step="6"><span class="nav-step">6</span>Dashboard</a>
@@ -472,13 +481,14 @@
       <p class="page-eyebrow">For researchers and analysts</p>
       <h1>LLM Assisted Systematic Data Analysis (LASDA)</h1>
       <div class="head-meta"><span class="updated" id="lastUpdated" hidden></span></div>
-      <p class="page-lead">Point LASDA at a folder of data, state your hypotheses, approve an analysis plan, and get a Word report plus replication code in Python, R, SPSS or Stata. Use a local model, and your data never leaves your computer, or a cloud model with your own key, which sees only the description of your data. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
+      <p class="page-lead">Turn your data and questions into a checked analysis: preprocessed data, results, a Word report, an interactive dashboard and code anyone can rerun, in Python, R, SPSS or Stata. With a local model it costs nothing, works offline and your data never leaves your computer; a cloud model (your own key) sees only a description of the data. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
       <div class="cite-button-wrap">
         <button type="button" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
       </div>
     </header>
 
 
+    <div id="updateBanner" class="note is-warn" role="alert" hidden></div>
     <div id="resumeBox" class="resume-box" role="region" aria-label="Continue your last analysis" hidden></div>
 
     <!-- ============ Step 1: Setup ============ -->
@@ -532,7 +542,7 @@
               <div>
                 <label for="localModel">Code model <span class="tooltip" tabindex="0" role="button" aria-label="What is the code model?">?<span class="tooltip-text" role="tooltip">Writes the analysis code and fixes it when a test run fails. A smaller, fast model works.</span></span></label>
                 <select id="localModel"></select>
-                <p class="hint" style="margin-top:6px">Writes and fixes the analysis code. Light and accurate.</p>
+                <p class="hint" style="margin-top:6px">Writes and fixes all the code (preprocessing, analysis, charts). Light and accurate.</p>
               </div>
               <div>
                 <label for="localWriter">Interpretation model <span class="tooltip" tabindex="0" role="button" aria-label="What is the interpretation model?">?<span class="tooltip-text" role="tooltip">Plans the analysis, checks the code against the plan and writes the report text. Pick one that is good at statistics. It never changes the code; it only points out problems.</span></span></label>
@@ -611,7 +621,9 @@
           <label for="analysisName">Analysis name</label>
           <input type="text" id="analysisName" maxlength="60" placeholder="e.g. Customer Loyalty Study">
           <p class="hint" style="margin-top:6px">Names the outputs, e.g. <span id="namePreview">LASDA_Customer_Loyalty_Study_Analysis_2026-12-18_0930.docx</span>.</p>
-          <label class="row" style="margin:8px 0 0;font-weight:500"><input type="checkbox" id="overwrite" checked> Overwrite the outputs when I change an instruction and run a step again</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is overwriting outputs?">?<span class="tooltip-text" role="tooltip">Ticked: running a step again replaces its earlier outputs, in the same analysis folder. Unticked: every new run is saved as a separate output folder, so earlier versions stay.</span></span>
+          <!-- Overwrite option hidden (outputs are overwritten when a step runs again); kept for later:
+          <label class="row" style="margin:8px 0 0;font-weight:500"><input type="checkbox" id="overwrite" checked> Overwrite the outputs when I change an instruction and run a step again</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is overwriting outputs?">?<span class="tooltip-text" role="tooltip">Ticked: running a step again replaces its earlier outputs, in the same analysis folder. Unticked: every new run is saved as a separate output folder, so earlier versions stay.</span></span> -->
+          <input type="checkbox" id="overwrite" checked hidden>
         </div>
         <label for="folder">Data folder</label>
         <div class="row">
@@ -621,7 +633,7 @@
         </div>
         <div id="filesBox" hidden>
           <div class="table-wrap">
-            <table class="data"><thead><tr><th class="col-select">Use in analysis <span class="tooltip" tabindex="0" role="button" aria-label="What is using a file in the analysis?">?<span class="tooltip-text" role="tooltip">Tick the files LASDA should work with: Step 3 combines and cleans them, and Steps 4 and 5 can analyse or chart each of them. Unticked files are ignored.</span></span></th><th>File</th><th>Type</th><th>Size</th><th class="col-select">Preview <span class="tooltip" tabindex="0" role="button" aria-label="What is the preview?">?<span class="tooltip-text" role="tooltip">Shows the file below (its variables, or its first rows) so you can check it. Previewing does not add it to the analysis.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
+            <table class="data"><thead><tr><th class="col-select"><label class="col-all"><input type="checkbox" id="allPreview" aria-label="Preview all files"> Preview</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preview?">?<span class="tooltip-text" role="tooltip">Shows the file below (its variables, or its first rows) so you can check it. Previewing does not add it to the analysis. The box in this heading ticks or clears all files.</span></span></th><th>File</th><th>Type</th><th>Size</th><th class="col-select"><label class="col-all"><input type="checkbox" id="allUse" aria-label="Use all files"> Use for preprocessing / analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is using a file?">?<span class="tooltip-text" role="tooltip">Tick the files LASDA should work with: Step 3 combines and preprocesses them, and Steps 4 to 6 can use each of them. Unticked files are ignored. The box in this heading ticks or clears all files.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
           </div>
           <div class="actions">
             <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples"> Show the model five example rows per file</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is showing example rows?">?<span class="tooltip-text" role="tooltip">Lets the model see the first five rows of each file, which helps it understand codes and formats. Off: it sees only variable names, types and summaries. With a cloud model these rows are sent to the provider.</span></span>
@@ -651,13 +663,13 @@
       </div>
     </section>
 
-    <!-- ============ Step 3: Prepare the data (optional) ============ -->
+    <!-- ============ Step 3: Preprocess the data (optional) ============ -->
     <section class="panel" id="step3" aria-labelledby="step3Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
-          <h2 id="step3Title">Prepare the data</h2>
-          <p class="panel-desc">Describe in plain words how to combine, clean or reshape the files. The code model writes the preparation code, and LASDA runs it to give you the cleaned data and the code that made it. Is your data already clean? Then go straight on to the analysis.</p>
+          <h2 id="step3Title">Preprocess the data</h2>
+          <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Answer 3.1 with Ready to analyse.</p>
         </div>
       </div>
       <div class="panel-body">
@@ -666,14 +678,14 @@
           <div class="row">
             <select id="asIsFile" aria-label="File to analyse as it is"></select>
             <button type="button" id="asIsBtn">Ready to analyse</button>
-            <button type="button" class="btn-primary" id="cleanNoBtn" aria-expanded="false" aria-controls="prepFlow">Needs preparing</button>
+            <button type="button" class="btn-primary" id="cleanNoBtn" aria-expanded="false" aria-controls="prepFlow">Needs preprocessing</button>
           </div>
           <div id="asIsState" class="hint" role="status" style="margin:0"></div>
         </div>
 
         <div id="prepFlow" hidden>
         <div class="sub">
-          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.2</span><label for="prepLanguage" style="margin:0">Select the preparation code language</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preparation language?">?<span class="tooltip-text" role="tooltip">The language the preparation code is written in. It can differ from the analysis language: the prepared data is saved as a CSV file that any language reads.</span></span></h3>
+          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.2</span><label for="prepLanguage" style="margin:0">Select the preprocessing code language</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing language?">?<span class="tooltip-text" role="tooltip">The language the preprocessing code is written in. It can differ from the analysis language: the preprocessed data is saved as a CSV file that any language reads.</span></span></h3>
           <select id="prepLanguage" name="prepLanguage" class="lang-select"><option value="python">Python</option><option value="r">R</option><option value="stata">Stata</option><option value="spss">SPSS</option></select></div>
           <div id="prepLangNote" class="note"></div>
           <div id="prepStataBox" style="margin-top:10px" hidden>
@@ -683,16 +695,16 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.3</span>Select standard cleaning <span class="tooltip" tabindex="0" role="button" aria-label="What is standard cleaning?">?<span class="tooltip-text" role="tooltip">Routine fixes included in every preparation. Untick any you do not want.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">3.3</span>Select standard cleaning <span class="tooltip" tabindex="0" role="button" aria-label="What is standard cleaning?">?<span class="tooltip-text" role="tooltip">Routine fixes included in every preprocessing run. Untick any you do not want.</span></span></h3>
           <div id="cleaningBox" class="insight-list"></div>
           <p class="hint" style="margin-top:6px">Need other cleaning? Describe it in the instruction below (3.4).</p>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preparation plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preparation instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. The model turns it, with the standard cleaning above, into a plan you check in 3.5.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">3.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preprocessing plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. The model turns it, with the standard cleaning above, into a plan you check in 3.5.</span></span></h3>
           <textarea id="prepInstructions" style="min-height:90px" placeholder="Merge purchases.csv with survey.csv on respondent_id.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Compute satisfaction as the mean of sat1-sat3."></textarea>
           <div class="actions">
-            <button type="button" class="btn-primary" id="prepPlanBtn">Draft the preparation plan</button>
+            <button type="button" class="btn-primary" id="prepPlanBtn">Draft the preprocessing plan</button>
             <button type="button" class="btn-stop" id="prepPlanStopBtn" hidden>Stop</button>
             <span id="prepPlanState" class="hint" style="margin:0"></span>
           </div>
@@ -700,13 +712,13 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.5</span>Review and approve the preparation plan</h3>
+          <h3 class="sub-title"><span class="sub-tag">3.5</span>Review and approve the preprocessing plan</h3>
           <p class="hint" id="prepPlanWait">The plan appears here once the model has drafted it.</p>
           <div id="prepPlanEditor" hidden>
             <p class="hint">One item per line. Edit anything, then approve; the code is written from this plan.</p>
             <div class="grid-2">
               <div class="span-2"><label for="prepCombine">Combining the files</label><input type="text" id="prepCombine"></div>
-              <div class="span-2"><label for="prepSteps">Preparation steps</label><textarea id="prepSteps" style="min-height:120px"></textarea></div>
+              <div class="span-2"><label for="prepSteps">Preprocessing steps</label><textarea id="prepSteps" style="min-height:120px"></textarea></div>
               <div><label for="prepNew">New variables</label><textarea id="prepNew"></textarea></div>
               <div><label for="prepExcl">Rows to exclude</label><textarea id="prepExcl"></textarea></div>
             </div>
@@ -718,11 +730,11 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.6</span>Generate the preparation code</h3>
+          <h3 class="sub-title"><span class="sub-tag">3.6</span>Generate the preprocessing code</h3>
           <p class="hint" id="pgenWait">The code model writes the code here when you approve the plan, and LASDA test-runs it.</p>
           <div class="row"><button type="button" id="prepGenBtn" hidden>Generate the code again</button><button type="button" class="btn-stop" id="prepGenStopBtn" hidden>Stop</button></div>
           <div id="pgenCard" class="status-card" hidden>
-            <div class="status-title" id="pgenTitle">Writing the preparation code</div>
+            <div class="status-title" id="pgenTitle">Writing the preprocessing code</div>
             <div id="pgenStage" class="hint" style="margin-top:6px"></div>
             <div id="pgenProgress" class="progress"><div></div></div>
             <ol id="pgenSteps" class="steps"></ol>
@@ -730,23 +742,23 @@
             <div id="pgenResult"></div>
           </div>
           <div id="prepCodeBox" hidden>
-            <label for="prepCode" style="margin-top:14px">Preparation code <span class="hint" style="margin:0">(you can edit it; Apply runs what is here)</span></label>
+            <label for="prepCode" style="margin-top:14px">Preprocessing code <span class="hint" style="margin:0">(you can edit it; Apply runs what is here)</span></label>
             <textarea id="prepCode" class="mono code-editor" spellcheck="false"></textarea>
           </div>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.7</span>Prepared data</h3>
-          <p class="hint">Runs the code above from a clean start and saves the prepared data. Nothing is analysed yet.</p>
+          <h3 class="sub-title"><span class="sub-tag">3.7</span>Preprocessed data</h3>
+          <p class="hint">Runs the code above from a clean start and saves the preprocessed data. Nothing is analysed yet.</p>
           <div class="actions">
-            <button type="button" class="btn-primary" id="prepApplyBtn" disabled>Apply the prep code</button>
-            <button type="button" class="btn-preview" id="previewDataBtn" disabled>View Prepared Data</button>
-            <button type="button" class="btn-download" id="downloadDataBtn" disabled>Download Prepared Data</button>
+            <button type="button" class="btn-primary" id="prepApplyBtn" disabled>Apply the preprocessing code</button>
+            <button type="button" class="btn-preview" id="previewDataBtn" disabled>View Preprocessed Data</button>
+            <button type="button" class="btn-download" id="downloadDataBtn" disabled>Download Preprocessed Data</button>
             <button type="button" class="btn-stop" id="prepStopBtn" hidden>Stop</button>
           </div>
           <div id="dataPreview" class="table-wrap data-preview" hidden></div>
           <div id="prepCard" class="status-card" hidden>
-            <div class="status-title" id="prepTitle">Preparing the data</div>
+            <div class="status-title" id="prepTitle">Preprocessing the data</div>
             <div id="prepStage" class="hint" style="margin-top:6px"></div>
             <div id="prepProgress" class="progress"><div></div></div>
             <ol id="prepSteps" class="steps"></ol>
@@ -768,7 +780,7 @@
         </div>
       </div>
       <div class="panel-body">
-        <div class="title-row"><h3 class="sub-title" id="planDataTitle"><span class="sub-tag">4.1</span>Select data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The prepared data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or cleaned data from an earlier analysis of this folder.</span></span></h3>
+        <div class="title-row"><h3 class="sub-title" id="planDataTitle"><span class="sub-tag">4.1</span>Select data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The preprocessed data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or cleaned data from an earlier analysis of this folder.</span></span></h3>
         <select id="planData" aria-labelledby="planDataTitle"><option value="">Load your data in Step 2 first</option></select></div>
         <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
@@ -795,7 +807,7 @@
           <textarea id="chartsWanted" style="min-height:64px" placeholder="Average monthly fee by plan, as bars.&#10;Share of customers who churned by number of support tickets, as a line."></textarea>
           <details class="setup-tip" id="promptBox" style="margin-top:12px">
             <summary>Show or edit the instruction (optional)</summary>
-            <p class="hint">Placeholders in double braces are filled in for you: <code>{{HYPOTHESES}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>. LASDA adds the data description and the rules that keep the results readable; the report quotes the filled prompt.</p>
+            <p class="hint">LASDA fills in the parts in double braces (<code>{{HYPOTHESES}}</code>, <code>{{CHARTS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>) and adds the data description; the report quotes the result.</p>
           <textarea id="template" class="mono" style="min-height:300px"></textarea>
           <div class="row" style="margin-top:8px">
             <button type="button" class="btn-sm" id="previewPromptBtn">Preview with my inputs</button>
@@ -833,7 +845,7 @@
             <summary>Edit the details of each analysis, or add one</summary>
             <div class="grid-2" style="margin-top:12px">
               <div class="span-2"><label for="planTitle">Report title</label><input type="text" id="planTitle"></div>
-              <div><label for="planPrep">Data preparation</label><textarea id="planPrep"></textarea></div>
+              <div><label for="planPrep">Data preprocessing</label><textarea id="planPrep"></textarea></div>
               <div><label for="planDesc">Descriptive statistics</label><textarea id="planDesc"></textarea></div>
             </div>
             <div class="list-title">Descriptive analysis: what happened <span class="hint" style="margin:0">summaries, groups, trends</span></div>
@@ -963,7 +975,7 @@
         </div>
       </div>
       <div class="panel-body">
-        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Select data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The prepared data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or the data behind the Step 4 results.</span></span></h3>
+        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Select data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The preprocessed data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or the data behind the Step 4 results.</span></span></h3>
         <select id="dashData" aria-labelledby="dashDataTitle"><option value="">Load your data in Step 2 first</option></select></div>
         <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
@@ -1111,6 +1123,7 @@
 
   <script>
   "use strict";
+  const REQUIRED_API = 31;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1154,6 +1167,7 @@
     }
     let data = {};
     try { data = await r.json(); } catch (e) { /* empty body */ }
+    if (r.status === 404) throw new Error("Your LASDA Helper is older than this page and cannot do this yet. Click \"Update the helper now\" at the top of the page (or wait: it updates itself when it is idle).");
     if (!r.ok) {
       const d = data.detail;
       throw new Error(typeof d === "string" ? d : d ? d.map((x) => x.msg || JSON.stringify(x)).join("; ") : `Helper error ${r.status}`);
@@ -1172,9 +1186,10 @@
     }
   }
   function setNote(el, text, kind) {
-    el.className = "note" + (kind ? " is-" + kind : "");
+    el.className = "note" + (kind ? " is-" + kind : "") + (kind === "error" && text ? " error-box" : "");
     el.setAttribute("role", kind === "error" ? "alert" : "status");
-    el.textContent = text || "";
+    if (kind === "error" && text) el.innerHTML = `<b>What went wrong</b><pre>${esc(text)}</pre>`;   // the real message, in a small box
+    else el.textContent = text || "";
   }
   $("#openHelperBtn").onclick = () => api("/helper/focus", {}).catch(() => {});
   function setHelper(on) {
@@ -1193,6 +1208,7 @@
       const h = r.ok ? await r.json() : {};
       const ok = h.app === "LASDA Helper";
       if (ok && !S.helper) { setHelper(true); refreshLocalModels(); loadTemplate().then(offerResume); reattachRun(); }
+      if (ok) checkHelperVersion(h);
       else if (!ok) setHelper(false);
       const pill = $("#helperPill"), u = (h.update || {}).status;
       pill.classList.toggle("is-update", ok && ["update_available", "downloading", "installing"].includes(u));
@@ -1202,6 +1218,19 @@
           (u === "update_available" ? "An update is ready: it installs by itself when nothing is running, or click Update in the helper window." : u === "up_to_date" ? "Up to date." : "");
       }
     } catch (e) { setHelper(false); }
+  }
+
+  // The page and the helper must match: an older helper is asked to update itself, and the user can start it now
+  function checkHelperVersion(h) {
+    const old = !(h.api >= REQUIRED_API), box = $("#updateBanner");
+    box.hidden = !old;
+    if (!old) return;
+    const u = (h.update || {}).status;
+    if (!S.updateAsked) { S.updateAsked = true; api("/update/check", {}).catch(() => {}); }
+    if (u === "downloading" || u === "installing") { box.innerHTML = "<b>The LASDA Helper is updating.</b> It restarts by itself; this page reconnects when it is back."; return; }
+    if (u === "manual") { box.innerHTML = '<b>Your LASDA Helper is older than this page.</b> Download the new version from the <a href="https://github.com/siva-insights/lasda/releases/latest" target="_blank" rel="noopener">releases page</a>.'; return; }
+    box.innerHTML = '<b>Your LASDA Helper is older than this page</b>, so some steps will not work. <button type="button" class="btn-sm btn-primary" id="updateNowBtn">Update the helper now</button>';
+    $("#updateNowBtn").onclick = () => { api("/update/install", {}).catch((e) => alert(e.message)); box.innerHTML = "<b>Updating the LASDA Helper…</b> It restarts by itself in about a minute; this page reconnects when it is back."; };
   }
 
   // ---------- Steps: lock, unlock, mark done ----------
@@ -1338,6 +1367,12 @@
         }
       }
       S.validated = checks.every((c) => c.ok);
+      if (S.validated) {   // one clear line once everything passed; the checks stay one click away
+        S.lastChecks = checks;
+        $("#checklist").innerHTML = `<li class="all-ok"><span class="check-mark ok" aria-hidden="true">✓✓</span><span><b>Setup validated</b></span>
+          <button type="button" class="btn-sm btn-ghost" id="showChecksBtn">Show the checks</button></li>`;
+        $("#showChecksBtn").onclick = () => renderChecks(S.lastChecks);
+      }
       done(1, S.validated);
       if (S.validated) unlock(2);
     } catch (e) {
@@ -1367,7 +1402,7 @@
       $("#filesBody").innerHTML = d.files.map((f) => {
         const supported = ok.includes(f.ext);
         const dis = supported ? "" : "disabled";
-        return `<tr><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" ${dis} aria-label="Use ${esc(f.file)} in the analysis"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable</span>'}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" ${dis} aria-label="Preview ${esc(f.file)}"></td></tr>`;
+        return `<tr><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" ${dis} aria-label="Preview ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable</span>'}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" ${dis} aria-label="Use ${esc(f.file)} for preprocessing and analysis"></td></tr>`;
       }).join("");
       $("#filesBox").hidden = false;
       // Both columns start empty: the user decides what to work with and what to look at
@@ -1377,6 +1412,7 @@
       $("#filesBody").querySelectorAll("input[data-col=preview]").forEach((i) => i.addEventListener("change", () => {
         clearTimeout(S.previewTimer); S.previewTimer = setTimeout(loadPreview, 350);
       }));
+      $("#allPreview").checked = false; $("#allUse").checked = false; $("#allPreview").indeterminate = false; $("#allUse").indeterminate = false;
       S.profile = null; S.previewProfile = null; $("#profileBox").innerHTML = ""; fillAsIsFiles(); refreshDataChoices();
       setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with, and \"Preview\" to look at a file.", "progress");
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
@@ -1400,6 +1436,19 @@
       if (good) { unlock(3); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
   }
+  function syncAll(col) {
+    const boxes = [...document.querySelectorAll(`#filesBody input[data-col=${col}]:not(:disabled)`)];
+    const all = $(col === "use" ? "#allUse" : "#allPreview"), n = boxes.filter((b) => b.checked).length;
+    all.checked = boxes.length > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length;
+  }
+  for (const [id, col] of [["#allPreview", "preview"], ["#allUse", "use"]]) {
+    $(id).addEventListener("change", (e) => {
+      document.querySelectorAll(`#filesBody input[data-col=${col}]:not(:disabled)`).forEach((b) => { b.checked = e.target.checked; });
+      if (col === "use") { clearTimeout(S.useTimer); S.useTimer = setTimeout(loadProfile, 350); }
+      else { clearTimeout(S.previewTimer); S.previewTimer = setTimeout(loadPreview, 350); }
+    });
+  }
+  document.addEventListener("change", (e) => { const c = e.target.dataset && e.target.dataset.col; if (c === "use" || c === "preview") syncAll(c); });
   async function loadPreview() {
     const files = [...document.querySelectorAll("#filesBody input[data-col=preview]:checked")].map((i) => i.value);
     if (!files.length) { S.previewProfile = null; $("#profileBox").innerHTML = ""; return; }
@@ -1416,10 +1465,11 @@
     $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x) => `
       <details class="dataset-card" open>
         <summary><span class="token">${esc(x.dataset)}</span> ${esc(x.file)} <span class="muted" style="font-weight:400">· ${x.rows.toLocaleString()} rows · ${x.columns.length} columns${x.truncated ? " · previewed from the first 200,000 rows" : ""}</span></summary>
+        <div class="preview-tools"><input type="search" class="var-search" placeholder="Find a variable" aria-label="Find a variable in ${esc(x.file)}">
         <div class="view-switch" role="group" aria-label="View of ${esc(x.file)}">
           <button type="button" class="btn-sm" data-view="data" data-file="${esc(x.file)}" aria-pressed="false">Data view</button>
           <button type="button" class="btn-sm" data-view="vars" data-file="${esc(x.file)}" aria-pressed="true">Variable view</button>
-        </div>
+        </div></div>
         <div class="data-view" data-file="${esc(x.file)}" hidden></div>
         <div class="table-wrap var-view"><table class="data">
           <thead><tr><th>Variable (as the model sees it)</th><th>Original name</th><th>Type</th><th>Missing</th><th>Summary</th></tr></thead>
@@ -1430,6 +1480,18 @@
       </details>`).join("");
   }
 
+  // Find a variable: filters the Variable view rows and the Data view columns of that file
+  function filterVars(card) {
+    const q = card.querySelector(".var-search").value.trim().toLowerCase();
+    card.querySelectorAll(".var-view tbody tr").forEach((tr) => { tr.hidden = q && !tr.textContent.toLowerCase().includes(q); });
+    const table = card.querySelector(".data-view table");
+    if (table) {
+      const heads = [...table.querySelectorAll("thead th")];
+      const keep = heads.map((th, k) => k === 0 || !q || (th.textContent + " " + (th.title || "")).toLowerCase().includes(q));
+      table.querySelectorAll("tr").forEach((tr) => [...tr.children].forEach((cell, k) => { cell.hidden = !keep[k]; }));
+    }
+  }
+  document.addEventListener("input", (e) => { if (e.target.classList && e.target.classList.contains("var-search")) filterVars(e.target.closest(".dataset-card")); });
   // Data view: the first rows of a file, the header fixed while scrolling (the rows stay on this computer)
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-view]");
@@ -1445,12 +1507,12 @@
       dataBox.innerHTML = `<p class="hint" style="margin:8px 0 6px">The first ${d.rows.length.toLocaleString()} of ${(d.total_rows || d.rows.length).toLocaleString()} rows. Column names as the model sees them (hover for the original name).</p>
         <div class="table-wrap data-grid"><table class="data"><thead><tr><th class="rownum">#</th>${d.columns.map((c, i) => `<th title="${esc(d.originals[i])}">${esc(c)}</th>`).join("")}</tr></thead>
         <tbody>${d.rows.map((r, i) => `<tr><td class="rownum">${i + 1}</td>${r.map((v) => `<td>${v == null ? '<span class="muted">·</span>' : esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-      dataBox.dataset.loaded = "1";
+      dataBox.dataset.loaded = "1"; filterVars(card);
     } catch (err) { dataBox.innerHTML = `<div class="note is-error">${esc(err.message)}</div>`; }
   });
 
   // ---------- Step 3 ----------
-  // The analysis plan and code use the prepared dataset (Step 3); the preparation itself uses the raw files
+  // The analysis plan and code use the preprocessed dataset (Step 3); the preparation itself uses the raw files
   const insightKeys = () => [...document.querySelectorAll('input[name="insight"]:checked')].map((i) => i.value);
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
   function settings(profileId) {
@@ -1711,16 +1773,16 @@
     }
     return true;
   }
-  // The data Steps 4 and 6 can use: the prepared data from Step 3, any loaded file as it is, or (Step 6) the data behind the results
+  // The data Steps 4 and 6 can use: the preprocessed data from Step 3, any loaded file as it is, or (Step 6) the data behind the results
   function dataChoices(sel, withResults) {
     const opts = [];
     if (withResults && S.applied) opts.push(["results", "The data behind the Step 4 results"]);
     if (S.own) opts.push(["own", `Your cleaned file: ${S.own.source} (${S.own.prepared_rows.toLocaleString()} rows)`]);
-    if (S.cleaned) opts.push(["prep", "The prepared data from Step 3"]);
+    if (S.cleaned) opts.push(["prep", "The preprocessed data from Step 3"]);
     (S.profile ? S.profile.datasets.filter((x) => !x.error) : []).forEach((x) => opts.push(["file:" + x.file, `${x.file} as it is`]));
     // cleaned data from earlier analyses of this folder (files only used "as it is" are the files above)
     (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
-      opts.push(["run:" + e.run_dir, `Prepared earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
+      opts.push(["run:" + e.run_dir, `Preprocessed earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
     if (!opts.length) opts.push(["", withResults ? "Choose the data for the charts…" : "Choose the data to analyse…"]);   // so choosing a file fires a change
     opts.push(["pick", "A cleaned file I already have… (choose it)"]);
     const keep = sel.value;
@@ -1780,7 +1842,7 @@
   const cleaningKeys = () => [...document.querySelectorAll("#cleaningBox input:checked")].map((i) => i.value);
   const LANG_NAME = { python: "Python", r: "R", stata: "Stata", spss: "SPSS" };
   const prepStata = () => $("#prepStataPath").value || $("#stataPath").value || null;
-  // 3.4 Draft the preparation plan -> 3.5 review and approve it -> 3.6 code written from the approved plan
+  // 3.4 Draft the preprocessing plan -> 3.5 review and approve it -> 3.6 code written from the approved plan
   const lines = (id) => $(id).value.split("\n").map((x) => x.trim()).filter(Boolean);
   function readPrep() {
     return { combine: $("#prepCombine").value, steps: lines("#prepSteps"), new_variables: lines("#prepNew"), exclusions: lines("#prepExcl") };
@@ -1812,7 +1874,7 @@
     S.prepApproved = prep;
     const lang = radio("prepLanguage");
     const parquet = S.profile.datasets.filter((x) => !x.error && x.ext === ".parquet");
-    if (lang !== "python" && parquet.length) { alert(`${LANG_NAME[lang]} cannot read Parquet files (${parquet.map((x) => x.file).join(", ")}). Choose Python for the preparation.`); return; }
+    if (lang !== "python" && parquet.length) { alert(`${LANG_NAME[lang]} cannot read Parquet files (${parquet.map((x) => x.file).join(", ")}). Choose Python for the preprocessing.`); return; }
     const reuse = $("#overwrite").checked && S.prepGen && !S.prepGen.skipped ? S.prepGen.run_dir : "";   // overwrite: same folder
     S.prepGen = null; S.prep = null; resetPrepared();
     $("#pgenWait").hidden = true;
@@ -1829,10 +1891,10 @@
   function renderPrepCode(r) {
     S.prepGen = r; localStorage.setItem("lasda_last_run", r.run_dir);
     $("#pgenCard").className = "status-card is-success";
-    $("#pgenTitle").textContent = r.tested ? "Preparation code ready" : "SPSS syntax written (not tested)";
+    $("#pgenTitle").textContent = r.tested ? "Preprocessing code ready" : "SPSS syntax written (not tested)";
     $("#pgenStage").textContent = `${LANG_NAME[r.language]} · ${r.attempts} attempt(s) · saved in ${r.run_dir}`;
     $("#pgenProgress").firstElementChild.style.width = "100%";
-    $("#pgenResult").innerHTML = `<div class="result-actions"><button type="button" class="btn-download" data-download="${esc(r.script)}">Download the preparation code</button></div>` + (r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 4 (A cleaned file I already have).</div>');
+    $("#pgenResult").innerHTML = `<div class="result-actions"><button type="button" class="btn-download" data-download="${esc(r.script)}">Download the preprocessing code</button></div>` + (r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 4 (A cleaned file I already have).</div>');
     if (r.prep && $("#prepPlanEditor").hidden) renderPrepPlan(r.prep);
     $("#prepCode").value = r.code; $("#prepCodeBox").hidden = false;
     $("#prepApplyBtn").disabled = false; $("#pgenWait").hidden = true; $("#prepGenBtn").hidden = false;
@@ -1881,9 +1943,9 @@
     if (r.skipped && S.pendingOwn) S.own = r;
     refreshDataChoices(S.pendingOwn ? "own" : r.skipped ? "file:" + r.source : "prep");
     $("#prepCard").className = "status-card is-success";
-    $("#prepTitle").textContent = r.skipped ? "Using the file as it is" : "Prepared data ready";
+    $("#prepTitle").textContent = r.skipped ? "Using the file as it is" : "Preprocessed data ready";
     const nvars = (r.prepared_profile.datasets[0] || { columns: [] }).columns.length;
-    $("#prepStage").textContent = `${r.raw_rows.toLocaleString()} rows in the data files → ${r.prepared_rows.toLocaleString()} rows and ${nvars} variables in the prepared data` +
+    $("#prepStage").textContent = `${r.raw_rows.toLocaleString()} rows in the data files → ${r.prepared_rows.toLocaleString()} rows and ${nvars} variables in the preprocessed data` +
       (r.code_edited ? " · your edits were applied" : "");
     $("#prepProgress").firstElementChild.style.width = "100%";
     const log = (r.prep_log || []).length > 1 ? `<div class="table-wrap"><table class="data"><thead><tr>${r.prep_log[0].map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${r.prep_log.slice(1, 16).map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : "";
@@ -1891,18 +1953,18 @@
     $("#prepResult").innerHTML = `${log}
       ${r.data_flags.length ? `<div class="note is-warn"><b>LASDA's checks of the cleaned data:</b>${bullets(r.data_flags)}<span class="hint">Fix them in the instructions or the code and apply again, or go on if they are expected.</span></div>` : `<div class="note is-success">LASDA's checks of the cleaned data found nothing to fix.</div>`}
       <div class="result-actions">
-        <button type="button" data-open="${esc(r.script)}">Open the preparation code</button>
+        <button type="button" data-open="${esc(r.script)}">Open the preprocessing code</button>
       </div>
-      <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: View or Download Prepared Data above; ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) is in ${esc(r.run_dir)}. Otherwise go on to Step 4.</p>`;
-    $("#dataPreview").hidden = true; $("#previewDataBtn").textContent = "View Prepared Data";
+      <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: View or Download Preprocessed Data above; ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) is in ${esc(r.run_dir)}. Otherwise go on to Step 4.</p>`;
+    $("#dataPreview").hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data";
     $("#previewDataBtn").disabled = false; $("#downloadDataBtn").disabled = false;
     $("#previewDataBtn").onclick = () => {
       const box = $("#dataPreview");
-      if (!box.hidden) { box.hidden = true; $("#previewDataBtn").textContent = "View Prepared Data"; return; }
+      if (!box.hidden) { box.hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data"; return; }
       box.innerHTML = previewTable(r.preview || { columns: [], rows: [], n_rows: 0 });
-      box.hidden = false; $("#previewDataBtn").textContent = "Hide the prepared data";
+      box.hidden = false; $("#previewDataBtn").textContent = "Hide the preprocessed data";
     };
-    $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_prepared_data.csv");
+    $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_preprocessed_data.csv");
     if (r.skipped) $("#prepApplyBtn").disabled = !S.prepGen;
     done(3, true); unlock(4); checkLanguage("language", "analysis");
     warm(plannerConfig());   // the local model drafts the analysis plan next
@@ -1936,9 +1998,9 @@
   }
   // One follower for every long job: progress bar, step list, live log, stop. card = the DOM prefix it shows in.
   const JOB_UI = {
-    pgen: { card: "pgen", step: 3, title: "Writing the preparation code", stopped: "Stopped", failedTitle: "The preparation code could not be written", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
-    prep: { card: "prep", step: 3, title: "Preparing the data", stopped: "Data preparation stopped", failedTitle: "The data could not be prepared", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
-    pfix: { card: "prep", step: 3, title: "Fixing the preparation code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
+    pgen: { card: "pgen", step: 3, title: "Writing the preprocessing code", stopped: "Stopped", failedTitle: "The preprocessing code could not be written", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
+    prep: { card: "prep", step: 3, title: "Preprocessing the data", stopped: "Preprocessing stopped", failedTitle: "The data could not be preprocessed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
+    pfix: { card: "prep", step: 3, title: "Fixing the preprocessing code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
     gfix: { card: "gen", step: 4, title: "Fixing one part of the code", stopped: "Stopped", failedTitle: "That part could not be fixed", btn: "#genBtn", stop: "#genStopBtn" },
     gen: { card: "gen", step: 4, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
     apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
@@ -1968,11 +2030,12 @@
       if (d.status !== "done") {
         card.className = "status-card is-error";
         $(`#${c}Title`).textContent = d.status === "stopped" ? ui.stopped : ui.failedTitle;
-        $(`#${c}Result`).innerHTML = `<pre class="note is-error" style="white-space:pre-wrap;font:inherit">${esc(d.error || "Stopped by you.")}</pre>`;
+        $(`#${c}Result`).innerHTML = d.status === "stopped" ? `<div class="note">Stopped by you.</div>`
+          : `<div class="note is-error error-box" role="alert"><b>What went wrong</b><pre>${esc(d.error || "Unknown error")}</pre></div>`;
       }
     } catch (e) {
       card.className = "status-card is-error"; $(`#${c}Title`).textContent = "Lost contact with the LASDA Helper";
-      $(`#${c}Result`).innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
+      $(`#${c}Result`).innerHTML = `<div class="note is-error error-box" role="alert"><b>What went wrong</b><pre>${esc(e.message)}</pre></div>`;
     }
     $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
     localStorage.removeItem("lasda_job");
@@ -1998,7 +2061,7 @@
     } catch (e) {
       const card = $(`#${c}Card`);
       card.hidden = false; card.className = "status-card is-error"; $(`#${c}Title`).textContent = "Could not start";
-      $(`#${c}Result`).innerHTML = `<div class="note is-error">${esc(e.message)}</div>`;
+      $(`#${c}Result`).innerHTML = `<div class="note is-error error-box" role="alert"><b>What went wrong</b><pre>${esc(e.message)}</pre></div>`;
     }
   }
   async function generateCode() {
@@ -2107,7 +2170,7 @@
     if (!last || S.prepGen || S.prep || localStorage.getItem("lasda_job")) return;
     let r;
     try { r = await api("/analysis/resume", { run_dir: last }); } catch (e) { localStorage.removeItem("lasda_last_run"); return; }
-    const stage = r.applied ? "results ready" : r.gen ? "analysis code written" : r.plan ? "analysis plan drafted" : r.prep ? "data prepared" : "preparation code written";
+    const stage = r.applied ? "results ready" : r.gen ? "analysis code written" : r.plan ? "analysis plan drafted" : r.prep ? "data preprocessed" : "preprocessing code written";
     const box = $("#resumeBox");
     box.innerHTML = `<span><b>Continue your last analysis?</b> ${esc(r.name)}: ${esc(stage)}. <span class="hint" style="margin:0">${esc(r.run_dir)}</span></span>
       <button type="button" class="btn-primary" id="resumeBtn">Continue</button><button type="button" id="resumeNoBtn">Start a new one</button>`;
@@ -2291,7 +2354,7 @@
   function applyLanguage() {
     $("#stataBox").hidden = radio("language") !== "stata"; $("#prepStataBox").hidden = radio("prepLanguage") !== "stata";
   }
-  // Is the chosen language ready on this computer? (Step 3: the preparation language; Step 4: the analysis language)
+  // Is the chosen language ready on this computer? (Step 3: the preprocessing language; Step 4: the analysis language)
   async function checkLanguage(name, stage) {
     const note = $(name === "prepLanguage" ? "#prepLangNote" : "#langNote");
     const lang = radio(name);
@@ -2306,7 +2369,7 @@
     applyLanguage();
     if (name === "prepLanguage") {
       checkLanguage("prepLanguage", "prep");
-      if (S.prepGen && !S.prepGen.skipped) setNote($("#prepLangNote"), "You changed the language: generate the preparation code again.", "warn");
+      if (S.prepGen && !S.prepGen.skipped) setNote($("#prepLangNote"), "You changed the language: generate the preprocessing code again.", "warn");
     } else {
       checkLanguage("language", "analysis");
       if (S.gen) { S.gen = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true; done(4, false);

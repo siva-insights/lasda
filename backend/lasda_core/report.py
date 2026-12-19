@@ -198,7 +198,7 @@ def _is_data_part(name):
 def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flagged):
     """Part 1: how the files became the cleaned dataset (Step 3) and LASDA's checks of it."""
     from .engine import table_cell
-    _heading(doc, "Part 1: Data preparation")
+    _heading(doc, "Part 1: Data preprocessing")
     if raw_prof and raw_prof.get("datasets"):
         frows = [["Data file", "Rows", "Columns"]]
         for d in raw_prof["datasets"]:
@@ -211,7 +211,7 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
         doc.add_paragraph(prep.get("combine", "The data file was used as it is."))
     else:
         lang = codegen_label(state.get("language"))
-        doc.add_paragraph().add_run(f"Data preparation plan (from the researcher's instructions; code in {lang})").bold = True
+        doc.add_paragraph().add_run(f"Data preprocessing plan (from the researcher's instructions; code in {lang})").bold = True
         if state.get("prep_instructions"):
             doc.add_paragraph().add_run("The researcher's instructions").italic = True
             _verbatim(doc, state["prep_instructions"])
@@ -223,16 +223,16 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
                 for x in items:
                     doc.add_paragraph(str(x), style="List Bullet")
         if state.get("summary"):
-            doc.add_paragraph(f"Preparation code: {state['summary']}", style="List Bullet")
+            doc.add_paragraph(f"Preprocessing code: {state['summary']}", style="List Bullet")
         if state.get("code_edited"):
-            doc.add_paragraph("The researcher edited the generated preparation code before applying it.").runs[0].italic = True
+            doc.add_paragraph("The researcher edited the generated preprocessing code before applying it.").runs[0].italic = True
     if state.get("applied_at"):
-        doc.add_paragraph(f"The preparation was applied on {state['applied_at']}.").runs[0].italic = True
+        doc.add_paragraph(f"The preprocessing was applied on {state['applied_at']}.").runs[0].italic = True
     doc.add_paragraph(f"The cleaned dataset has {state.get('prepared_rows', 0):,} rows (see the data files above for "
                       "the rows in each file).")
     log = state.get("prep_log") or []
     if len(log) > 1:
-        doc.add_paragraph().add_run("Preparation log").bold = True
+        doc.add_paragraph().add_run("Preprocessing log").bold = True
         _table(doc, [log[0]] + [[table_cell(c) for c in r] for r in log[1:31]])
     if prepared and prepared.get("datasets"):
         d = prepared["datasets"][0]
@@ -345,7 +345,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     if narrative.get("methods"):
         _para(doc, narrative["methods"], allowed, flagged)
     if plan.get("data_preparation"):
-        doc.add_paragraph().add_run("Data preparation (approved plan)").bold = True
+        doc.add_paragraph().add_run("Data preprocessing (approved plan)").bold = True
         for line in str(plan["data_preparation"]).splitlines():
             if line.strip():
                 doc.add_paragraph(line.strip(), style="List Bullet")

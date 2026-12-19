@@ -28,7 +28,22 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (charts in the plan, report templates, Step 6 dashboard)
+## Done in the last block (helper/page version check, wording, Step 2 tools)
+
+- Siva's "Draft the preparation plan: not found": the installed helper (build-23) was older than the page (it checked
+  for updates every 6 h and said up to date). Now: the helper reports `api` (config.API_LEVEL = 31) in /health; the
+  page (REQUIRED_API) shows a banner "Your LASDA Helper is older than this page" with "Update the helper now",
+  asks it to check at once, and a 404 says the helper needs updating. Update check every hour; "Update now" checks
+  first if needed. **Raise API_LEVEL and REQUIRED_API together whenever the page uses a new endpoint.**
+- Lead rewritten (what you get; local = free, offline, private); the "?" keeps only "how the numbers stay honest".
+- Validate: small chips while checking, then one green "✓✓ Setup validated" (Show the checks).
+- Overwrite option hidden (commented out in the page; outputs are overwritten; code kept).
+- Step 2 file list: Preview (left), Use for preprocessing / analysis (right), select-all boxes in the headers (start
+  empty, show "some"), "Find a variable" search per preview (filters Variable view rows and Data view columns).
+- "Prepare" -> "Preprocess" in everything the user reads (page, report, messages); folder names unchanged.
+- Errors: a small "What went wrong" box with the real message (scrolls when long).
+
+## Block before (charts in the plan, report templates, Step 6 dashboard)
 
 - Steps now: 1 Setup, 2 Data, 3 Prepare, 4 Analysis, 5 Report, 6 Interactive dashboard. The old Visualise step
   (ask-for-charts, Streamlit dashboard) is gone: `charts.py`, `dashboards.py`, `lasda_dashboard.py` removed;

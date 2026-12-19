@@ -192,6 +192,8 @@ def install(quit_app, busy_jobs):
     if kind is None:
         STATE.update(status="manual", message=target)
         return
+    if not STATE.get("release"):   # "Update now" before any check: look for the release first
+        refresh()
     asset = ((STATE.get("release") or {}).get("assets") or {}).get(MAC_ASSET if kind == "mac" else WINDOWS_ASSET)
     if not asset:
         STATE.update(status="manual", message="The new version's file was not found in the release.")
@@ -213,7 +215,7 @@ def install(quit_app, busy_jobs):
     threading.Thread(target=run, daemon=True).start()
 
 
-def background_loop(quit_app, busy_jobs, every_hours=6):
+def background_loop(quit_app, busy_jobs, every_hours=1):
     """Check at start and every few hours; with automatic updates on, install as soon as nothing is running."""
     def loop():
         last = 0

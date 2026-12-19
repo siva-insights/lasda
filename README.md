@@ -25,7 +25,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    2.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
    other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
-3. **Prepare the data.** 3.1 *Is your data ready to analyse?* **Ready to analyse** uses the file as it is (Step 4);
+3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* **Ready to analyse** uses the file as it is (Step 4);
    **Needs preparing** opens: 3.2 the preparation code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
    3.4 your instruction in plain words → **Draft the preparation plan**, 3.5 review and edit the plan → **Approve plan &
    generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the prep code** →
@@ -56,7 +56,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 Charts for the report go in Step 4: **Charts you want** (4.4) become plan items C1, C2, ... (4.5) that the code model
 draws with the analysis.
 
-**No step depends on another.** Start where you need to: clean data only (Steps 2-3), analyse a file as it is (Steps
+**No step depends on another.** Start where you need to: preprocess data only (Steps 2-3), analyse a file as it is (Steps
 2 and 4), chart a file straight away (Steps 2 and 5), or analyse a cleaned file you already have: Step 4, **Data to
 analyse → A cleaned file I already have** (no Step 2 or 3; your hypotheses, if any, go in Step 2). Each button checks what it needs: the models are validated
 when first needed, and a file you have not cleaned is used as it is.

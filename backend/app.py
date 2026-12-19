@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
 from lasda_core import analysis_info, codegen, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
-from lasda_core.config import ALLOWED_ORIGINS, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
+from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
 try:
@@ -85,7 +85,7 @@ def _update_view():
 
 @app.get("/health")
 def health():
-    return {"helper_running": True, "app": "LASDA Helper", "version": LASDA_VERSION,
+    return {"helper_running": True, "app": "LASDA Helper", "version": LASDA_VERSION, "api": API_LEVEL,
             "build_commit": BUILD_COMMIT, "build_date": BUILD_DATE,
             "platform": "mac" if IS_MAC else "windows" if IS_WINDOWS else "linux", "update": _update_view(),
             "busy": [j.kind for j in busy_jobs()]}
@@ -543,7 +543,7 @@ def prep_generate(req: PrepGenerateRequest):
     except Exception as e:
         _fail(e)
     if req.prep_language not in codegen.EXT:
-        _fail("Unknown preparation language.")
+        _fail("Unknown preprocessing language.")
     prof = _profile(req.profile_id)
     interp = _writer(req, cfg)
     reuse = _lasda_dir(req.reuse_dir) if req.reuse_dir else None
@@ -584,7 +584,7 @@ def _lasda_dir(run_dir):
     """Only folders LASDA made: the page names them, LASDA writes code there and runs it."""
     p = Path(run_dir or "")
     if not run_dir or not (p / engine.PREP_DIR / "lasda_log" / "prepare.json").exists():
-        _fail("Unknown analysis folder. Generate the preparation code in Step 3 first.")
+        _fail("Unknown analysis folder. Generate the preprocessing code in Step 3 first.")
     return str(p)
 
 
