@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (LASDA Helper chat on the page)
+Last updated: 2026-12-18 (Bunny, the help chat on the page)
 
 ## Where things stand
 
@@ -20,7 +20,7 @@ GitHub releases `build-<n>` (the helper updates itself from them, checked hourly
 6. **Interactive dashboard**: 6.1 data, 6.2 instruction, 6.3 plan, 6.4 dashboard.py, 6.5 Build / View / Download
    (one offline dashboard.html with plotly.js inside).
 
-Plus the **LASDA Helper chat** (button at the bottom right of the page): answers questions from LASDA's own docs and code.
+Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the page): answers questions from LASDA's own docs and code.
 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
@@ -40,8 +40,10 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   stale "preparation" wording in README fixed. API_LEVEL / REQUIRED_API = 32.
 - Tested with gemma4:e2b: correct answers for getting started, privacy, the "not found" error, dashboard sharing,
   descriptive vs exploratory, an error shown on the page; axe 0 (desktop and phone); 88+ tests pass.
-- Name clash to raise with Siva: the chat and the desktop app are both "LASDA Helper" (`assistant.NAME` and the
-  page's chat labels; e.g. "Ask LASDA").
+- Siva named the chat **Bunny**: an original rabbit drawing (SVG in index.html) that hops, waves an ear, blinks and
+  twitches its nose twice on arrival, then rests (none with reduced motion); the greeting bubble above it changes every
+  4.5 s ("Hi, I'm Bunny!", "Need a hand?", ...), hidden on phones. `assistant.NAME = "Bunny"`; the prompt tells the
+  model that "the LASDA Helper" is the desktop app.
 
 ## Block before (helper/page version check, wording, Step 2 tools)
 

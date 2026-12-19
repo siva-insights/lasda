@@ -58,7 +58,7 @@ Fix it with the model (`repair_code`) appears when an edited script fails; **Fix
 | `lasda_core/env_manager.py`, `components.py` | Installing LASDA's Python and packages on demand; detecting R, Stata, SPSS, Ollama |
 | `lasda_core/analysis_info.py` | Download Analysis Info / Load Analysis Config (a Word file with every input) |
 | `lasda_core/updater.py` | The helper updating itself |
-| `lasda_core/assistant.py` | The LASDA Helper chat on the page: finds the relevant parts of these docs, the page and the code, and answers with the interpretation model |
+| `lasda_core/assistant.py` | Bunny, the help chat on the page (the rabbit at the bottom right): finds the relevant parts of these docs, the page and the code, and answers with the interpretation model |
 | `backend/tests/` | Tests (pytest); the pipeline tests use a stand-in model, so no LLM is needed |
 
 ## What an analysis leaves on disk

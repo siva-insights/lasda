@@ -1,4 +1,4 @@
-"""The LASDA Helper chat: answers questions about LASDA from LASDA's own documentation and code.
+"""Bunny, the help chat on the page: answers questions about LASDA from LASDA's own documentation and code.
 
 For each question it picks the most relevant parts of the sources (README, HOW_IT_WORKS, the page, the helper window,
 the Python code and the statistics library) by word overlap (BM25), and gives them to the interpretation model with
@@ -13,12 +13,12 @@ from pathlib import Path
 
 from .llm import chat
 
-NAME = "LASDA Helper"   # the chat's name on the page (one place to change it)
+NAME = "Bunny"   # the chat's name on the page (the page's chat labels say it too)
 
-SYSTEM = f"""You are {NAME}, the assistant inside LASDA (LLM Assisted Systematic Data Analysis), a tool that turns a
+SYSTEM = f"""You are {NAME}, the friendly help chat inside LASDA (LLM Assisted Systematic Data Analysis), a tool that turns a
 researcher's data and questions into a checked analysis, a Word report and an interactive dashboard. You answer
 questions about using LASDA and about how it works, using ONLY the excerpts of LASDA's own documentation and code
-given below. Rules:
+given below. "The LASDA Helper" is the desktop app the page works through, not you. Rules:
 - Answer for a researcher, in plain words: name the step, the part (e.g. 4.5) and the button to use. Mention files,
   functions or code only when the user asks how something is built.
 - Be correct and specific; if the excerpts do not answer the question, say so plainly and suggest raising an issue

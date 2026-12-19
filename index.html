@@ -453,9 +453,31 @@
     .list-title { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 2px; font-weight: 650; }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
     /* ---------- Chat: answers questions about LASDA from LASDA's own documentation and code ---------- */
-    #chatButton { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 900; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 14px; border-radius: var(--r-full); border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3); }
-    @media (hover: hover) and (pointer: fine) { #chatButton:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
+    #chatLauncher { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    #chatLauncher[hidden] { display: none; }
+    #chatBubble { position: relative; padding: 6px 12px; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 20px -8px rgba(16, 24, 40, 0.25); font-size: var(--text-sm); font-weight: 600; cursor: pointer; user-select: none; }
+    #chatBubble::after { content: ""; position: absolute; right: 24px; bottom: -6px; width: 10px; height: 10px; background: var(--surface); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg); }
+    /* The greeting changes every few seconds: it dims briefly rather than blanking, so the bubble is never empty */
+    #chatBubbleText { display: inline-block; min-width: 9.5em; text-align: center; transition: opacity 200ms var(--ease-out); }
+    #chatBubbleText.fading { opacity: 0.3; transition-duration: 140ms; }
+    #chatButton { width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06); display: flex; align-items: center; justify-content: center; overflow: hidden; transition: transform 140ms var(--ease-out); }
+    #chatButton:active { transform: scale(0.96); }
+    @media (hover: hover) and (pointer: fine) { #chatButton:hover { background: var(--accent-soft-2); border-color: #fff; box-shadow: 0 8px 22px -4px rgba(16, 24, 40, 0.34), 0 0 0 1px rgba(16, 24, 40, 0.08); } }
     #chatButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    /* Bunny says hello on arrival: a hop, an ear wave, a blink and a nose twitch, twice, then rests (no endless motion) */
+    .bunny-body { transform-box: fill-box; transform-origin: 50% 100%; animation: bunnyHop 9s var(--ease-out) 1.2s 2 both; }
+    .bunny-ear-left { transform-box: fill-box; transform-origin: 60% 95%; animation: bunnyEarWave 9s ease-in-out 2.4s 2 both; }
+    .bunny-ear-right { transform-box: fill-box; transform-origin: 40% 95%; animation: bunnyEarFlop 9s ease-in-out 4.2s 2 both; }
+    .bunny-eyes { transform-box: fill-box; transform-origin: center; animation: bunnyBlink 6s 1s 3 both; }
+    .bunny-nose { transform-box: fill-box; transform-origin: 50% 30%; animation: bunnyNose 4.5s ease-in-out 0.6s 4 both; }
+    @keyframes bunnyHop { 0%, 16%, 100% { transform: translateY(0) scale(1, 1); } 3% { transform: translateY(1px) scale(1.04, 0.95); } 7% { transform: translateY(-4px) scale(0.98, 1.03); } 11% { transform: translateY(0) scale(1.03, 0.97); } 13.5% { transform: translateY(0) scale(1, 1); } }
+    @keyframes bunnyEarWave { 0%, 20%, 100% { transform: rotate(0deg); } 5% { transform: rotate(-14deg); } 10% { transform: rotate(6deg); } 15% { transform: rotate(-8deg); } }
+    @keyframes bunnyEarFlop { 0%, 22%, 100% { transform: rotate(0deg); } 6% { transform: rotate(28deg); } 16% { transform: rotate(28deg); } }
+    @keyframes bunnyBlink { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(0.1); } }
+    @keyframes bunnyNose { 0%, 70%, 100% { transform: translateY(0) scale(1); } 75% { transform: translateY(-0.6px) scale(1.06); } 80% { transform: translateY(0) scale(1); } 85% { transform: translateY(-0.6px) scale(1.06); } 90% { transform: translateY(0) scale(1); } }
+    @media (prefers-reduced-motion: reduce) { .bunny-body, .bunny-ear-left, .bunny-ear-right, .bunny-eyes, .bunny-nose { animation: none; } #chatBubbleText { transition: none; } }
+    .chat-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--accent-soft-2); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+    #chatPanel header .chat-head { display: flex; align-items: center; gap: 10px; }
     #chatPanel { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 901; width: min(390px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 40px)); display: flex; flex-direction: column; overflow: hidden; font-size: var(--text-md); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: 0 20px 48px -12px rgba(16, 24, 40, 0.35), 0 0 0 1px rgba(16, 24, 40, 0.05); }
     #chatPanel[hidden] { display: none; }
     #chatPanel header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
@@ -482,7 +504,7 @@
     @media (hover: hover) and (pointer: fine) { #chatForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     #chatFooter { flex: none; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.45; color: var(--text-3); }
     @media (min-width: 1180px) { body.chat-open main { padding-right: 410px; } }
-    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatButton { right: 12px; bottom: 12px; } #chatButton .chat-btn-text { display: none; } #chatButton { padding: 0 13px; } }
+    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 52px; height: 52px; min-height: 52px; } #chatButton svg { width: 46px; height: 46px; } }
     @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
     main { padding-bottom: 72px; }
   </style>
@@ -1154,17 +1176,70 @@
     <p class="footer">LASDA · Siva Shanmugam Mariappan · Licensed under the <a href="https://github.com/siva-insights/lasda/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/siva-insights/lasda">Source on GitHub</a></p>
   </main>
 
-  <!-- Chat: questions about LASDA, answered from LASDA's own documentation and code (lasda_core/assistant.py) -->
-  <button type="button" id="chatButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.4v.3"/><path d="M12 16.5h.01"/></svg>
-    <span class="chat-btn-text">Ask LASDA Helper</span>
-  </button>
+  <!-- Bunny, the help chat: questions about LASDA, answered from LASDA's own documentation and code (lasda_core/assistant.py) -->
+  <div id="chatLauncher">
+    <div id="chatBubble" aria-hidden="true"><span id="chatBubbleText">Hi, I'm Bunny!</span></div>
+    <button type="button" id="chatButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel" aria-label="Ask Bunny, LASDA's help chat" title="Ask Bunny, LASDA's help chat">
+    <svg width="54" height="54" aria-hidden="true" focusable="false" viewBox="6 2 48 52">
+      <g class="bunny-body">
+        <g class="bunny-ear-left">
+          <ellipse cx="22.5" cy="17" rx="5.8" ry="13.5" transform="rotate(-14 22.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
+          <ellipse cx="22.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(-14 22.5 30)" fill="#f6b3c3"/>
+        </g>
+        <g class="bunny-ear-right">
+          <ellipse cx="37.5" cy="17" rx="5.8" ry="13.5" transform="rotate(16 37.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
+          <ellipse cx="37.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(16 37.5 30)" fill="#f6b3c3"/>
+        </g>
+        <ellipse cx="30" cy="39" rx="15.5" ry="13.5" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
+        <circle cx="20.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
+        <circle cx="39.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
+        <g class="bunny-eyes">
+          <circle cx="24" cy="37" r="2.9" fill="#1e293b"/>
+          <circle cx="36" cy="37" r="2.9" fill="#1e293b"/>
+          <circle cx="25" cy="36" r="1" fill="#fff"/>
+          <circle cx="37" cy="36" r="1" fill="#fff"/>
+        </g>
+        <g class="bunny-nose">
+          <path d="M27.8 41.3 Q30 40.4 32.2 41.3 Q31.4 43.1 30 43.4 Q28.6 43.1 27.8 41.3 Z" fill="#e8718b"/>
+          <path d="M30 43.4 V45 M30 45 Q28.3 46.8 26.6 45.6 M30 45 Q31.7 46.8 33.4 45.6" fill="none" stroke="#8a5560" stroke-width="1.1" stroke-linecap="round"/>
+          <path d="M18 40.5 L11.5 39.2 M18 42.2 L11.8 42.6 M42 40.5 L48.5 39.2 M42 42.2 L48.2 42.6" stroke="#b9aca2" stroke-width="0.8" stroke-linecap="round"/>
+        </g>
+      </g>
+    </svg>
+    </button>
+  </div>
   <div id="chatPanel" role="dialog" aria-labelledby="chatTitle" hidden>
     <header>
-      <h2 id="chatTitle">LASDA Helper<span class="chat-sub">Answers from LASDA's own guide and code</span></h2>
+      <span class="chat-head"><span class="chat-avatar"><svg width="30" height="30" aria-hidden="true" focusable="false" viewBox="6 2 48 52">
+  <g>
+    <g>
+      <ellipse cx="22.5" cy="17" rx="5.8" ry="13.5" transform="rotate(-14 22.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
+      <ellipse cx="22.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(-14 22.5 30)" fill="#f6b3c3"/>
+    </g>
+    <g>
+      <ellipse cx="37.5" cy="17" rx="5.8" ry="13.5" transform="rotate(16 37.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
+      <ellipse cx="37.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(16 37.5 30)" fill="#f6b3c3"/>
+    </g>
+    <ellipse cx="30" cy="39" rx="15.5" ry="13.5" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
+    <circle cx="20.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
+    <circle cx="39.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
+    <g>
+      <circle cx="24" cy="37" r="2.9" fill="#1e293b"/>
+      <circle cx="36" cy="37" r="2.9" fill="#1e293b"/>
+      <circle cx="25" cy="36" r="1" fill="#fff"/>
+      <circle cx="37" cy="36" r="1" fill="#fff"/>
+    </g>
+    <g>
+      <path d="M27.8 41.3 Q30 40.4 32.2 41.3 Q31.4 43.1 30 43.4 Q28.6 43.1 27.8 41.3 Z" fill="#e8718b"/>
+      <path d="M30 43.4 V45 M30 45 Q28.3 46.8 26.6 45.6 M30 45 Q31.7 46.8 33.4 45.6" fill="none" stroke="#8a5560" stroke-width="1.1" stroke-linecap="round"/>
+      <path d="M18 40.5 L11.5 39.2 M18 42.2 L11.8 42.6 M42 40.5 L48.5 39.2 M42 42.2 L48.2 42.6" stroke="#b9aca2" stroke-width="0.8" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg></span>
+        <h2 id="chatTitle">Bunny<span class="chat-sub">LASDA's help chat</span></h2></span>
       <span>
         <button type="button" id="chatClear" title="Start a new chat" aria-label="Start a new chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3.1-6.3"/><path d="M20 5v5h-5"/></svg></button>
-        <button type="button" id="chatClose" title="Close" aria-label="Close the LASDA Helper chat"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        <button type="button" id="chatClose" title="Close" aria-label="Close Bunny"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </span>
     </header>
     <div id="chatMessages" aria-live="polite"></div>
@@ -1172,7 +1247,7 @@
       <textarea id="chatInput" rows="1" placeholder="Ask about a step, a button or an error" aria-label="Your question"></textarea>
       <button type="submit" id="chatSend">Send</button>
     </form>
-    <p id="chatFooter">Runs through the LASDA Helper app with your interpretation model (Step 1). It sees which steps are done and any error on the page, never your data or API key. With a local model nothing leaves this computer.</p>
+    <p id="chatFooter">Bunny works through the LASDA Helper app with your interpretation model (Step 1). It sees which steps are done and any error on the page, never your data or API key. With a local model nothing leaves this computer.</p>
   </div>
 
   <script>
@@ -2759,7 +2834,7 @@
   document.querySelectorAll(".status-title").forEach((el) => el.setAttribute("role", "status"));
   updateNamePreview();
   showUpdateStamps();
-  // ---------- Chat: LASDA Helper answers questions from LASDA's own documentation and code ----------
+  // ---------- Bunny, the help chat: answers questions from LASDA's own documentation and code ----------
   const CHAT = { history: [], busy: false };
   function chatPageState() {   // what the chat may know about the page: steps, models, errors; never data or keys
     const lines = [];
@@ -2799,7 +2874,7 @@
   }
   function chatWelcome() {
     $("#chatMessages").innerHTML = "";
-    chatAdd("bot", "<p>Hi! I'm the LASDA Helper. Ask me how to use a step, what an option means, or why something failed. I answer from LASDA's own guide and code.</p>");
+    chatAdd("bot", "<p>Hi! I'm Bunny, LASDA's help chat. Ask me how to use a step, what an option means, or why something failed. I answer from LASDA's own guide and code.</p>");
     const starters = ["How do I get started?", "What does each step do?", "Is my data sent anywhere?"];
     if (document.querySelector(".error-box")) starters.unshift("Why did my step fail?");
     const wrap = chatAdd("info", `<div class="chat-starters">${starters.map((q) => `<button type="button">${esc(q)}</button>`).join("")}</div>`);
@@ -2810,10 +2885,10 @@
     if (!question || CHAT.busy) return;
     chatAdd("user", esc(question));
     $("#chatInput").value = "";
-    if (!S.helper) { chatAdd("info is-error", "The chat runs through the LASDA Helper app. Open it first (Step 1.1), then ask again."); return; }
+    if (!S.helper) { chatAdd("info is-error", "Bunny works through the LASDA Helper app. Open the app first (Step 1.1), then ask again."); return; }
     const writer = writerConfig();
-    if (!writer.model) { chatAdd("info is-error", "Choose a model in Step 1 first: the chat uses your interpretation model."); return; }
-    if (writer.provider !== "ollama" && !writer.api_key) { chatAdd("info is-error", "Paste your API key in Step 1 first (it is not saved): the chat uses your interpretation model."); return; }
+    if (!writer.model) { chatAdd("info is-error", "Choose a model in Step 1 first: Bunny uses your interpretation model."); return; }
+    if (writer.provider !== "ollama" && !writer.api_key) { chatAdd("info is-error", "Paste your API key in Step 1 first (it is not saved): Bunny uses your interpretation model."); return; }
     CHAT.busy = true; $("#chatSend").disabled = true;
     const wait = chatAdd("info", "Looking it up…");
     try {
@@ -2836,13 +2911,23 @@
     }
   }
   function chatOpen(open) {
-    $("#chatPanel").hidden = !open; $("#chatButton").hidden = open;
+    $("#chatPanel").hidden = !open; $("#chatLauncher").hidden = open;
     $("#chatButton").setAttribute("aria-expanded", String(open));
     document.body.classList.toggle("chat-open", open);
     if (open) { if (!$("#chatMessages").children.length) chatWelcome(); $("#chatInput").focus(); }
     else $("#chatButton").focus();
   }
   $("#chatButton").onclick = () => chatOpen(true);
+  $("#chatBubble").onclick = () => chatOpen(true);
+  // The greeting above Bunny changes every 4.5 seconds while the chat is closed (not read out: the button has its own name)
+  const BUNNY_GREETINGS = ["Hi, I'm Bunny!", "Need a hand?", "Ask me about any step", "Stuck on an error?", "I know LASDA inside out"];
+  let bunnyGreeting = 0;
+  setInterval(() => {
+    const t = $("#chatBubbleText");
+    if ($("#chatLauncher").hidden || document.hidden) return;
+    t.classList.add("fading");
+    setTimeout(() => { bunnyGreeting = (bunnyGreeting + 1) % BUNNY_GREETINGS.length; t.textContent = BUNNY_GREETINGS[bunnyGreeting]; t.classList.remove("fading"); }, 300);
+  }, 4500);
   $("#chatClose").onclick = () => chatOpen(false);
   $("#chatClear").onclick = () => { if (CHAT.busy) return; CHAT.history = []; chatWelcome(); $("#chatInput").focus(); };
   $("#chatPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); chatOpen(false); } });

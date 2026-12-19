@@ -1,4 +1,4 @@
-"""The LASDA Helper chat: it finds the right parts of LASDA's documentation and code, and answers from them."""
+"""Bunny, the help chat: it finds the right parts of LASDA's documentation and code, and answers from them."""
 from lasda_core import assistant
 from lasda_core.jobs import Job
 from lasda_core.llm import LLMConfig

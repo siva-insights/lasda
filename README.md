@@ -16,7 +16,8 @@ SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves
    write your hypotheses or questions and tick the insights you need.
 4. Steps 3 to 6: preprocess the data (or use it as it is), approve the analysis plan and run it, write the report,
    and build an interactive dashboard. Each step's **?** explains its options.
-5. Stuck? Click **Ask LASDA Helper** at the bottom right of the page: it answers from LASDA's own guide and code.
+5. Stuck? Click **Bunny**, the rabbit at the bottom right of the page: LASDA's help chat answers from LASDA's own
+   guide and code.
 
 ## The LASDA Helper app
 
