@@ -288,7 +288,8 @@ def ollama_models():
     running, installed = llm.ollama_status()
     return {"running": running, "installed": installed, "ollama_installed": running or llm.ollama_installed(),
             "recommended": llm.recommended_models(),
-            "sizes": {m: llm.model_size_b(m) for m in installed}}
+            "sizes": {m: llm.model_size_b(m) for m in installed},
+            "thinking": {m: llm.thinking("ollama", m) for m in installed}}
 
 
 class PullRequest(BaseModel):
@@ -308,7 +309,8 @@ class CloudModelsRequest(BaseModel):
 @app.post("/cloud/models", dependencies=guard)
 def cloud_models(req: CloudModelsRequest):
     try:
-        return llm.list_cloud_models(req.provider, req.api_key.strip())
+        out = llm.list_cloud_models(req.provider, req.api_key.strip())
+        return {**out, "thinking": {m: llm.thinking(req.provider, m) for m in out["models"]}}
     except Exception as e:
         _fail(e)
 
@@ -317,6 +319,7 @@ class LLMBody(BaseModel):
     provider: str = "ollama"
     model: str = ""
     api_key: str | None = None
+    think: bool | str | None = None   # how much the model thinks first (llm.thinking); None: its own default
 
 
 @app.post("/llm/warm", dependencies=guard)
@@ -334,7 +337,7 @@ def llm_test(body: LLMBody):
     try:
         cfg = llm.LLMConfig.from_dict(body.model_dump())
         t = time.time()
-        reply = llm.chat(cfg, "You are a test endpoint.", "Reply with the single word OK.", timeout=300)
+        reply = llm.chat(cfg, "You are a test endpoint.", "Reply with the single word OK.", timeout=300, quick=True)
         return {"ok": bool(reply.strip()), "reply": reply.strip()[:200], "seconds": round(time.time() - t, 1)}
     except Exception as e:
         _fail(e)
@@ -701,7 +704,7 @@ def analysis_plan(req: AnalysisSettings):
     job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                     req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
                     req.charts, authoritative=req.from_text and bool(req.instruction.strip()),
-                    own_hypotheses=bool(req.hypotheses.strip()))
+                    own_hypotheses=bool(req.hypotheses.strip()), own_words=req.hypotheses + "\n" + req.analysis_instructions)
     return {"job_id": job.id}
 
 

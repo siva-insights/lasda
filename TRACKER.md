@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-19 (refine → check → approve in Steps 3 and 4; exact code prompts shown)
+Last updated: 2026-12-19 (thinking setting; 3.1 and 4.1 as dropdowns, data chosen once in Step 2; ethical use notice)
 
 ## Where things stand
 
@@ -12,9 +12,9 @@ GitHub releases `build-<n>` (the helper updates itself from them, checked hourly
 1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key), Validate setup (✓✓ when done).
 2. **Data & hypotheses**: 2.1 name, folder, files (Preview / Use, select all, variable search), 2.2 hypotheses and
    questions, 2.3 insights wanted.
-3. **Preprocess data**: 3.1 ready / needs preprocessing, 3.2 language, 3.3 standard cleaning, 3.4 instruction ->
+3. **Preprocess data**: 3.1 dropdown ready (default) / needs preprocessing / earlier data, 3.2 language, 3.3 standard cleaning, 3.4 instruction ->
    Draft the preprocessing plan, 3.5 review/approve, 3.6 code, 3.7 Apply / View / Download Preprocessed Data.
-4. **Analysis**: 4.1 data, 4.2 language, 4.3 robustness, 4.4 instruction + charts wanted, 4.5 review/approve plan,
+4. **Analyse**: 4.1 type of analysis (data comes from Steps 2-3), 4.2 language, 4.3 robustness, 4.4 instruction + charts wanted, 4.5 review/approve plan,
    4.6 code (Fix this part), 4.7 Apply / View Results / Download Results (workbook includes a figures sheet).
 5. **Report**: instructions and an optional template (.docx/.md/.txt headings) -> Word report + replication zip.
 6. **Interactive dashboard**: 6.1 data, 6.2 instruction, 6.3 plan, 6.4 dashboard.py, 6.5 Build / View / Download
@@ -25,7 +25,20 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (choices start empty, find a variable in the preprocessed data)
+## Done in the last block (thinking setting, data chosen once, ethical use notice)
+
+- Siva: thinking as a user setting: a slider under each model, only where the model offers it (Ollama on/off or levels; Claude
+  low to max; not for OpenAI, Gemini, OpenRouter). Default = the model's own. One comparison with gemma4:e2b: off was not faster
+  (16 s against 14 s).
+- Siva: 3.1 is a dropdown like 3.2, default Ready to analyse, so one ticked file goes straight to Step 4; several files: choose
+  which; earlier preprocessed data is an option there. 4.1 is the type of analysis: Quantitative; Qualitative (coming later)
+  is shown but cannot be chosen. "A cleaned file I already have" is gone: tick it in Step 2. 6.1 is unchanged.
+- Siva: Holm stays only an option in 4.3, never added by LASDA.
+- Ethical use notice below Cite this tool, like SEDG (closing it lasts until the next visit).
+- Fixed: with 2.3 empty the model switched on analyses nobody asked for; now they are only suggestions (`_asked_for`).
+- API_LEVEL = 40. 141 tests. Open: each Excel sheet as its own row in Step 2 (offered, no answer yet).
+
+## Block before (choices start empty, find a variable in the preprocessed data)
 
 - Siva: 2.3 insights, 3.3 standard cleaning and 4.3 robustness checks are dropdowns with checkboxes (`.multi`), nothing chosen at first.
 - What that changes in the plan: hypotheses written in 2.2 are always tested; with no insight chosen the researcher's words decide

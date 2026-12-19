@@ -11,7 +11,8 @@ SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves
 1. Download and open the **LASDA Helper** app (links in Step 1 of the page). It must be running while you use LASDA.
 2. Open the page (https://siva-insights.github.io/lasda/, or http://localhost:8765). Step 1: choose **Local** (free,
    offline, private; install a model in the helper app's LLM Models) or **Cloud** (paste your API key), then click
-   **Validate setup**.
+   **Validate setup**. If a model can think before it answers, a small **Thinking** slider under it turns that off or on, or
+   sets how much (models without this setting show no slider).
 3. Step 2: name the analysis, point LASDA at the folder with your data, preview the files and tick the ones to use;
    write your hypotheses or questions and tick the insights you need.
 4. Steps 3 to 6: preprocess the data (or use it as it is), approve the analysis plan and run it, write the report,
@@ -40,8 +41,9 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    2.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
    other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
-3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* **Ready to analyse** uses the file as it is (Step 4);
-   **Needs preprocessing** opens: 3.2 the preprocessing code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
+3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* is a dropdown. **Ready to analyse** (the default): the file
+   ticked in Step 2 goes to Step 4 as it is (with several files, choose which one). Data you preprocessed earlier in
+   LASDA is listed there too. **Needs preprocessing** opens: 3.2 the preprocessing code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
    3.4 your instruction in plain words → **Refine my instruction**: the model checks it against your files, fixes the
    wording, uses the exact variable names and corrects what cannot be done as asked; 3.5 **Check the refined
    instruction**: one editable text, one step per line, that the code is written from, with what the model changed and
@@ -49,7 +51,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; when code stops with an error, **Fix this error** sends only the line
    that failed to the code model (with the real error and the exact column names) and puts the answer back in place.
-4. **Analyse.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
+4. **Analyse.** 4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
+   names it. Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included
    (hypotheses, kinds of analysis, checks and settings are added for you) → **Refine my instruction**: the model checks
    it all against the data (e.g. ANOVA asked for a yes/no outcome becomes logistic regression) and LASDA's rules check
@@ -79,8 +82,8 @@ Charts for the report go in Step 4: **Charts you want** (4.4) become plan items 
 draws with the analysis.
 
 **No step depends on another.** Start where you need to: preprocess data only (Steps 2-3), analyse a file as it is (Steps
-2 and 4), chart a file straight away (Steps 2 and 5), or analyse a cleaned file you already have: Step 4, **Data to
-analyse → A cleaned file I already have** (no Step 2 or 3; your hypotheses, if any, go in Step 2). Each button checks what it needs: the models are validated
+2 and 4), or chart a file straight away (Steps 2 and 6). A cleaned file you already have: tick it in Step 2 and leave 3.1
+on **Ready to analyse**. Each button checks what it needs: the models are validated
 when first needed, and a file you have not cleaned is used as it is.
 
 How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).

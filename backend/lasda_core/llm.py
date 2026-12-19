@@ -93,7 +93,7 @@ def looping(text):
 
 
 class LLMConfig:
-    def __init__(self, provider, model, api_key=None, num_ctx=None):
+    def __init__(self, provider, model, api_key=None, num_ctx=None, think=None):
         if provider not in PROVIDERS:
             raise LLMError(f"Unknown provider: {provider}")
         if not model:
@@ -101,6 +101,7 @@ class LLMConfig:
         if provider != "ollama" and not api_key:
             raise LLMError("Enter an API key for " + provider)
         self.provider, self.model, self.api_key, self.num_ctx = provider, model, api_key, num_ctx
+        self.think = think       # how much the model thinks before it answers: one of thinking()["values"]; None = its default
 
     @property
     def is_local(self):
@@ -112,19 +113,19 @@ class LLMConfig:
     @classmethod
     def from_dict(cls, d):
         d = d or {}
-        return cls(d.get("provider", "ollama"), d.get("model"), d.get("api_key"), d.get("num_ctx"))
+        return cls(d.get("provider", "ollama"), d.get("model"), d.get("api_key"), d.get("num_ctx"), d.get("think"))
 
 
 def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, timeout=1800, job=None, on_progress=None,
-         schema=None, temperature=0.2):
+         schema=None, temperature=0.2, quick=False):
     """Send one system + user prompt; return the reply text. temperature: local models only (at 0.2 a retry of the same
-    prompt repeats the same answer, whatever the seed; repairs raise it).
+    prompt repeats the same answer, whatever the seed; repairs raise it). quick: as little thinking as the model allows.
 
     Local and Claude replies stream: on_progress(tokens_so_far) is called as text arrives, and a stopped job ends the
     call at once instead of waiting for the model to finish."""
     if cfg.provider == "ollama":
         try:
-            return _ollama(cfg, system, user, schema or want_json, seed, timeout, job, on_progress, temperature)
+            return _ollama(cfg, system, user, schema or want_json, seed, timeout, job, on_progress, temperature, quick)
         except LoopDetected:
             if job:
                 job.say(f"{cfg.model} started repeating itself; asking again with a different seed")
@@ -181,6 +182,30 @@ def _estimate_ctx(*texts):
     return max(8192, min(32768, 1 << (need - 1).bit_length()))
 
 
+CLAUDE_LEVELS = ["low", "medium", "high", "xhigh", "max"]
+CLAUDE_WITH_LEVELS = ("claude-opus-5", "claude-sonnet-5-5", "claude-fable-5")
+_THINKING = {}
+
+
+def thinking(provider, model):
+    """The thinking settings a model offers, least first: {"values": [False, True] or ["low", "medium", ...], "default": ...}.
+    Empty when there is nothing to set. Ollama says it itself for local models."""
+    none = {"values": [], "default": None}
+    if provider == "anthropic":
+        return {"values": CLAUDE_LEVELS, "default": "high"} if str(model).startswith(CLAUDE_WITH_LEVELS) else none
+    if provider != "ollama" or not model:
+        return none
+    if model not in _THINKING:
+        try:
+            d = requests.post(f"{OLLAMA_URL}/api/show", json={"model": model}, timeout=10).json()
+        except (requests.RequestException, ValueError):
+            return none
+        t = d.get("thinking") or {}
+        values = t.get("values") or ([False, True] if "thinking" in (d.get("capabilities") or []) else [])
+        _THINKING[model] = {"values": values if len(values) > 1 else [], "default": t.get("default", values[-1] if values else None)}
+    return _THINKING[model]
+
+
 _WINDOW = {}                # model -> the context window it is loaded with
 FIRST_ANSWER_LIMIT = 900    # seconds without any answer before LASDA says that Ollama is stuck
 
@@ -223,7 +248,7 @@ def _post(url, body, timeout, job):
 
 # ---------- Ollama ----------
 
-def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=None, temperature=0.2):
+def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=None, temperature=0.2, quick=False):
     body = {
         "model": cfg.model, "stream": True, "keep_alive": KEEP_ALIVE,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -232,6 +257,9 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
     }
     if seed is not None:
         body["options"]["seed"] = int(seed)
+    levels = thinking("ollama", cfg.model)["values"] if quick or cfg.think is not None else []
+    if levels and (quick or cfg.think in levels):
+        body["think"] = levels[0] if quick else cfg.think
     if isinstance(want_json, dict):
         body["format"] = want_json        # a JSON schema: the reply must have exactly this shape
     elif want_json:
@@ -255,6 +283,10 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
             if msg.get("error"):
                 raise LLMError(msg["error"])
             piece = (msg.get("message") or {}).get("content", "")
+            if not piece and (msg.get("message") or {}).get("thinking"):   # it is working, though nothing is written yet
+                tokens += 1
+                if on_progress and tokens % 20 == 0:
+                    on_progress(tokens)
             if piece:
                 parts.append(piece)
                 tokens += 1
@@ -375,10 +407,11 @@ def _anthropic(cfg, system, user, timeout, job=None, on_progress=None):
     client = anthropic.Anthropic(api_key=cfg.api_key, timeout=timeout)
     params = dict(model=cfg.model, max_tokens=64000, system=system,
                   messages=[{"role": "user", "content": user}])
+    effort = cfg.think if cfg.think in CLAUDE_LEVELS else "high"
     # Server-side fallback keeps a run going if the model declines; Haiku has none.
-    use_fallback = any(cfg.model.startswith(p) for p in ("claude-opus-5", "claude-sonnet-5-5", "claude-fable-5"))
+    use_fallback = cfg.model.startswith(CLAUDE_WITH_LEVELS)
     try:
-        stream = (client.beta.messages.stream(**params, output_config={"effort": "high"},
+        stream = (client.beta.messages.stream(**params, output_config={"effort": effort},
                                               betas=["server-side-fallback-2026-07-01"], fallbacks="default")
                   if use_fallback else client.messages.stream(**params))
         with stream as s:

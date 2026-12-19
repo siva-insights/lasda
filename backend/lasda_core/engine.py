@@ -44,12 +44,43 @@ def _words(text):
     return re.findall(r"[a-z]+", str(text).lower())
 
 
+def _same_word(w, x):
+    """The same word, allowing for typos and endings ("churnd" = "churned", "spending" = "spend")."""
+    from difflib import SequenceMatcher
+    return w == x or (len(w) >= 5 and w[:5] == x[:5]) or SequenceMatcher(None, w, x).ratio() >= 0.85
+
+
+_FILLER = {"analysis", "analyse", "analyze", "show", "data", "please", "with", "from", "that", "this", "their", "them", "what", "which",
+           "does", "have", "each", "between", "using", "want", "would", "like", "more", "most", "than", "into", "also", "test"}
+
+
+def _asked_for(plan, own_words):
+    """The planned items the researcher's own words (2.2 and 4.4) ask for. Small models mark their own ideas as asked for, so
+    each sentence counts once: those a hypothesis answers are used up, and another item needs one that is left."""
+    def text(x):
+        parts = [x.get(k) for k in ("statement", "question", "group_by", "time_var", "outcome", "dependent_variable")]
+        return _words(" ".join(str(p or "") for p in parts + x.get("variables", []) + x.get("independent_variables", []) + x.get("controls", [])))
+
+    def answers(sentence, x):
+        have = text(x)
+        return sum(any(_same_word(w, h) for h in have) for w in sentence) >= 0.6 * len(sentence)
+    sentences = [s for s in re.split(r"[\n;]|[.?!](?:\s|$)", own_words or "")      # a sentence asking for a chart is the chart's
+                 if not re.search(r"\b(charts?|plots?|graphs?|histograms?|figures?|bars?)\b", s, re.I)]
+    left = [[w for w in _words(re.sub(r"^\s*[HQ]\d+\s*[:.)]", "", s)) if len(w) > 3 and w not in _FILLER] for s in sentences]
+    left = [s for s in left if s]
+    asked = []
+    for x in plan["hypotheses"] + [x for k in ITEM_KEYS if k != "charts" for x in plan.get(k, [])]:
+        hit = [s for s in left if answers(s, x)]
+        if hit:
+            asked.append(id(x))
+            left = [s for s in left if s not in hit]
+    return asked
+
+
 def _rewording(asked, done):
     """True when "done" only respells or rewords "asked" (every asked word is in done, allowing typos): not a change."""
-    from difflib import SequenceMatcher
     a, d = [w for w in _words(asked) if len(w) > 2], _words(done)
-    same = lambda w, x: w == x or (len(w) >= 5 and w[:5] == x[:5]) or SequenceMatcher(None, w, x).ratio() >= 0.85
-    return bool(a) and all(any(same(w, x) for x in d) for w in a)
+    return bool(a) and all(any(_same_word(w, x) for x in d) for w in a)
 
 
 def _corrections(v):
@@ -278,19 +309,20 @@ def _text(v):
     return str(v or "").strip()
 
 
-def _ensure_insights(plan, prof, insights, own_hypotheses=False):
+def _ensure_insights(plan, prof, insights, own_hypotheses=False, own_words=""):
     """Every kind of insight the researcher asked for gets at least one item (LASDA adds a sensible default if the
     model left it empty), and items of asked-for kinds are never mere suggestions. Hypotheses they wrote themselves are
-    tested whatever kinds they chose; with no kind chosen, their words decide (what the model marked as asked for)."""
+    tested whatever kinds they chose, and so is anything else their own words ask for; the rest is a suggestion."""
     if own_hypotheses and plan["hypotheses"] and all(h.get("suggested") for h in plan["hypotheses"]):
         for h in plan["hypotheses"]:
             h["suggested"], h["enabled"] = False, True
+    asked = _asked_for(plan, own_words)
     for kind, key in (("descriptive", "descriptive"), ("explore", "explore"), ("predictive", "predictive"),
                       ("prescriptive", "prescriptive"), ("diagnostic", "hypotheses")):
         for x in plan.get(key, []):
             if kind in insights and x.get("suggested"):
                 x["suggested"], x["enabled"] = False, True
-            elif insights and kind not in insights and not x.get("suggested") and not (kind == "diagnostic" and own_hypotheses):   # a kind nobody asked for is only ever a suggestion
+            elif kind not in insights and not x.get("suggested") and not (kind == "diagnostic" and own_hypotheses) and id(x) not in asked:   # a kind nobody asked for is only ever a suggestion
                 x["suggested"], x["enabled"] = True, False
                 x["why"] = x.get("why") or "Suggested by the model; you did not ask for this kind of insight."
     for x in plan_items(plan):   # small models copy the example text of the schema instead of writing a question
@@ -450,7 +482,7 @@ def plan_warnings(plan, prof):
 
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
-              insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False):
+              insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False, own_words=""):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt."""
     data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
     job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
@@ -467,7 +499,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         for x in plan["hypotheses"] + plan_items(plan):
             x.update(suggested=False, enabled=True)
     else:
-        _ensure_insights(plan, prof, insights, own_hypotheses)
+        _ensure_insights(plan, prof, insights, own_hypotheses, own_words)
     warnings = plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
     for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)
@@ -632,7 +664,7 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
 
     job.step("prepare_model", "running")
     if cfg.provider == "ollama":
-        chat(cfg, "Reply with OK.", "OK", job=job)
+        chat(cfg, "Reply with OK.", "OK", job=job, quick=True)
     job.step("prepare_model", "done")
     head = codegen.header(language, prof, models, seed, 0.05)
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": 0.05, "seed": seed,
@@ -1044,7 +1076,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
                         ("package", "Saving the code")])
     job.step("prepare", "running")
     if cfg.provider == "ollama":
-        chat(cfg, "Reply with OK.", "OK", job=job)
+        chat(cfg, "Reply with OK.", "OK", job=job, quick=True)
     if writer.describe() != cfg.describe():
         warm(writer)
     job.step("prepare", "done")

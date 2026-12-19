@@ -397,17 +397,51 @@ def test_plan_text_from_objects():
 
 
 def test_no_kind_of_insight_chosen():
-    """2.3 starts empty: hypotheses the researcher wrote are still tested, and nothing turns into a mere suggestion."""
+    """2.3 starts empty: hypotheses the researcher wrote are tested and so is what their words ask for; a model that marks its
+    own ideas as asked for does not get them in."""
     from lasda_core import engine, prompts
-    prof = {"datasets": [{"columns": [{"name": "spend"}, {"name": "visits"}]}]}
-    raw = lambda sug: {"hypotheses": [{"id": "H1", "statement": "s", "dependent_variable": "spend", "independent_variables": ["visits"], "suggested": sug}],   # noqa: E731
-                       "descriptive": [{"id": "D1", "question": "How does spend differ?", "variables": ["spend"], "suggested": False},
-                                       {"id": "D2", "question": "An extra idea", "variables": ["visits"], "suggested": True}]}
-    plan = engine._ensure_insights(engine.normalize_plan(raw(True)), prof, [], own_hypotheses=True) or {}
-    assert plan["hypotheses"][0]["enabled"] and [d["enabled"] for d in plan["descriptive"]] == [True, False]
-    plan = engine._ensure_insights(engine.normalize_plan(raw(False)), prof, ["predictive"], own_hypotheses=True)
-    assert plan["hypotheses"][0]["enabled"] and not plan["descriptive"][0]["enabled"]        # another kind chosen: H1 stays, D1 is a suggestion
-    plan = engine._ensure_insights(engine.normalize_plan(raw(False)), prof, ["descriptive"], own_hypotheses=False)
-    assert not plan["hypotheses"][0]["enabled"]                                                # the model's own hypothesis: only suggested
+    prof = {"datasets": [{"columns": [{"name": "spend"}, {"name": "visits"}, {"name": "region"}]}]}
+    d = lambda i, q, v, **k: {"id": i, "question": q, "variables": v, "suggested": False, **k}   # noqa: E731
+    raw = {"hypotheses": [{"id": "H1", "statement": "More visits, more spend.", "dependent_variable": "spend", "independent_variables": ["visits"]}],
+           "descriptive": [d("D1", "How does spend differ by region?", ["spend"], group_by="region"), d("D2", "Overview of visits", ["visits"])],
+           "explore": [d("E1", "Which variables go together?", ["spend", "visits"], kind="associations")],
+           "charts": [d("C1", "Bar chart of average spend by region", ["spend", "region"])]}
+    runs = lambda words, insights=(), own=True: [x["id"] for p in [engine.normalize_plan(raw)] if engine._ensure_insights(p, prof, list(insights), own, words) or True   # noqa: E731
+                                                 for x in p["hypotheses"] + engine.plan_items(p) if x["enabled"]]
+    h1 = "H1: Customers with more visits have higher spend."
+    assert runs(h1 + "\ndo anova of spnd on vists. bar chart of spend by region") == ["H1", "C1"]      # the real case: the extra ideas are suggestions
+    assert runs(h1 + "\nQ1: How does spending differ by region?") == ["H1", "D1", "C1"]
+    assert runs(h1, ["explore"]) == ["H1", "E1", "C1"]
+    assert runs("", ["descriptive"], own=False) == ["D1", "D2", "C1"]                                  # the model's own hypothesis: suggested
     text = prompts.plan_prompt("d", "p", "python", 0.05, [])
     assert "(none chosen)" in text and "- Diagnostic" not in text
+
+
+def test_thinking_setting(monkeypatch):
+    from lasda_core import llm
+    sent = []
+
+    class R:
+        status_code = 200
+        def __init__(self, data): self.data = data
+        def json(self): return self.data
+        def iter_lines(self): return [b'{"message": {"thinking": "hm"}}', b'{"message": {"content": "OK"}, "done": true}']
+        def close(self): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    def post(url, json=None, **k):
+        if url.endswith("/api/show"):
+            return R({"capabilities": ["completion", "thinking"], "thinking": {"values": ["low", "medium", "high"], "default": "medium"}}
+                     if json["model"] == "levels" else {"capabilities": ["thinking"]} if json["model"] == "onoff" else {"capabilities": ["completion"]})
+        sent.append(json.get("think", "not sent"))
+        return R({})
+    monkeypatch.setattr(llm.requests, "post", post)
+    monkeypatch.setattr(llm, "_THINKING", {})
+    assert llm.thinking("ollama", "levels") == {"values": ["low", "medium", "high"], "default": "medium"}
+    assert llm.thinking("ollama", "onoff")["values"] == [False, True] and llm.thinking("ollama", "plain")["values"] == []
+    assert llm.thinking("anthropic", "claude-opus-5-5")["default"] == "high" and llm.thinking("openai", "x")["values"] == []
+    ask = lambda model, think, **k: llm.chat(llm.LLMConfig("ollama", model, think=think), "s", "u", **k)   # noqa: E731
+    assert ask("onoff", False) == "OK"
+    ask("levels", "high"); ask("plain", True); ask("onoff", None); ask("onoff", True, quick=True); ask("levels", True)
+    assert sent == [False, "high", "not sent", "not sent", False, "not sent"]      # only what the model offers is ever sent

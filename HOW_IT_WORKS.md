@@ -24,14 +24,16 @@ text. Every number comes from code that runs on your computer.
 ## The six steps, and what runs in each
 
 No step depends on another: each button checks what it needs (`ready()` in the page validates the models when first
-needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, through `use_data_as_is`).
+needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, through `use_data_as_is`). The data is chosen once, in
+Step 2; 3.1 says whether it is ready (default), needs preprocessing, or is data preprocessed earlier, and Step 4 uses that
+(`planChoice` in the page).
 
 | Step | You do | The helper does (main function in `lasda_core/engine.py`) |
 |---|---|---|
 | 1 LLM Setup | Choose models, Validate | Checks the helper, Ollama, the models and LASDA's Python; sends each model one test prompt |
 | 2 Data & hypotheses | 2.1 folder and files (Data view / Variable view), 2.2 hypotheses, 2.3 insights | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
 | 3 Preprocess (optional) | Language, standard cleaning, plain-word instruction → **Refine** → check and edit the refined instruction (corrections shown apart) → **Approve** → edit code → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
-| 4 Analyse | Data, language, checks, one instruction box (charts included) → **Refine** → check and edit the refined instruction, tick suggestions → **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
+| 4 Analyse | Type of analysis (quantitative for now), language, checks, one instruction box (charts included) → **Refine** → check and edit the refined instruction, tick suggestions → **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
 | 5 Report | Report instructions, optional template, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text, section by section of the template if given (`report.template_outline`, `build_template_report`); the replication zip |
 | 6 Dashboard | Data, instruction → **Draft the dashboard plan** → edit/approve → code → **Build** / View / Download | `dashboard.make_plan` (model) → `normalize_plan` (checked against the data) → `write_code` (dashboard.py = CONFIG + `library/lasda_dashboard_builder.py`) → `build` (runs it: dashboard.html with plotly.js and the data inside) |
 
@@ -69,7 +71,11 @@ Column names that are clearly meant (other letter case, a name the file cuts off
 spelling) are put right by LASDA without a model: in the plan when refining (listed in the corrections) and in code that
 fails on them. Code that still fails is kept with its error: **Fix this error** (`repair_code` in 3.6, 3.7, 4.7;
 `fix_section` in 4.6) goes on from there. Local models are always loaded with one context window (`llm.window`):
-changing it makes Ollama reload the model, which is slow and can hang. After a page reload, the page offers
+changing it makes Ollama reload the model, which is slow and can hang.
+
+**Thinking (Step 1).** `llm.thinking` asks which settings a model offers (Ollama: `/api/show`; Claude: its effort levels); the
+page shows a slider only then, and the choice goes with every call (`LLMConfig.think`). The default is the model's own.
+Test and warm-up calls use the least. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
 
 ## Where things are (code)
@@ -136,6 +142,10 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
   .gz. Not .rar, .7z or password-protected archives: unpack those first (the list says which and why). Of an Excel
   workbook only the first sheet is read. Python reads every format, R most; Stata and SPSS code cannot look inside
   archives: choose Python in 3.2, Step 4 can still use any language.
+- **My zip has several CSV files**: each file inside is its own row in 2.1, by name (`data.zip/survey.csv`). Tick the ones
+  to use. To analyse one, choose it in 3.1; to combine them, choose Needs preprocessing in 3.1 (Python or R).
+- **Can I trust the results?** Language models can make mistakes. You are responsible for testing the code and checking
+  the results and the report before you share or rely on them.
 - **"Cannot reach the LASDA Helper"**: the app is not running. Open the LASDA Helper (Step 1.1). On a Mac, the
   first time it may need the Terminal command in the opening tip. If the browser blocks the page from talking to it
   (Safari can), open http://localhost:8765 instead: the same page, served by the helper.

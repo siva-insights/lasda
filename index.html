@@ -102,10 +102,9 @@
     .title-row select { width: auto; min-width: 200px; max-width: 420px; flex: 0 1 auto; }
     .more-settings { margin-top: 12px; }
     .lang-select { max-width: 260px; }
-    .clean-question .sub-tag { margin-right: 4px; }
     .settings-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
     @media (max-width: 680px) { .settings-row { grid-template-columns: minmax(0, 1fr); } }
-    #planData { max-width: 620px; }
+    #asIsFile { width: auto; max-width: 100%; }
     #filesBox .col-select { width: 1%; white-space: nowrap; text-align: center; }
     .code-sec-wrap { position: relative; }
     .code-sec-wrap .code-sec > summary { padding-right: 130px; }
@@ -127,9 +126,6 @@
     .chart-card .chart-title { font-weight: 600; margin: 8px 0 2px; }
     .chart-card .chart-desc { font-size: var(--text-sm); color: var(--text-2); }
     .chart-card .row { margin-top: 8px; flex-wrap: wrap; }
-    .clean-question { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--accent-border); border-radius: var(--r-lg); background: var(--accent-soft); }
-    .clean-question .row { flex-wrap: wrap; }
-    .clean-question select { width: auto; min-width: 180px; }
     .resume-box { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 12px 16px; border: 1px solid var(--accent-border); border-radius: var(--r-lg); background: var(--accent-soft); }
     .resume-box > span { flex: 1 1 320px; }
     .skip-link { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 14px; border-radius: var(--r-md); background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
@@ -532,6 +528,19 @@
     .code-sec .sec-title { font-weight: 600; }
     .code-sec .sec-sum { display: block; font-size: var(--text-sm); color: var(--text-3); font-weight: 400; }
     .model-box { padding: 12px 14px; border: 1px solid var(--accent-border); border-radius: var(--r-md); background: var(--accent-soft); }
+    .callout { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 18px; padding: 12px 14px; border: 1px solid var(--warn-border); border-radius: var(--r-md);
+      background: var(--warn-bg); color: #7a2e0e; font-size: var(--text-md); line-height: 1.55; }
+    .callout > .icon { flex: none; width: 20px; height: 20px; margin-top: 2px; color: var(--warn); }
+    .callout-body { flex: 1; min-width: 0; max-width: 92ch; }
+    .callout b { color: #5f2409; }
+    .callout-dismiss { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 34px; margin: -5px -6px -5px 0; padding: 0; border: 0; background: none; box-shadow: none; color: #7a2e0e; }
+    .callout-dismiss .icon { width: 16px; height: 16px; }
+    /* How much a model thinks before it answers (Step 1): as many stops as the model offers */
+    .think { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: var(--text-sm); color: var(--text-2); }
+    .think label { margin: 0; font-weight: 550; }
+    .think input { width: 64px; min-height: 24px; padding: 0; border: 0; box-shadow: none; background: none; accent-color: var(--accent); cursor: pointer; }
+    .think input.has-levels { width: 150px; }
+    .think output { font-weight: 600; color: var(--text); }
     /* A dropdown of checkboxes (2.3, 3.3, 4.3): closed it shows what is chosen; nothing is chosen at first */
     .multi { position: relative; max-width: 560px; margin-top: 8px; }
     .multi > summary { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 12px; border: 1px solid var(--control-border); border-radius: var(--r-sm);
@@ -700,6 +709,12 @@
       </div>
     </header>
 
+    <div id="ethicalUse" class="callout" role="note">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5M12 17h.01"/></svg>
+      <div class="callout-body"><b>Ethical use notice:</b> LASDA uses large language models, and they can make mistakes. You are responsible for
+        testing the code and checking the results and the report before you share or rely on them.</div>
+      <button type="button" class="callout-dismiss" id="ethicalUseClose" title="Dismiss" aria-label="Dismiss the ethical use notice"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
 
     <div id="updateBanner" class="note is-warn" role="alert" hidden></div>
     <div id="resumeBox" class="resume-box" role="region" aria-label="Continue your last analysis" hidden></div>
@@ -884,19 +899,14 @@
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
           <h2 id="step3Title">Preprocess the data</h2>
-          <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Answer 3.1 with Ready to analyse.</p>
+          <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Leave 3.1 on Ready to analyse and go to Step 4.</p>
         </div>
       </div>
       <div class="panel-body">
-        <div class="clean-question" role="group" aria-labelledby="cleanQ">
-          <span id="cleanQ"><span class="sub-tag">3.1</span> <b>Is your data ready to analyse?</b> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one file, one row per case, the variables you need, and nothing to fix or reshape. Then LASDA analyses it as it is (it only tidies the column names). Not sure? Choose No: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></span>
-          <div class="row">
-            <select id="asIsFile" aria-label="File to analyse as it is"></select>
-            <button type="button" id="asIsBtn">Ready to analyse</button>
-            <button type="button" class="btn-primary" id="cleanNoBtn" aria-expanded="false" aria-controls="prepFlow">Needs preprocessing</button>
-          </div>
-          <div id="asIsState" class="hint" role="status" style="margin:0"></div>
-        </div>
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one file, one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 analyses the file from Step 2 as it is (LASDA only tidies the column names). Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
+        <select id="dataReady" class="lang-select"><option value="ready">Ready to analyse</option><option value="prep">Needs preprocessing</option></select></div>
+        <div class="title-row" id="asIsRow" style="margin-top:10px" hidden><label for="asIsFile" style="margin:0">Which file should Step 4 analyse?</label><select id="asIsFile"></select></div>
+        <div id="asIsState" class="hint" role="status" style="margin:8px 0 0"></div>
 
         <div id="prepFlow" hidden>
         <div class="sub">
@@ -997,12 +1007,12 @@
         <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
           <h2 id="step4Title">Analyse</h2>
-          <p class="panel-desc">Choose the data, the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
+          <p class="panel-desc">LASDA analyses the data from Step 2, or from Step 3 if you preprocessed it. Choose the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
         </div>
       </div>
       <div class="panel-body">
-        <div class="title-row"><h3 class="sub-title" id="planDataTitle"><span class="sub-tag">4.1</span>Select data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The preprocessed data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or cleaned data from an earlier analysis of this folder.</span></span></h3>
-        <select id="planData" aria-labelledby="planDataTitle"><option value="">Load your data in Step 2 first</option></select></div>
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Qualitative: texts such as interviews or open answers; LASDA does not offer this yet.</span></span></h3>
+        <select id="analysisType" class="lang-select"><option value="quantitative">Quantitative</option><option value="qualitative" disabled>Qualitative (coming later)</option></select></div>
         <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
         <div class="sub">
@@ -1435,7 +1445,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 39;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 40;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1451,7 +1461,7 @@
     const keep = {
       mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), overwrite: $("#overwrite").checked, prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
       localWriter: $("#localWriter").value || saved.localWriter, cloudPlanner: $("#cloudPlanner").value, provider: $("#cloudProvider").value,
-      cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
+      think: saved.think, cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
@@ -1570,9 +1580,35 @@
   function go(n) { unlock(n); $("#step" + n).scrollIntoView({ behavior: smooth(), block: "start" }); }
 
   // ---------- Step 1 ----------
+  // Thinking: shown under a model that offers a choice (the helper asks Ollama; Claude has five levels). Two stops are off and on.
+  const THINK_FOR = ["localModel", "localWriter", "cloudModel", "cloudWriter"];
+  const thinkWord = (v) => v === true ? "On" : v === false ? "Off" : v === "xhigh" ? "Extra high" : v[0].toUpperCase() + v.slice(1);
+  THINK_FOR.forEach((id) => {
+    document.getElementById(id).insertAdjacentHTML("afterend", `<div class="think" id="${id}Think" hidden><label for="${id}ThinkAt">Thinking</label>
+      ${tip("Some models reason before they answer. More thinking can help with hard questions but usually takes longer; less is faster. Try it on your own data.", "thinking")}
+      <input type="range" id="${id}ThinkAt" min="0" step="1"><output for="${id}ThinkAt"></output></div>`);
+    document.getElementById(id).addEventListener("change", () => showThinking(id));
+    document.getElementById(id + "ThinkAt").addEventListener("input", (e) => {
+      saved.think = { ...saved.think, [id]: { model: document.getElementById(id).value, at: thinkOf(id) } };
+      showThinking(id); persist();
+    });
+  });
+  function showThinking(id) {
+    const model = document.getElementById(id).value, t = ((id.startsWith("local") ? S.thinkLocal : S.thinkCloud) || {})[model];
+    const box = document.getElementById(id + "Think"), at = document.getElementById(id + "ThinkAt"), mine = (saved.think || {})[id];
+    box.hidden = !t || t.values.length < 2;
+    if (box.hidden) return;
+    const value = mine && mine.model === model && t.values.includes(mine.at) ? mine.at : t.default;
+    at.max = t.values.length - 1; at.value = Math.max(0, t.values.indexOf(value)); at.classList.toggle("has-levels", t.values.length > 2);
+    box.querySelector("output").textContent = thinkWord(t.values[+at.value]); at.setAttribute("aria-valuetext", thinkWord(t.values[+at.value]));
+  }
+  function thinkOf(id) {   // what to send: null leaves the model at its default
+    const t = ((id.startsWith("local") ? S.thinkLocal : S.thinkCloud) || {})[document.getElementById(id).value];
+    return t && t.values.length > 1 ? t.values[+document.getElementById(id + "ThinkAt").value] : null;
+  }
   function llmConfig() {   // the code model
-    if (radio("mode") === "local") return { provider: "ollama", model: $("#localModel").value };
-    return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
+    if (radio("mode") === "local") return { provider: "ollama", model: $("#localModel").value, think: thinkOf("localModel") };
+    return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudModel") };
   }
   function plannerConfig() {   // the analysis plan is drafted by a local model; in cloud mode one chosen for it
     if (radio("mode") === "local") return writerConfig();
@@ -1580,8 +1616,8 @@
     return m ? { provider: "ollama", model: m } : writerConfig();
   }
   function writerConfig() {   // the writing model (plan and report text)
-    if (radio("mode") === "local") return { provider: "ollama", model: $("#localWriter").value || $("#localModel").value };
-    return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim() };
+    if (radio("mode") === "local") return { provider: "ollama", model: $("#localWriter").value || $("#localModel").value, think: thinkOf("localWriter") };
+    return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudWriter") };
   }
   // Installed models only, as in SEDG; models are installed in the LASDA Helper app
   async function refreshLocalModels(fromLink) {
@@ -1601,6 +1637,7 @@
       fill($("#cloudPlanner"), $("#cloudPlanner").value || saved.cloudPlanner, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localWriter").value);
       $("#cloudPlanner").insertAdjacentHTML("beforeend", '<option value="">None: use the cloud interpretation model</option>');
       if (!d.installed.length) $("#cloudPlanner").value = "";
+      S.thinkLocal = d.thinking || {}; showThinking("localModel"); showThinking("localWriter");
       const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
       info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
         : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (LLM Models). " + pair + refresh
@@ -1633,6 +1670,7 @@
         $(id).innerHTML = opts;
         $(id).value = saved.provider === provider && want && d.models.includes(want) ? want : d.default;
       }
+      S.thinkCloud = d.thinking || {}; showThinking("cloudModel"); showThinking("cloudWriter");
       $("#cloudNote").textContent = `${d.models.length} models available.` + (provider === "anthropic" ? " Claude Opus 5.5 is selected for both by default." : "");
       invalidate();
     } catch (e) { $("#cloudNote").textContent = e.message; }
@@ -1863,13 +1901,16 @@
     };
   }
   async function draftPlan() {
-    if (!(await ready({ llm: true }))) return;   // the data: whatever "Data to analyse" says (no Step 2 or 3 needed)
-    if (!$("#planData").value) { alert("Choose the data to analyse first (Data to analyse, at the top of Step 4)."); $("#planData").focus(); return; }
+    if (!(await ready({ llm: true }))) return;   // the data: from Step 2, or from Step 3 (see 3.1)
+    if (!planChoice()) { alert(planDataText()); return; }
     if (!insightKeys().length && !$("#hypotheses").value.trim() && !$("#analysisInstructions").value.trim()) {
       alert("Nothing to analyse yet: choose the insights you need in 2.3, write a hypothesis or question in 2.2, or say what you want in 4.4."); openChoices("#insightBox"); return; }
     $("#planBtn").disabled = true;
-    const run = await dataFor($("#planData").value);
-    if (!run) { $("#planBtn").disabled = false; setNote($("#planNote"), "The data could not be made ready: see Step 3.", "error"); return; }
+    $("#planState").textContent = "Reading the data…";
+    const run = await dataFor(planChoice());
+    $("#planState").textContent = "";
+    if (!run) { const why = $("#prepResult .error-box pre"); $("#planBtn").disabled = false;
+      setNote($("#planNote"), "The data could not be made ready." + (why ? "\n" + why.textContent : ""), "error"); return; }
     setNote($("#planNote"), "");
     try {
       const req = settings();
@@ -2044,7 +2085,7 @@
   // The refined analysis instruction: short on purpose, it goes with every code section
   function analysisText() {
     const rows = planItems().filter((r) => r.inc.checked), out = [];
-    const sel = $("#planData"), data = sel.value && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "";
+    const data = planChoice() ? planDataName() : "";
     if (data) out.push(`Data: ${data}.`);
     rows.forEach((r) => out.push(itemLine(r)));
     (S.notes || []).forEach((n) => out.push(`Also: ${n}`));
@@ -2233,8 +2274,32 @@
   }
   function refreshDataChoices(prefer) {
     setTimeout(renderBriefs);   // the data line of the brief follows the choices
-    dataChoices($("#planData"), false); dataChoices($("#dashData"), true);
-    if (prefer) for (const sel of [$("#planData"), $("#dashData")]) if ([...sel.options].some((o) => o.value === prefer)) sel.value = prefer;
+    dataChoices($("#dashData"), true);
+    if (prefer && [...$("#dashData").options].some((o) => o.value === prefer)) $("#dashData").value = prefer;
+    const ready = $("#dataReady"), keep = ready.value;   // data preprocessed in an earlier analysis of this folder can be used again
+    ready.querySelectorAll("[data-run]").forEach((o) => o.remove());
+    (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
+      ready.insertAdjacentHTML("beforeend", `<option data-run value="${esc("run:" + e.run_dir)}">${esc(`Preprocessed earlier: ${e.name} (${e.date})`)}</option>`));
+    ready.value = [...ready.options].some((o) => o.value === keep) ? keep : "ready";
+    showDataUsed();
+  }
+  // 3.1 decides which data Step 4 analyses: the file from Step 2 as it is, what Step 3 makes of it, or an earlier preprocessing
+  function planChoice() {
+    const how = $("#dataReady").value;
+    return how === "prep" ? (S.cleaned ? "prep" : "") : how !== "ready" ? how : $("#asIsFile").value ? "file:" + $("#asIsFile").value : "";
+  }
+  function planDataName() {
+    const how = $("#dataReady").value;
+    return how === "prep" ? "The preprocessed data from Step 3" : how === "ready" ? `${$("#asIsFile").value} as it is` : $("#dataReady").selectedOptions[0].text;
+  }
+  const planDataText = () => planChoice() ? `Data: ${planDataName()}.`
+    : $("#dataReady").value === "prep" ? "Preprocess the data in Step 3 first (apply the code in 3.7), or choose Ready to analyse in 3.1." : "Choose your data in Step 2 first: tick Use for the file to work with.";
+  function showDataUsed() {
+    const how = $("#dataReady").value, n = $("#asIsFile").options.length;
+    $("#prepFlow").hidden = how !== "prep"; $("#asIsRow").hidden = how !== "ready" || n < 2;
+    $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how === "ready"
+      ? `Step 4 analyses ${$("#asIsFile").value} as it is.${n > 1 ? " To combine your files, choose Needs preprocessing." : " Nothing more to do here."}` : "Step 4 analyses this data.";
+    $("#planDataState").textContent = planDataText();
   }
   // "A cleaned file I already have": pick it, LASDA reads and checks it, and it is analysed as it is (no Step 2 or 3)
   async function pickOwnFile(stateEl) {
@@ -2251,7 +2316,7 @@
         analysis_name: $("#analysisName").value.trim() || f.file.replace(/\.[^.]+$/, ""), info: collectInfo() });
     } catch (e) { stateEl.textContent = e.message; S.pendingOwn = false; return null; }
     S.pendingOwn = false;
-    if (!S.own || S.own.source !== f.file) { stateEl.textContent = `${f.file} could not be read: see the message in Step 3.2.`; return null; }
+    if (!S.own || S.own.source !== f.file) { stateEl.textContent = `${f.file} could not be read. ${(($("#prepResult .error-box pre") || {}).textContent || "")}`; return null; }
     const nvars = (S.own.prepared_profile.datasets[0] || { columns: [] }).columns.length;
     stateEl.textContent = `${f.file}: ${S.own.prepared_rows.toLocaleString()} rows, ${nvars} variables${S.own.data_flags.length ? ` · LASDA's checks: ${S.own.data_flags.slice(0, 3).join(" ")}` : ""}`;
     return S.own.run_dir;
@@ -2259,7 +2324,7 @@
   async function dataFor(choice) {   // the analysis folder for the chosen data; a file is prepared "as it is" on the spot
     if (choice === "results") return S.applied && S.applied.run_dir;
     if (choice === "own") { S.prep = S.own; return S.own && S.own.run_dir; }
-    if (choice === "pick") return pickOwnFile($("#planDataState"));
+    if (choice === "pick") return pickOwnFile($("#dashDataState"));
     if (choice === "prep") { if (S.cleaned) S.prep = S.cleaned; return S.cleaned && S.cleaned.run_dir; }
     if (choice.startsWith("run:")) {   // reuse cleaned data from an earlier analysis (nothing runs again)
       const run = choice.slice(4);
@@ -2406,7 +2471,7 @@
   async function draftPrepPlan() {
     if (!(await ready({ llm: true, data: true }))) return;
     if (!cleaningKeys().length && !$("#prepInstructions").value.trim()) {
-      alert("Nothing to preprocess yet: choose standard cleaning in 3.3 or say what you want in 3.4. Is the data clean already? Then choose Ready to analyse in 3.1."); openChoices("#cleaningBox"); return; }
+      alert("Nothing to preprocess yet: choose standard cleaning in 3.3 or say what you want in 3.4. Is the data clean already? Then choose Ready to analyse in 3.1 and go to Step 4."); openChoices("#cleaningBox"); return; }
     $("#prepPlanBtn").disabled = true; setNote($("#prepPlanNote"), "");
     try {
       const { job_id } = await api("/prep/plan", settings(S.profile.profile_id));
@@ -2467,24 +2532,12 @@
   }
   function fillAsIsFiles() {
     const files = S.profile ? S.profile.datasets.filter((x) => !x.error) : [];
+    const keep = $("#asIsFile").value;
     $("#asIsFile").innerHTML = files.map((x) => `<option value="${esc(x.file)}">${esc(x.file)}</option>`).join("");
-    $("#asIsFile").hidden = files.length < 2;   // one file: nothing to choose
+    if (files.some((x) => x.file === keep)) $("#asIsFile").value = keep;
   }
-  function openPrepFlow(open) {
-    $("#prepFlow").hidden = !open; $("#cleanNoBtn").setAttribute("aria-expanded", String(open));
-    localStorage.setItem("lasda_prep_open", open ? "1" : "");
-    renderBriefs();
-  }
-  async function dataIsClean() {   // "Yes": the file is analysed as it is; straight on to Step 4
-    if (!(await ready({ data: true }))) return;
-    const file = $("#asIsFile").value;
-    $("#asIsState").textContent = `Reading ${file}…`;
-    await useAsIs(file);
-    if (S.prep && S.prep.skipped && S.prep.source === file) {
-      const nvars = (S.prep.prepared_profile.datasets[0] || { columns: [] }).columns.length;
-      $("#asIsState").textContent = `${file} is ready: ${S.prep.prepared_rows.toLocaleString()} rows, ${nvars} variables. Go on with the analysis in Step 4.`;
-      go(4);
-    } else $("#asIsState").textContent = `${file} could not be read: see the message in 3.2.`;
+  function openPrepFlow() {   // saved or resumed preprocessing: show it
+    $("#dataReady").value = "prep"; showDataUsed(); renderBriefs();
   }
   function previewTable(p) {
     return `<table class="data"><caption class="hint" style="caption-side:top;text-align:left;margin-bottom:6px">First ${p.rows.length} of ${p.n_rows.toLocaleString()} rows · ${p.columns.length} variables</caption>
@@ -2754,7 +2807,7 @@
     $("#resumeBtn").onclick = () => { box.hidden = true; resumeFrom(r); };
   }
   function resumeFrom(r) {
-    if (r.prep_gen) { unlock(3); openPrepFlow(true); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
+    if (r.prep_gen) { unlock(3); openPrepFlow(); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
     if (r.prep) { unlock(3); $("#prepCard").hidden = false; renderPrepared(r.prep); }
     if (r.plan && r.plan.hypotheses) {
       unlock(4); S.plan = r.plan; S.brief = { hypotheses: (r.brief || {}).hypotheses || "", instructions: (r.brief || {}).instructions || "" };
@@ -3027,8 +3080,8 @@
   $("#refinedText").addEventListener("input", () => { unapprove(); fitBox($("#refinedText")); });
   $("#prepRefined").addEventListener("input", () => fitBox($("#prepRefined")));   // an edit after approval: approve again
   $("#prepPlanStopBtn").onclick = () => S.prepPlanJob && api(`/jobs/${S.prepPlanJob}/stop`, {});
-  $("#asIsBtn").onclick = dataIsClean;
-  $("#cleanNoBtn").onclick = () => { openPrepFlow(true); $("#prepFlow").scrollIntoView({ behavior: smooth(), block: "start" }); };
+  ["#dataReady", "#asIsFile"].forEach((id) => $(id).addEventListener("change", () => { showDataUsed(); renderBriefs(); }));
+  $("#ethicalUseClose").onclick = () => { $("#ethicalUse").hidden = true; $("#main").tabIndex = -1; $("#main").focus({ preventScroll: true }); };
   $("#applyBtn").onclick = applyAnalysis;
   $("#runBtn").onclick = () => {
     const folder = (S.applied && S.applied.run_dir) || (S.gen && S.gen.run_dir);
@@ -3047,7 +3100,7 @@
   $("#dashCodeDl").onclick = () => S.dashScript && downloadFile(S.dashScript, "dashboard.py");
   $("#templateFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadTemplate2(f); };
   $("#templateClearBtn").onclick = () => { S.template = null; showTemplate(); };
-  for (const [sel, state] of [["#planData", "#planDataState"], ["#dashData", "#dashDataState"]]) {
+  for (const [sel, state] of [["#dashData", "#dashDataState"]]) {
     $(sel).addEventListener("change", async (e) => {
       if (e.target.value !== "pick") { e.target.dataset.last = e.target.value; return; }
       const run = await pickOwnFile($(state));
@@ -3071,10 +3124,10 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "analysisInstructions", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
+    const keepKeys = ["think", "mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
-    ["lasda_last_run", "lasda_last_code", "lasda_prep_open"].forEach((k) => localStorage.removeItem(k));
+    ["lasda_last_run", "lasda_last_code"].forEach((k) => localStorage.removeItem(k));
   });
 
   // ---------- When was LASDA last updated? (latest commit, and the date of each helper build) ----------
@@ -3185,7 +3238,7 @@
       const add = textLines(c.charts).map((x) => `Chart: ${x}`).filter((x) => !$("#analysisInstructions").value.includes(x));
       $("#analysisInstructions").value = [$("#analysisInstructions").value.trim(), ...add].filter(Boolean).join("\n");
     }
-    if (c.prep && (c.prep.steps || []).length) { renderPrepPlan(c.prep); openPrepFlow(true); }
+    if (c.prep && (c.prep.steps || []).length) { renderPrepPlan(c.prep); openPrepFlow(); }
     document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = (c.insights || []).includes(i.value); });
     document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = (c.cleaning || []).includes(i.value); });
     document.querySelectorAll("#robustBox input").forEach((i) => { i.checked = (c.robustness || []).includes(i.value); });
@@ -3249,7 +3302,7 @@
 
   restore();
   applyLocks();
-  if (localStorage.getItem("lasda_prep_open")) openPrepFlow(true);
+  showDataUsed();
   refreshDataChoices();
   function a11yFix(root) {
     root.querySelectorAll(".grid-2 > div, .model-box").forEach((box) => {
