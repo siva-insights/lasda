@@ -44,7 +44,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the preprocessing code** →
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; **Fix it with the model** repairs edited code that fails.
-4. **Analysis.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
+4. **Analyse.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). The local model drafts the plan from the cleaned variables; untick, add or
    edit analyses and **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
