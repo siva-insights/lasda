@@ -25,7 +25,16 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (zip, gz and more data formats)
+## Done in the last block (choices start empty, find a variable in the preprocessed data)
+
+- Siva: 2.3 insights, 3.3 standard cleaning and 4.3 robustness checks are dropdowns with checkboxes (`.multi`), nothing chosen at first.
+- What that changes in the plan: hypotheses written in 2.2 are always tested; with no insight chosen the researcher's words decide
+  (2.2, 4.4) and the rest is only suggested (before, an empty 2.3 turned even H1 into a suggestion). Refine with nothing
+  asked for at all says what to choose and opens the dropdown. No robustness checks = no Holm correction either.
+- 3.7 View Preprocessed Data has a "Find a variable" box (filters the columns, shows "2 of 42 variables").
+- Asked, not changed: every model call is separate (no chat thread); only Bunny gets the last 3 questions and answers. API_LEVEL = 39. 140 tests.
+
+## Block before (zip, gz and more data formats)
 
 - Siva: .zip / .gz were not read. Now files inside .zip, .tar, .tar.gz and .gz(ip) are listed as `data.zip/survey.csv` and read from
   the original archive (temporary folder; the data folder is not touched), in preview, Python and R code. New formats:

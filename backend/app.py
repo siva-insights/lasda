@@ -700,7 +700,8 @@ def analysis_plan(req: AnalysisSettings):
             _fail(e)
     job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                     req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
-                    req.charts, authoritative=req.from_text and bool(req.instruction.strip()))
+                    req.charts, authoritative=req.from_text and bool(req.instruction.strip()),
+                    own_hypotheses=bool(req.hypotheses.strip()))
     return {"job_id": job.id}
 
 

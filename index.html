@@ -94,7 +94,8 @@
     .error-box pre { margin: 4px 0 0; max-height: 150px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 var(--font-mono, monospace); color: var(--text-2); background: none; border: 0; padding: 0; }
     .col-all { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
     .preview-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
-    .preview-tools .var-search { width: auto; flex: 0 1 260px; }
+    .preview-tools .var-search { width: auto; flex: 0 1 260px; min-height: 38px; padding: 7px 12px; border: 1px solid var(--control-border); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: var(--text-md); }
+    #dataFind { justify-content: flex-start; margin-top: 12px; }
     .preview-tools .view-switch { margin: 0; }
     .title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
     .title-row .sub-title { margin: 0; }
@@ -531,6 +532,17 @@
     .code-sec .sec-title { font-weight: 600; }
     .code-sec .sec-sum { display: block; font-size: var(--text-sm); color: var(--text-3); font-weight: 400; }
     .model-box { padding: 12px 14px; border: 1px solid var(--accent-border); border-radius: var(--r-md); background: var(--accent-soft); }
+    /* A dropdown of checkboxes (2.3, 3.3, 4.3): closed it shows what is chosen; nothing is chosen at first */
+    .multi { position: relative; max-width: 560px; margin-top: 8px; }
+    .multi > summary { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 12px; border: 1px solid var(--control-border); border-radius: var(--r-sm);
+      background: var(--surface); box-shadow: var(--shadow-xs); cursor: pointer; list-style: none; color: var(--text); font-size: var(--text-md); }
+    .multi > summary::-webkit-details-marker { display: none; }
+    .multi > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 3px 0 auto; border: solid var(--text-3); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+    .multi[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+    .multi > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .multi .multi-text.is-none { color: var(--text-3); }
+    .multi > .insight-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 8px 12px; border: 1px solid var(--border-strong);
+      border-radius: var(--r-md); background: var(--surface); box-shadow: 0 12px 28px rgba(16, 24, 40, 0.16); }
     .insight-list { display: grid; gap: 2px; margin-top: 6px; }
     .insight-list label { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 5px 2px; font-weight: 400; cursor: pointer; }
     .insight-list input { align-self: center; flex: none; margin: 0; }
@@ -845,20 +857,22 @@
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.2</span>Hypotheses and questions</h3>
           <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What are hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 4, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
-          <p class="hint">One per line, using the variable names above where you can. Leave empty and LASDA suggests analyses from the data.</p>
+          <p class="hint">One per line, using the variable names above where you can. Or leave it empty and choose insights in 2.3: LASDA then proposes questions from the data.</p>
           <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;Q1: How does spending differ by region?"></textarea>
         </div>
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.3</span>What insights do you need? <span class="tooltip" tabindex="0" role="button" aria-label="What are the kinds of insight?">?<span class="tooltip-text" role="tooltip">Tells the model which kinds of analysis to plan in Step 4. Each kind you tick gets at least one analysis (LASDA adds one if the model leaves it out). Kinds you do not tick appear only as unticked suggestions.</span></span></h3>
-          <p class="hint">Tick one or more. LASDA runs only what you choose; it may suggest more, which you approve or not in Step 4.</p>
+          <p class="hint">Choose one or more. Hypotheses you wrote in 2.2 are always tested. LASDA may suggest more, which you approve or not in Step 4.</p>
+          <details class="multi" data-multi="Kinds of insight"><summary><span class="sr-only">Kinds of insight: </span><span class="multi-text is-none">Choose…</span></summary>
           <div class="insight-list" id="insightBox">
             <label><input type="checkbox" name="insight" value="explore"><b>Exploratory analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is exploratory analysis?">?<span class="tooltip-text" role="tooltip">LASDA searches the data for patterns you did not ask about: which variables go together, natural groups of similar cases, unusual cases, and what drives an outcome most. Every pattern is found in one half of the data and re-checked in the other half. Use it when you do not have hypotheses yet; the patterns are ideas to test later, not proof.</span></span></label>
-            <label><input type="checkbox" name="insight" value="descriptive" checked><b>Descriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is descriptive analysis?">?<span class="tooltip-text" role="tooltip">Answers the questions you ask about the data as it is: averages, counts and percentages, how groups compare (with confidence intervals), cross-tables and trends over time. You choose what to describe; nothing is searched for.</span></span></label>
-            <label><input type="checkbox" name="insight" value="diagnostic" checked><b>Diagnostic analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is diagnostic analysis?">?<span class="tooltip-text" role="tooltip">Tests your hypotheses formally (H1, H2, ...): LASDA chooses a suitable test or model for each one, checks its assumptions and re-runs it in other ways (robustness checks) to see whether the answer holds.</span></span></label>
+            <label><input type="checkbox" name="insight" value="descriptive"><b>Descriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is descriptive analysis?">?<span class="tooltip-text" role="tooltip">Answers the questions you ask about the data as it is: averages, counts and percentages, how groups compare (with confidence intervals), cross-tables and trends over time. You choose what to describe; nothing is searched for.</span></span></label>
+            <label><input type="checkbox" name="insight" value="diagnostic"><b>Diagnostic analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is diagnostic analysis?">?<span class="tooltip-text" role="tooltip">Tests your hypotheses formally (H1, H2, ...): LASDA chooses a suitable test or model for each one, checks its assumptions and re-runs it in other ways (robustness checks) to see whether the answer holds.</span></span></label>
             <label><input type="checkbox" name="insight" value="predictive"><b>Predictive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is predictive analysis?">?<span class="tooltip-text" role="tooltip">Builds models that predict an outcome for new cases, or forecasts a series over time, and scores them on data they have not seen against a simple baseline, so you know how good the predictions really are.</span></span></label>
             <label><input type="checkbox" name="insight" value="prescriptive"><b>Prescriptive analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is prescriptive analysis?">?<span class="tooltip-text" role="tooltip">Estimates what would happen if you changed things you control (price, staff, budget), and the best use of a budget, with the assumption behind these estimates stated.</span></span></label>
           </div>
+          </details>
         </div>
         <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data.</p>
       </div>
@@ -896,8 +910,9 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.3</span>Select standard cleaning <span class="tooltip" tabindex="0" role="button" aria-label="What is standard cleaning?">?<span class="tooltip-text" role="tooltip">Routine fixes included in every preprocessing run. Untick any you do not want.</span></span></h3>
-          <div id="cleaningBox" class="insight-list"></div>
+          <h3 class="sub-title"><span class="sub-tag">3.3</span>Select standard cleaning <span class="tooltip" tabindex="0" role="button" aria-label="What is standard cleaning?">?<span class="tooltip-text" role="tooltip">Routine fixes you can add with one tick. Nothing is cleaned unless you choose it here or ask for it in 3.4.</span></span></h3>
+          <details class="multi" data-multi="Standard cleaning"><summary><span class="sr-only">Standard cleaning: </span><span class="multi-text is-none">Choose…</span></summary>
+          <div id="cleaningBox" class="insight-list"></div></details>
           <p class="hint" style="margin-top:6px">Need other cleaning? Describe it in the instruction below (3.4).</p>
         </div>
 
@@ -958,6 +973,10 @@
             <button type="button" class="btn-download" id="downloadDataBtn" disabled>Download Preprocessed Data</button>
             <button type="button" class="btn-stop" id="prepStopBtn" hidden>Stop</button>
           </div>
+          <div id="dataFind" class="preview-tools" hidden>
+            <input type="search" class="var-search" id="findPrepared" placeholder="Find a variable" aria-label="Find a variable in the preprocessed data">
+            <span class="hint" id="findPreparedCount" role="status" style="margin:0"></span>
+          </div>
           <div id="dataPreview" class="table-wrap data-preview" hidden></div>
           <div id="prepCard" class="status-card" hidden>
             <div class="status-title" id="prepTitle">Preprocessing the data</div>
@@ -998,8 +1017,9 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.3</span>Select robustness checks <span class="tooltip" tabindex="0" role="button" aria-label="What are robustness checks?">?<span class="tooltip-text" role="tooltip">Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree.</span></span></h3>
-          <div id="robustBox" class="insight-list"></div>
+          <h3 class="sub-title"><span class="sub-tag">4.3</span>Select robustness checks <span class="tooltip" tabindex="0" role="button" aria-label="What are robustness checks?">?<span class="tooltip-text" role="tooltip">Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree. Optional: nothing is checked again unless you choose it.</span></span></h3>
+          <details class="multi" data-multi="Robustness checks"><summary><span class="sr-only">Robustness checks: </span><span class="multi-text is-none">Choose…</span></summary>
+          <div id="robustBox" class="insight-list"></div></details>
           <p class="hint" style="margin-top:6px">Another check in mind? Describe it in the instruction below (4.4).</p>
         </div>
 
@@ -1415,7 +1435,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 38;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 39;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1776,13 +1796,20 @@
     const q = card.querySelector(".var-search").value.trim().toLowerCase();
     card.querySelectorAll(".var-view tbody tr").forEach((tr) => { tr.hidden = q && !tr.textContent.toLowerCase().includes(q); });
     const table = card.querySelector(".data-view table");
-    if (table) {
-      const heads = [...table.querySelectorAll("thead th")];
-      const keep = heads.map((th, k) => k === 0 || !q || (th.textContent + " " + (th.title || "")).toLowerCase().includes(q));
-      table.querySelectorAll("tr").forEach((tr) => [...tr.children].forEach((cell, k) => { cell.hidden = !keep[k]; }));
-    }
+    if (table) findColumns(table, q);
   }
-  document.addEventListener("input", (e) => { if (e.target.classList && e.target.classList.contains("var-search")) filterVars(e.target.closest(".dataset-card")); });
+  function findColumns(table, q) {   // shows only the columns whose name contains q; returns how many
+    const heads = [...table.querySelectorAll("thead th")], isNo = (th) => th.classList.contains("rownum");
+    const hit = heads.map((th) => !isNo(th) && (!q || (th.textContent + " " + (th.title || "")).toLowerCase().includes(q)));
+    table.querySelectorAll("tr").forEach((tr) => [...tr.children].forEach((cell, k) => { cell.hidden = !hit[k] && !isNo(heads[k]); }));
+    return hit.filter(Boolean).length;
+  }
+  document.addEventListener("input", (e) => {
+    if (!e.target.classList || !e.target.classList.contains("var-search")) return;
+    if (e.target.id !== "findPrepared") return filterVars(e.target.closest(".dataset-card"));
+    const all = S.prep.preview.columns.length, n = findColumns($("#dataPreview table"), e.target.value.trim().toLowerCase());
+    $("#findPreparedCount").textContent = !e.target.value.trim() ? "" : n ? `${n} of ${all} variables` : "No variable has this name";
+  });
   // Data view: the first rows of a file, the header fixed while scrolling (the rows stay on this computer)
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-view]");
@@ -1804,6 +1831,21 @@
 
   // ---------- Step 3 ----------
   // The analysis plan and code use the preprocessed dataset (Step 3); the preparation itself uses the raw files
+  // The dropdowns of checkboxes: closed they name what is chosen; a click outside or Escape closes them
+  function showChoices() {
+    document.querySelectorAll(".multi").forEach((m) => {
+      const names = [...m.querySelectorAll("input:checked")].map((i) => i.closest("label").querySelector("b").textContent.trim()), t = m.querySelector(".multi-text");
+      t.textContent = !names.length ? "Choose…" : names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
+      t.classList.toggle("is-none", !names.length); m.querySelector("summary").title = names.join("\n");
+    });
+  }
+  document.addEventListener("change", (e) => { if (e.target.closest(".multi")) showChoices(); });
+  document.addEventListener("click", (e) => document.querySelectorAll(".multi[open]").forEach((m) => { if (!m.contains(e.target)) m.open = false; }));
+  document.addEventListener("keydown", (e) => {
+    const m = e.key === "Escape" && e.target.closest && e.target.closest(".multi[open]");
+    if (m) { m.open = false; m.querySelector("summary").focus(); }
+  });
+  function openChoices(box) { const m = $(box).closest(".multi"); m.open = true; m.scrollIntoView({ behavior: smooth(), block: "center" }); }
   const insightKeys = () => [...document.querySelectorAll('input[name="insight"]:checked')].map((i) => i.value);
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
   const triesPerError = () => Math.min(10, Math.max(1, parseInt($("#maxAttempts").value, 10) || 4));
@@ -1823,6 +1865,8 @@
   async function draftPlan() {
     if (!(await ready({ llm: true }))) return;   // the data: whatever "Data to analyse" says (no Step 2 or 3 needed)
     if (!$("#planData").value) { alert("Choose the data to analyse first (Data to analyse, at the top of Step 4)."); $("#planData").focus(); return; }
+    if (!insightKeys().length && !$("#hypotheses").value.trim() && !$("#analysisInstructions").value.trim()) {
+      alert("Nothing to analyse yet: choose the insights you need in 2.3, write a hypothesis or question in 2.2, or say what you want in 4.4."); openChoices("#insightBox"); return; }
     $("#planBtn").disabled = true;
     const run = await dataFor($("#planData").value);
     if (!run) { $("#planBtn").disabled = false; setNote($("#planNote"), "The data could not be made ready: see Step 3.", "error"); return; }
@@ -2355,11 +2399,14 @@
       const l = i.closest("label"), b = l && l.querySelector("b");
       i.checked = p.cleaning.includes(((b || l).textContent || "").trim().toLowerCase());
     });
+    showChoices();
     S.prepText = $("#prepRefined").value;
     generatePrep({ combine: p.combine, steps: p.steps, new_variables: p.new_variables, exclusions: p.exclusions });
   }
   async function draftPrepPlan() {
     if (!(await ready({ llm: true, data: true }))) return;
+    if (!cleaningKeys().length && !$("#prepInstructions").value.trim()) {
+      alert("Nothing to preprocess yet: choose standard cleaning in 3.3 or say what you want in 3.4. Is the data clean already? Then choose Ready to analyse in 3.1."); openChoices("#cleaningBox"); return; }
     $("#prepPlanBtn").disabled = true; setNote($("#prepPlanNote"), "");
     try {
       const { job_id } = await api("/prep/plan", settings(S.profile.profile_id));
@@ -2390,7 +2437,7 @@
   function resetPrepared() {   // a new preparation: Steps 4 and 5 start again from it
     done(3, false); done(4, false); done(5, false); done(6, false);
     $("#prepApplyBtn").disabled = !S.prepGen; $("#prepCard").hidden = true;
-    $("#previewDataBtn").disabled = true; $("#downloadDataBtn").disabled = true; $("#dataPreview").hidden = true;
+    $("#previewDataBtn").disabled = true; $("#downloadDataBtn").disabled = true; $("#dataPreview").hidden = $("#dataFind").hidden = true;
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true;
     $("#viewResultsBtn").disabled = true; $("#downloadResultsBtn").disabled = true; $("#resultsView").hidden = true;
   }
@@ -2465,13 +2512,14 @@
         <button type="button" data-open="${esc(r.script)}">Open the preprocessing code</button>
       </div>
       <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: View or Download Preprocessed Data above; ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) is in ${esc(r.run_dir)}. Otherwise go on to Step 4.</p>`;
-    $("#dataPreview").hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data";
+    $("#dataPreview").hidden = $("#dataFind").hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data";
     $("#previewDataBtn").disabled = false; $("#downloadDataBtn").disabled = false;
     $("#previewDataBtn").onclick = () => {
       const box = $("#dataPreview");
-      if (!box.hidden) { box.hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data"; return; }
+      if (!box.hidden) { box.hidden = $("#dataFind").hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data"; return; }
       box.innerHTML = previewTable(r.preview || { columns: [], rows: [], n_rows: 0 });
-      box.hidden = false; $("#previewDataBtn").textContent = "Hide the preprocessed data";
+      $("#findPrepared").value = ""; $("#findPreparedCount").textContent = "";
+      box.hidden = $("#dataFind").hidden = false; $("#previewDataBtn").textContent = "Hide the preprocessed data";
     };
     $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_preprocessed_data.csv");
     if (r.skipped) $("#prepApplyBtn").disabled = !S.prepGen;
@@ -2914,6 +2962,7 @@
     $("#maxAttempts3").value = $("#maxAttempts").value;
     if (saved.alpha) $("#alpha").value = saved.alpha;
     if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
+    showChoices();
     applyMode(); applyLanguage();
   }
   document.addEventListener("change", (e) => {
@@ -3064,12 +3113,12 @@
       const d = await api("/analysis/template");
       DEFAULT_TEMPLATE = d.template;
       S.models = d.models;
-      const chosen = saved.robustness || d.default_robustness;
+      const chosen = saved.robustness || [];   // nothing chosen at first
       $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b>${tipAbout(esc(r.detail), esc(r.label.toLowerCase()))}</label>`).join("");
       if (!$("#template").value) $("#template").value = saved.template || d.template;
-      const clean = saved.cleaning || d.default_cleaning;
+      const clean = saved.cleaning || [];
       $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b>${tipAbout(esc(r.detail[0].toUpperCase() + r.detail.slice(1).replace(/\.?$/, ".")), esc(r.label.toLowerCase()))}</label>`).join("");
-      renderBriefs();
+      renderBriefs(); showChoices();
     } catch (e) { /* helper not running yet */ }
   }
 
@@ -3137,9 +3186,10 @@
       $("#analysisInstructions").value = [$("#analysisInstructions").value.trim(), ...add].filter(Boolean).join("\n");
     }
     if (c.prep && (c.prep.steps || []).length) { renderPrepPlan(c.prep); openPrepFlow(true); }
-    if (c.insights && c.insights.length) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = c.insights.includes(i.value); });
-    if (c.cleaning && c.cleaning.length) document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = c.cleaning.includes(i.value); });
-    if (c.robustness && c.robustness.length) document.querySelectorAll("#robustBox input").forEach((i) => { i.checked = c.robustness.includes(i.value); });
+    document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = (c.insights || []).includes(i.value); });
+    document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = (c.cleaning || []).includes(i.value); });
+    document.querySelectorAll("#robustBox input").forEach((i) => { i.checked = (c.robustness || []).includes(i.value); });
+    showChoices();
     $("#folder").value = c.folder || "";
     invalidate(); updateNamePreview(); persist();
     if (c.folder && S.helper) {

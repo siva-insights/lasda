@@ -278,15 +278,19 @@ def _text(v):
     return str(v or "").strip()
 
 
-def _ensure_insights(plan, prof, insights):
+def _ensure_insights(plan, prof, insights, own_hypotheses=False):
     """Every kind of insight the researcher asked for gets at least one item (LASDA adds a sensible default if the
-    model left it empty), and items of asked-for kinds are never mere suggestions."""
+    model left it empty), and items of asked-for kinds are never mere suggestions. Hypotheses they wrote themselves are
+    tested whatever kinds they chose; with no kind chosen, their words decide (what the model marked as asked for)."""
+    if own_hypotheses and plan["hypotheses"] and all(h.get("suggested") for h in plan["hypotheses"]):
+        for h in plan["hypotheses"]:
+            h["suggested"], h["enabled"] = False, True
     for kind, key in (("descriptive", "descriptive"), ("explore", "explore"), ("predictive", "predictive"),
                       ("prescriptive", "prescriptive"), ("diagnostic", "hypotheses")):
         for x in plan.get(key, []):
             if kind in insights and x.get("suggested"):
                 x["suggested"], x["enabled"] = False, True
-            elif kind not in insights and not x.get("suggested"):   # a kind nobody asked for is only ever a suggestion
+            elif insights and kind not in insights and not x.get("suggested") and not (kind == "diagnostic" and own_hypotheses):   # a kind nobody asked for is only ever a suggestion
                 x["suggested"], x["enabled"] = True, False
                 x["why"] = x.get("why") or "Suggested by the model; you did not ask for this kind of insight."
     for x in plan_items(plan):   # small models copy the example text of the schema instead of writing a question
@@ -446,7 +450,7 @@ def plan_warnings(plan, prof):
 
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
-              insights=("descriptive", "diagnostic"), charts="", authoritative=False):
+              insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt."""
     data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
     job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
@@ -463,7 +467,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         for x in plan["hypotheses"] + plan_items(plan):
             x.update(suggested=False, enabled=True)
     else:
-        _ensure_insights(plan, prof, insights)
+        _ensure_insights(plan, prof, insights, own_hypotheses)
     warnings = plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
     for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)

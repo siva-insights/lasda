@@ -394,3 +394,20 @@ def test_collapsed_variable_flagged():
 def test_plan_text_from_objects():
     plan = engine.normalize_plan({"descriptives": [{"id": "D1", "question": "Overview", "variables": ["a", "b"], "why": ""}]})
     assert plan["descriptives"] == "1. Overview (a, b)"
+
+
+def test_no_kind_of_insight_chosen():
+    """2.3 starts empty: hypotheses the researcher wrote are still tested, and nothing turns into a mere suggestion."""
+    from lasda_core import engine, prompts
+    prof = {"datasets": [{"columns": [{"name": "spend"}, {"name": "visits"}]}]}
+    raw = lambda sug: {"hypotheses": [{"id": "H1", "statement": "s", "dependent_variable": "spend", "independent_variables": ["visits"], "suggested": sug}],   # noqa: E731
+                       "descriptive": [{"id": "D1", "question": "How does spend differ?", "variables": ["spend"], "suggested": False},
+                                       {"id": "D2", "question": "An extra idea", "variables": ["visits"], "suggested": True}]}
+    plan = engine._ensure_insights(engine.normalize_plan(raw(True)), prof, [], own_hypotheses=True) or {}
+    assert plan["hypotheses"][0]["enabled"] and [d["enabled"] for d in plan["descriptive"]] == [True, False]
+    plan = engine._ensure_insights(engine.normalize_plan(raw(False)), prof, ["predictive"], own_hypotheses=True)
+    assert plan["hypotheses"][0]["enabled"] and not plan["descriptive"][0]["enabled"]        # another kind chosen: H1 stays, D1 is a suggestion
+    plan = engine._ensure_insights(engine.normalize_plan(raw(False)), prof, ["descriptive"], own_hypotheses=False)
+    assert not plan["hypotheses"][0]["enabled"]                                                # the model's own hypothesis: only suggested
+    text = prompts.plan_prompt("d", "p", "python", 0.05, [])
+    assert "(none chosen)" in text and "- Diagnostic" not in text

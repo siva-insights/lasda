@@ -204,12 +204,15 @@ INSIGHTS = {
 
 
 def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic"), authoritative=False):
-    chosen = "\n".join(f"- {INSIGHTS[k]}" for k in insights if k in INSIGHTS) or "- Diagnostic"
+    chosen = "\n".join(f"- {INSIGHTS[k]}" for k in insights if k in INSIGHTS) or (
+        "- (none chosen) Plan only what the researcher's hypotheses and instructions ask for, with \"suggested\": false; "
+        "everything else is at most a suggestion.")
     scope = ("""The researcher's instruction below is final (they reviewed and edited it): plan exactly the analyses and
 charts it lists, with the same ids, nothing more and no suggestions ("suggested": false everywhere).""" if authoritative else
              """Fill the lists for these kinds with "suggested": false. You may also propose up to 2 extra items of any kind that
 would clearly help (including kinds not asked for), marked "suggested": true with a "why"; the researcher decides
-whether to include them. Leave lists for kinds that were not asked for empty unless you suggest something.""")
+whether to include them. Leave lists for kinds that were not asked for empty unless you suggest something.
+A hypothesis the researcher wrote is always tested ("suggested": false), whatever kinds they chose.""")
     return f"""Design an analysis plan.
 
 ## The kinds of insight the researcher asked for
