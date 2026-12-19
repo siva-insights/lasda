@@ -525,6 +525,7 @@ class PrepGenerateRequest(AnalysisSettings):
     info: dict = {}
     max_attempts: int = 4
     prep: dict | None = None         # the preparation plan the researcher approved (3.5)
+    prompt_override: dict | None = None   # 3.5: the full code prompt as the researcher edited it ({system, prompt})
     reuse_dir: str = ""              # "Overwrite outputs" on: write into this analysis folder again
 
 
@@ -559,7 +560,7 @@ def prep_generate(req: PrepGenerateRequest):
         result = engine.generate_prep_code(job, cfg, interp, prof, req.prep_language, req.prep_instructions, req.cleaning,
                                            req.hypotheses, req.seed, req.include_samples, req.stata_path,
                                            max(1, min(req.max_attempts, 8)), info_config=info, prep=req.prep,
-                                           reuse_dir=reuse)
+                                           reuse_dir=reuse, prompt_override=req.prompt_override)
         OPENABLE.update({result["run_dir"], result["script"]})
         return result
 
@@ -717,6 +718,7 @@ class RunRequest(AnalysisSettings):
     approved_at: str | None = None   # when the researcher approved the plan (ISO time, from the page)
     analysis_name: str = ""
     info: dict = {}                  # the page's inputs for the Analysis Info file (no API key)
+    prompt_overrides: dict = {}      # 4.5: full code prompts the researcher edited, per part ({key: {system, prompt}})
 
 
 @app.post("/prep/code-prompt", dependencies=guard)
@@ -767,7 +769,8 @@ def analysis_generate(req: RunRequest):
         result = engine.generate_code(job, cfg, writer, plan, req.run_language(), req.alpha, req.seed, brief,
                                       req.analysis_prompt(), req.robustness, req.stata_path,
                                       max(1, min(req.max_attempts, 8)), info_config=info, run_dir=run_dir,
-                                      spss=req.language == "spss", new_folder=req.new_folder)
+                                      spss=req.language == "spss", new_folder=req.new_folder,
+                                      prompt_overrides=req.prompt_overrides)
         OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})
         return result
 

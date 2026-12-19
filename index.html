@@ -365,6 +365,10 @@
     .prompt-view pre { margin: 0; max-height: 460px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px;
       background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.5; color: var(--text-2); }
     .prompt-view .pv-note { margin: 8px 0 0; font-size: var(--text-sm); color: var(--text-3); }
+    .prompt-view textarea { width: 100%; min-height: 160px; max-height: 70vh; field-sizing: content; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.5; }
+    .prompt-view .pv-warn { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--warn-border); border-radius: var(--r-md); background: var(--warn-bg); font-size: var(--text-sm); color: var(--text-2); }
+    .prompt-view .pv-warn b { color: var(--warn); }
+    .pv-edited { color: var(--warn); font-weight: 600; }
     .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .download-card { display: flex; align-items: center; gap: 12px; padding: 13px 16px; text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); }
     @media (hover: hover) and (pointer: fine) { .download-card:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); } }
@@ -908,7 +912,7 @@
             <p class="refined-warn"><b>This is exactly what the code is written from.</b> One step per line. You can edit it; your version is then used.</p>
             <textarea id="prepRefined" class="refined" spellcheck="true"></textarea>
             <details class="setup-tip" id="prepPromptBox" style="margin-top:12px">
-              <summary>See the exact prompt sent to the code model</summary>
+              <summary>See or edit the exact prompt sent to the code model<span class="pv-edited" id="prepPromptEdited" hidden> · edited by you</span></summary>
               <div class="prompt-view" id="prepPromptView"></div>
             </details>
             <p class="fixed-note">Always done by LASDA: the result is saved as one dataset (analysis_data.csv) with the code that made it; the code is test-run and the result checked (values that collapsed into one, many missing values, look-alike labels, extreme values); your original files are not changed.</p>
@@ -1028,7 +1032,7 @@
               <ul id="planList" class="plan-list is-plain"></ul>
             </div>
             <details class="setup-tip" id="codePromptBox" style="margin-top:12px">
-              <summary>See the exact prompts sent to the code model</summary>
+              <summary>See or edit the exact prompts sent to the code model<span class="pv-edited" id="codePromptEdited" hidden> · edited by you</span></summary>
               <div class="prompt-view" id="codePromptView"></div>
             </details>
             <details class="setup-tip" id="planDetails" style="margin-top:14px">
@@ -1403,7 +1407,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 35;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 36;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1414,7 +1418,7 @@
 
   // ---------- State (saved in this browser, except the API key) ----------
   const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
-  const S = { tableCount: 0, validated: false, profile: null, plan: null, jobs: {}, helper: false, gen: null, prep: null, prepGen: null, applied: null };
+  const S = { prepOverrides: {}, codeOverrides: {}, tableCount: 0, validated: false, profile: null, plan: null, jobs: {}, helper: false, gen: null, prep: null, prepGen: null, applied: null };
   function persist() {
     const keep = {
       mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), overwrite: $("#overwrite").checked, prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
@@ -1824,7 +1828,8 @@
       if (d.status === "done") {
         // The exact text this plan was drafted from: the report quotes it verbatim
         S.brief = { hypotheses: req.hypotheses, instructions: req.instructions };
-        S.plan = d.result.plan; checkBriefChanged(); renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Refined: check it in 4.5.";
+        S.plan = d.result.plan; checkBriefChanged(); S.codeOverrides = {}; $("#codePromptEdited").hidden = true; $("#codePromptBox").open = false;   // a new Refine: LASDA's prompts again
+        renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Refined: check it in 4.5.";
         setNote($("#refineNote"), ""); $("#planEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
       else { $("#planState").textContent = ""; setNote($("#planNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
@@ -2268,17 +2273,39 @@
     renderCorrections($("#prepCorrections"), p.corrections || []);
   }
   // ---------- 3.5 / 4.5: the exact prompt(s) the code model gets, built by the helper with the same calls it uses to write the code
-  function promptView(box, sections, note) {
-    const one = (x) => x.by === "model"
-      ? `<p class="pv-label">System message</p><pre>${esc(x.system)}</pre><p class="pv-label">Prompt</p><pre>${esc(x.prompt)}</pre>`
-      : x.by === "library" ? `<p class="pv-label">No model: LASDA's tested library writes this part</p><pre>${esc(x.code || "")}</pre>` : "";
+  // store: the prompts the researcher edited ({key: {system, prompt}}); they are sent exactly as left
+  const EDIT_WARNING = `<b>You are editing LASDA's own prompt.</b> It is sent to the code model exactly as you leave it. Removing the data
+    loading, the rules for recording results (record_result, save_table, ...) or the coding rules can make the code fail or leave results out.
+    If the code fails its test run, LASDA's repair prompt (with the error) is used to fix it. Your edited prompt does not follow later changes
+    to the refined instruction, and a new Refine starts again from LASDA's prompt; Reset to LASDA's prompt brings it back now.`;
+  function promptView(box, sections, note, store, marker) {
+    const label = (x) => `${x.title} · ${x.by === "model" ? "written by the code model" : x.by === "library" ? "LASDA's library, no model" : "skipped"}${store[x.key] ? " · edited by you" : ""}`;
     const pick = sections.length > 1 ? `<div class="row"><label for="${box.id}Pick" style="margin:0">Part</label>
-      <select id="${box.id}Pick">${sections.map((x, i) => `<option value="${i}">${esc(x.title)} · ${x.by === "model" ? "written by the code model" : x.by === "library" ? "LASDA's library, no model" : "skipped"}</option>`).join("")}</select>
+      <select id="${box.id}Pick">${sections.map((x, i) => `<option value="${i}">${esc(label(x))}</option>`).join("")}</select>
       <button type="button" class="btn-sm btn-ghost" data-refresh>Refresh</button></div>` : `<div class="row"><button type="button" class="btn-sm btn-ghost" data-refresh>Refresh</button></div>`;
     box.innerHTML = `<p class="pv-note">${note}</p>${pick}<div data-part></div>`;
-    const show = (i) => { const x = sections[i]; box.querySelector("[data-part]").innerHTML = one(x) + (x.note ? `<p class="pv-note">${esc(x.note)}</p>` : ""); };
+    const mark = () => { marker.hidden = !Object.keys(store).length;
+      const sel = box.querySelector("select"); if (sel) [...sel.options].forEach((o, i) => { o.textContent = label(sections[i]); }); };
+    const show = (i) => {
+      const x = sections[i], part = box.querySelector("[data-part]"), ed = store[x.key];
+      if (x.by === "library") { part.innerHTML = `<p class="pv-label">No model: LASDA's tested library writes this part</p><pre>${esc(x.code || "")}</pre>${x.note ? `<p class="pv-note">${esc(x.note)}</p>` : ""}`; return; }
+      if (x.by !== "model") { part.innerHTML = `<p class="pv-note">${esc(x.note || "")}</p>`; return; }
+      if (!ed) {
+        part.innerHTML = `<div class="row"><button type="button" class="btn-sm" data-edit>Edit the full prompt</button></div>
+          <p class="pv-label">System message</p><pre>${esc(x.system)}</pre><p class="pv-label">Prompt</p><pre>${esc(x.prompt)}</pre>${x.note ? `<p class="pv-note">${esc(x.note)}</p>` : ""}`;
+        part.querySelector("[data-edit]").onclick = () => { store[x.key] = { system: x.system, prompt: x.prompt }; mark(); show(i); part.querySelector("[data-prompt]").focus(); };
+        return;
+      }
+      part.innerHTML = `<p class="pv-warn">${EDIT_WARNING}</p>
+        <label class="pv-label" for="${box.id}Sys">System message</label><textarea id="${box.id}Sys" data-system spellcheck="false"></textarea>
+        <label class="pv-label" for="${box.id}Prompt">Prompt</label><textarea id="${box.id}Prompt" data-prompt spellcheck="false"></textarea>
+        <div class="row"><button type="button" class="btn-sm" data-reset>Reset to LASDA's prompt</button></div>`;
+      part.querySelector("[data-system]").value = ed.system; part.querySelector("[data-prompt]").value = ed.prompt;
+      part.querySelectorAll("textarea").forEach((t) => { t.addEventListener("input", () => { store[x.key] = { system: part.querySelector("[data-system]").value, prompt: part.querySelector("[data-prompt]").value }; }); fitBox(t); });
+      part.querySelector("[data-reset]").onclick = () => { delete store[x.key]; mark(); show(i); };
+    };
     if (sections.length > 1) box.querySelector("select").onchange = (e) => show(+e.target.value);
-    show(0);
+    mark(); show(0);
   }
   const repairNote = "Only the date and time in the first comment line change: they become the moment the code is written. If a part fails its test run, LASDA sends a repair prompt with the error message; every prompt and reply is saved with the code (lasda_log/prompts_and_replies.jsonl).";
   async function loadPrepPrompt() {
@@ -2288,8 +2315,8 @@
       const p = readPrep();
       const d = await api("/prep/code-prompt", Object.assign(settings(S.profile.profile_id), { prep_language: radio("prepLanguage"),
         prep: { combine: p.combine, steps: p.steps, new_variables: p.new_variables, exclusions: p.exclusions } }));
-      promptView(box, [Object.assign({ by: "model", title: "Data preparation" }, d)],
-        "Exactly what is sent when you approve: your refined instruction (above) is in it under \"Your task\", together with the code LASDA wrote to load your files and LASDA's fixed rules. " + repairNote);
+      promptView(box, [Object.assign({ by: "model", title: "Data preparation", key: "prepare" }, d)],
+        "Exactly what is sent when you approve: your refined instruction (above) is in it under \"Your task\", together with the code LASDA wrote to load your files and LASDA's fixed rules. " + repairNote, S.prepOverrides, $("#prepPromptEdited"));
     } catch (e) { box.innerHTML = `<p class="pv-note">${esc(e.message)}</p>`; }
     box.querySelector("[data-refresh]") && (box.querySelector("[data-refresh]").onclick = loadPrepPrompt);
   }
@@ -2301,7 +2328,7 @@
       const d = await api("/analysis/code-prompts", Object.assign(settings(), { plan: readPlan(), run_dir: S.prep.run_dir, instruction: $("#refinedText").value }));
       if (!d.sections.length) { box.innerHTML = '<p class="pv-note">Nothing is planned yet.</p>'; return; }
       promptView(box, d.sections, (refinedDirty() ? "<b>You edited the text:</b> the prompts show it, and the plan parts follow when you approve (LASDA turns your text into the plan first). " : "")
-        + "Exactly what is sent when you approve, part by part: each prompt holds your refined instruction (under \"The approved instruction\"), the plan for that part, the code LASDA wrote to load your data and LASDA's fixed rules. " + repairNote);
+        + "Exactly what is sent when you approve, part by part: each prompt holds your refined instruction (under \"The approved instruction\"), the plan for that part, the code LASDA wrote to load your data and LASDA's fixed rules. " + repairNote, S.codeOverrides, $("#codePromptEdited"));
     } catch (e) { box.innerHTML = `<p class="pv-note">${esc(e.message)}</p>`; }
     const r = box.querySelector("[data-refresh]"); if (r) r.onclick = loadCodePrompts;
   }
@@ -2329,7 +2356,8 @@
       S.prepPlanJob = job_id; $("#prepPlanStopBtn").hidden = false;
       const t0 = Date.now();
       const d = await pollJob(job_id, (j) => { $("#prepPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
-      if (d.status === "done") { renderPrepPlan(d.result.prep); $("#prepPlanState").textContent = "Refined: check it in 3.5."; warm(llmConfig());
+      if (d.status === "done") { S.prepOverrides = {}; $("#prepPromptEdited").hidden = true; $("#prepPromptBox").open = false;   // a new Refine: LASDA's prompt again
+        renderPrepPlan(d.result.prep); $("#prepPlanState").textContent = "Refined: check it in 3.5."; warm(llmConfig());
         $("#prepPlanEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
       else { $("#prepPlanState").textContent = ""; setNote($("#prepPlanNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#prepPlanNote"), e.message, "error"); $("#prepPlanState").textContent = ""; }
@@ -2346,6 +2374,7 @@
     S.prepGen = null; S.prep = null; resetPrepared();
     $("#pgenWait").hidden = true;
     startJob("pgen", "/prep/generate", Object.assign(settings(S.profile.profile_id), { prep_language: lang, stata_path: prepStata(), prep, reuse_dir: reuse,
+      prompt_override: S.prepOverrides.prepare || null,   // 3.5: the full prompt as you edited it
       analysis_name: $("#analysisName").value.trim(), info: collectInfo(), max_attempts: parseInt($("#maxAttempts").value || "4", 10) }));
   }
   function resetPrepared() {   // a new preparation: Steps 4 and 5 start again from it
@@ -2543,6 +2572,7 @@
     startJob("gen", "/analysis/generate", Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
       run_dir: S.prep.run_dir, approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: $("#instructions").value,
       instruction: $("#refinedText").value,   // the approved refined instruction: what the code model follows
+      prompt_overrides: S.codeOverrides,   // 4.5: full prompts you edited, part by part
       new_folder: again && !$("#overwrite").checked,   // "Overwrite outputs" off: every new generation keeps its own folder
       analysis_name: $("#analysisName").value.trim(), info: collectInfo() }));
   }

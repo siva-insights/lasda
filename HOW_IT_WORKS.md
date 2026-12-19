@@ -56,6 +56,9 @@ part LASDA's tested library writes (no model). Hypotheses and charts are written
 alone, so their prompts are exact before any code exists; a model-written robustness part also gets its main test's
 code (marked in the prompt). Only the date and time in the header's first comment line differ. Repair prompts (after a
 failed test run) are saved in `lasda_log/prompts_and_replies.jsonl`. A test checks the shown prompts equal the sent ones.
+**Edit the full prompt** turns a shown prompt into an editable system message and prompt (with a warning) and **Reset to
+LASDA's prompt** restores it. Edits are sent exactly as left (`prompt_override` for 3.5, `prompt_overrides` per part for
+4.5, used by `_section` and `_untested_section`); repairs keep LASDA's repair prompt; a new Refine clears the edits.
 
 Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).

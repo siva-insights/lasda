@@ -37,8 +37,12 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   results; a changed rule can silently break results, the report and the checks.
 - Parts written by LASDA's tested library (most hypotheses in Python/R, descriptive/explore/predictive/prescriptive
   items) get no prompt at all: they change only through the plan (method, variables, controls).
-- Open question to Siva: should the full prompt be editable (an "Edit the full prompt" option with a warning and
-  "Reset to LASDA's prompt"), or stay read-only with the refined instruction as the one place to change it?
+- DECIDED (Siva, 2026-12-19): the full prompt is editable. "See or edit the exact prompt(s) sent to the code model"
+  (3.5; 4.5 per part) has **Edit the full prompt** (system message + prompt, with a warning) and **Reset to LASDA's
+  prompt**. The edited text is sent exactly as left (`prompt_override` / `prompt_overrides` -> ctx["overrides"] ->
+  `_section`); repairs after a failed test run still use LASDA's repair prompt; a new Refine clears the edits; the
+  summary line says "edited by you". No mention in the report (Siva: the prompt is copied as it is, so not needed).
+  Parts written by LASDA's library have no prompt to edit (change them through the plan). API_LEVEL = 36.
 
 ## Done in the last block (Refine → check → approve, Steps 3 and 4)
 
@@ -375,7 +379,7 @@ the researcher approves; every module validated on simulated data with known ans
 
 - [x] SPSS: Siva asked for SPSS as a language; built as option (2): Python runs it, LASDA adds analysis.sps.
 - [x] GoatCounter: signed up with code `lasda`, visitor counts on (2026-12-19).
-- [ ] Decide: editable full code prompt, or read-only with the refined instruction as the place to change it.
+- [x] Decided: the full code prompt is editable (with a warning and Reset).
 - [ ] Community "Join the conversation": turn on Discussions, create category "Join the conversation", install the
       giscus app, send the `data-category-id` from giscus.app -> put it in `GISCUS.categoryId` in index.html.
 - [ ] Open the Windows helper on a real Windows PC (WebView2 window or the Tk fallback).

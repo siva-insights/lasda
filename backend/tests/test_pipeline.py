@@ -378,3 +378,24 @@ def test_shown_code_prompts_are_the_ones_sent(data_dir, fake_llm, monkeypatch):
     assert first["H1"][0] == by["H1"]["system"] and same(first["H1"][1], by["H1"]["prompt"])
     assert first["C1"][0] == by["C1"]["system"] and same(first["C1"][1], by["C1"]["prompt"])
     assert "H1. More satisfied customers spend more." in by["H1"]["prompt"]
+
+
+def test_edited_full_prompts_are_sent_as_they_are(data_dir, fake_llm, monkeypatch):
+    sent = []
+    real_chat = engine.chat
+    monkeypatch.setattr(engine, "chat", lambda cfg, system, user, **k: (sent.append((system, user)), real_chat(cfg, system, user, **k))[1])
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    prep = {"steps": ["Drop rows without a region"], "new_variables": ["spend_per_visit: spend / visits"]}
+    fake_llm["code"] = PREP_CODE["python"]
+    gen = engine.generate_prep_code(Job("t"), cfg, cfg, prof, "python", "x", [], "H1", 42, prep=prep,
+                                    prompt_override={"system": "MY SYSTEM", "prompt": "MY PREP PROMPT"})
+    assert ("MY SYSTEM", "MY PREP PROMPT") in sent
+    run_dir = Path(gen["run_dir"])
+    engine.apply_prep_code(Job("t"), run_dir, gen["code"])
+    plan = engine.normalize_plan({**PLAN, "charts": [{"id": "C1", "question": "Spend by region, as bars"}]})
+    sent.clear()
+    fake_llm["code"] = 'fig, ax = plt.subplots()\nax.bar(["a"], [1])\nsave_figure(fig, "c1_spend")'
+    engine.generate_code(Job("t"), cfg, cfg, plan, "python", 0.05, 42, {"hypotheses": "H1"}, "prompt", [], run_dir=run_dir,
+                         prompt_overrides={"C1": {"system": "", "prompt": "MY CHART PROMPT"}})
+    assert (prompts.CODE_SYSTEM, "MY CHART PROMPT") in sent          # an empty system message keeps LASDA's

@@ -518,8 +518,16 @@ def normalize_prep(prep):
         if isinstance(v, str):
             return [x.strip(" -") for x in v.splitlines() if x.strip(" -")]
         return [str(x).strip() for x in (v or []) if str(x).strip()]
-    tail = re.compile(r",?\s*(as instructed|as requested|as the researcher asked|because the (researcher'?s? )?instruction.*)\.?$", re.I)
-    lst2 = lambda v: [tail.sub("", x).strip() or x for x in lst(v)]
+    tail = re.compile(r",?\s*(as (instructed|requested|asked)( by the researcher)?|as the researcher asked|"
+                      r"to ensure [^,]*|because the (researcher'?s? )?instruction.*)\.?$", re.I)
+
+    def lst2(v):   # tidy each item, and keep only the first of items that say the same thing
+        out = []
+        for x in lst(v):
+            x = tail.sub("", x).strip() or x
+            if not any(_rewording(x, y) or _rewording(y, x) for y in out):
+                out.append(x)
+        return out
     new, excl = lst2(prep.get("new_variables")), lst2(prep.get("exclusions"))
     # each action once: a step that only repeats a row removal or a new variable is dropped
     steps = [x for x in lst2(prep.get("steps")) if not any(_rewording(y, x) for y in new + excl)]
@@ -540,7 +548,7 @@ def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, 
 
 def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, prep_instructions, cleaning, hypotheses,
                        seed, include_samples=False, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None,
-                       prep=None, reuse_dir=None):
+                       prep=None, reuse_dir=None, prompt_override=None):
     """Step 3a: the interpretation model plans the preparation from the researcher's words; the code model writes the
     preparation code, and LASDA test-runs and repairs it until it builds the cleaned dataset. Nothing is analysed."""
     info_config = info_config or {}
@@ -585,7 +593,7 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     head = codegen.header(language, prof, models, seed, 0.05)
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": 0.05, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
-           "analysis_prompt": "", "robustness": ()}
+           "analysis_prompt": "", "robustness": (), "overrides": {"prepare": prompt_override} if prompt_override else {}}
     sec = _prep_section(prof, prep)
     if tool:
         code, ok, problem, attempts = _section(ctx, sec, "")
@@ -667,10 +675,13 @@ def _untested_section(ctx, sec):
     """SPSS without SPSS on this computer: the syntax is written once and cannot be run here."""
     job, lang = ctx["job"], ctx["language"]
     job.step("prepare", "running", "writing the syntax")
-    user = prompts.section_prompt(lang, ctx["head"], "", {}, sec, ctx["alpha"], "", ())
-    reply = chat(ctx["cfg"], prompts.CODE_SYSTEM, user, seed=ctx["seed"], job=job,
+    system, user = prompts.CODE_SYSTEM, prompts.section_prompt(lang, ctx["head"], "", {}, sec, ctx["alpha"], "", ())
+    edited = (ctx.get("overrides") or {}).get(sec["key"])
+    if edited and str(edited.get("prompt") or "").strip():   # the researcher's edited full prompt
+        system, user = str(edited.get("system") or "").strip() or prompts.CODE_SYSTEM, str(edited["prompt"])
+    reply = chat(ctx["cfg"], system, user, seed=ctx["seed"], job=job,
                  on_progress=lambda n: job.step("prepare", detail=f"writing the syntax ({n} tokens)"))
-    ctx["convo"].add("prepare_code", prompts.CODE_SYSTEM, user, reply)
+    ctx["convo"].add("prepare_code", system, user, reply)
     body = _with_dataset_guard(_clean_body(codegen.extract_code(reply), lang), lang)
     bad = codegen.forbidden_calls(lang, body)
     if bad:
@@ -929,7 +940,7 @@ def _prepared_profile(rep):
 
 def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha, seed, brief, analysis_prompt,
                   robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None,
-                  spss=False, new_folder=False):
+                  spss=False, new_folder=False, prompt_overrides=None):
     """Step 4a: write and test-run the analysis code. It reads the cleaned dataset Step 3 saved, so the analysis
     language can differ from the preparation language."""
     tool = _tool(language, stata_user_path)
@@ -986,7 +997,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     script = rep / f"analysis.{codegen.EXT[language]}"
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": alpha, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
-           "analysis_prompt": analysis_prompt, "robustness": robustness}
+           "analysis_prompt": analysis_prompt, "robustness": robustness, "overrides": prompt_overrides or {}}
     setup_code, attempts, sections = "", 0, []
 
     # Hypotheses: independent of each other, so they are written, run and repaired in parallel
@@ -1788,12 +1799,16 @@ def _section(ctx, sec, prior):
 
     job.step(step, "running", "writing the robustness checks" if sec.get("robust_only") else "writing the code")
     robust = ctx.get("robustness", ()) if sec.get("robust_only") else ()   # main tests first, robustness separately
+    system, edited = prompts.CODE_SYSTEM, (ctx.get("overrides") or {}).get(key)
     if sec.get("start_body"):   # 4.2 "Fix this part": repair the code the researcher has, not a fresh attempt
         user = prompts.section_repair_prompt(lang, head, prior, plan, sec, sec["start_body"], sec["start_problem"], "", alpha, robust)
+    elif edited and str(edited.get("prompt") or "").strip():   # the researcher edited the full prompt (3.5 / 4.5): sent as it is
+        system, user = str(edited.get("system") or "").strip() or prompts.CODE_SYSTEM, str(edited["prompt"])
+        job.say(f"{sec['title']}: using your edited prompt")
     else:
         user = prompts.section_prompt(lang, head, prior, plan, sec, alpha, ctx.get("analysis_prompt", ""), robust)
-    reply = chat(ctx["cfg"], prompts.CODE_SYSTEM, user, seed=ctx["seed"], job=job, on_progress=progress("writing the code"))
-    ctx["convo"].add(f"{key}_code", prompts.CODE_SYSTEM, user, reply)
+    reply = chat(ctx["cfg"], system, user, seed=ctx["seed"], job=job, on_progress=progress("writing the code"))
+    ctx["convo"].add(f"{key}_code", system, user, reply)
     body = _clean_body(codegen.extract_code(reply), lang)
     problem, log_text = "", ""
     for attempt in range(1, n_max + 1):
