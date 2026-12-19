@@ -37,7 +37,7 @@ def sniff(path):
         delim = "\t" if path.lower().endswith((".tsv", ".tab")) else ","
     return enc, delim
 
-def load(path, ext):
+def load(path, ext, sheet=""):
     meta = {"labels": {}}
     if ext in (".csv", ".tsv", ".tab", ".txt"):
         enc, delim = sniff(path)
@@ -46,7 +46,9 @@ def load(path, ext):
     elif ext in (".xlsx", ".xlsm", ".xls", ".ods"):
         xl = pd.ExcelFile(path)
         meta["sheets"] = xl.sheet_names
-        df = xl.parse(xl.sheet_names[0], nrows=MAX_ROWS + 1)
+        if sheet and sheet not in xl.sheet_names:
+            raise ValueError("there is no sheet named " + sheet)
+        df = xl.parse(sheet or xl.sheet_names[0], nrows=MAX_ROWS + 1)
     elif ext == ".dta":
         with pd.io.stata.StataReader(path) as r:
             meta["labels"] = r.variable_labels()
@@ -102,7 +104,7 @@ for spec in args["files"]:
     ext = spec["ext"]
     try:
         path = str(unpack(spec["path"], spec["member"])) if spec["packed"] else spec["path"]
-        df, meta, truncated = load(path, ext)
+        df, meta, truncated = load(path, ext, spec.get("sheet"))
     except Exception as e:
         out.append({"file": spec["file"], "error": f"{type(e).__name__}: {e}"})
         continue
@@ -137,7 +139,7 @@ json.dump(out, open(sys.argv[2], "w", encoding="utf-8"))
 
 ROWS_SCRIPT = PROFILE_SCRIPT.split("def num(x):")[0] + r'''
 spec = args["files"][0]
-df, meta, truncated = load(str(unpack(spec["path"], spec["member"])) if spec["packed"] else spec["path"], spec["ext"])
+df, meta, truncated = load(str(unpack(spec["path"], spec["member"])) if spec["packed"] else spec["path"], spec["ext"], spec.get("sheet"))
 df = df.head(MAX_ROWS)
 rows = [[None if v is None else str(v)[:80] for v in r] for r in df.astype(object).where(df.notna(), None).values.tolist()]
 json.dump({"rows": rows}, open(sys.argv[2], "w", encoding="utf-8"))
@@ -190,7 +192,8 @@ def profile(folder, files):
         result = json.loads(out_f.read_text(encoding="utf-8"))
     taken = set()
     for d in result:
-        d["dataset"] = dataset_name(d["file"].rsplit("/", 1)[-1], taken)   # data.zip/survey.csv -> survey
+        name = formats.sheet(d["file"])
+        d["dataset"] = dataset_name(name + ".x" if name else d["file"].rsplit("/", 1)[-1], taken)   # data.zip/survey.csv -> survey
         d["languages"] = formats.languages(d["file"])
         if "columns" in d:
             for c, clean in zip(d["columns"], clean_names([c["original"] for c in d["columns"]])):

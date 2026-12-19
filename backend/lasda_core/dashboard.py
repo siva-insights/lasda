@@ -7,7 +7,7 @@ import pprint
 import shutil
 from pathlib import Path
 
-from . import codegen, env_manager
+from . import codegen, combine, env_manager
 from .env_manager import analysis_python
 from .llm import chat_json
 from .profiler import profile_for_prompt
@@ -53,8 +53,8 @@ Reply with JSON in exactly this shape:
 {SCHEMA}"""
 
 
-def _columns(prof):
-    d = (prof.get("datasets") or [{}])[0]
+def _columns(prof, table=""):
+    d = (combine.only(prof, table).get("datasets") or [{}])[0]
     return {c["name"]: c for c in d.get("columns", [])}
 
 
@@ -64,11 +64,12 @@ def _numeric(c):
 
 def normalize_plan(raw, prof):
     """Keep what fits the data: exact variable names, known chart types and summaries. Returns (plan, warnings)."""
-    cols = _columns(prof)
+    table = str(raw.get("data") or "")
+    cols = _columns(prof, table)
     names = {n.lower(): n for n in cols}
     fix = lambda v: names.get(str(v or "").strip().lower(), "")   # noqa: E731
     warnings = []
-    plan = {"title": str(raw.get("title") or "Dashboard").strip()[:120],
+    plan = {**({"data": table} if table else {}), "title": str(raw.get("title") or "Dashboard").strip()[:120],
             "description": str(raw.get("description") or "").strip()[:300], "filters": [], "kpis": [], "charts": []}
     for f in raw.get("filters") or []:
         v = fix(f)
@@ -138,15 +139,15 @@ def normalize_plan(raw, prof):
     return plan, warnings
 
 
-def make_plan(job, cfg, run_dir, instruction, seed=42):
+def make_plan(job, cfg, run_dir, instruction, seed=42, table=""):
     """6.3: the model drafts the build plan from the researcher's instruction and the data description."""
     from .engine import PREP_DIR, _prepared_profile
-    prof = _prepared_profile(Path(run_dir) / PREP_DIR)
+    prof = combine.only(_prepared_profile(Path(run_dir) / PREP_DIR), table)
     job.define_steps([("plan", f"Drafting the dashboard plan ({cfg.describe()})")])
     job.step("plan", "running", "waiting for the model")
     raw, _ = chat_json(cfg, SYSTEM, _prompt(profile_for_prompt(prof, include_samples=False, max_cols=80), instruction),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
-    plan, warnings = normalize_plan(raw if isinstance(raw, dict) else {}, prof)
+    plan, warnings = normalize_plan({**(raw if isinstance(raw, dict) else {}), "data": table}, prof)
     job.step("plan", "done", f"{len(plan['charts'])} charts")
     return {"plan": plan, "warnings": warnings, "variables": list(_columns(prof))}
 
@@ -161,8 +162,10 @@ def write_code(run_dir, plan, instruction=""):
     run_dir = Path(run_dir)
     d = run_dir / "dashboard"
     d.mkdir(exist_ok=True)
-    data = run_dir / "data_preparation" / "output" / "analysis_data.csv"
-    cfg = {**plan, "instruction": instruction.strip(), "built_with": "LASDA", "data_name": data.name}
+    from .engine import PREP_DIR, data_files
+    files = data_files(run_dir / PREP_DIR)
+    data = next((f for f in files if f.stem == plan.get("data")), files[0])
+    cfg = {**{k: v for k, v in plan.items() if k != "data"}, "instruction": instruction.strip(), "built_with": "LASDA", "data_name": data.name}
     text = BUILDER.read_text(encoding="utf-8")
     text = text.replace("CONFIG = {}  # __CONFIG__", "CONFIG = " + pprint.pformat(cfg, sort_dicts=False, width=110))
     text = text.replace('DATA_FILE = Path("")  # __DATA_FILE__', f"DATA_FILE = Path({str(data)!r})")

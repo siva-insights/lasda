@@ -7,6 +7,7 @@ outputs readable by LASDA (data loading, record_result and friends) are added by
 import json
 import re
 
+from . import combine
 from .codegen import LANG_LABEL
 
 # ---------- The researcher's analysis prompt (editable on the page) ----------
@@ -92,7 +93,7 @@ against the data and approved by them; follow it.
 ## How to analyse
 - Check the assumptions of each test and report what you find.
 - Report effect sizes with confidence intervals, not only p-values.
-- Use the prepared dataset analysis_data; the data preparation is already done.
+- Use the dataset your task names (analysis_data unless it names another); the data preparation is already done.
 - Use a significance level of {alpha}.
 
 ## Code ({LANG_LABEL[language]})
@@ -203,7 +204,7 @@ INSIGHTS = {
 }
 
 
-def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic"), authoritative=False):
+def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic"), authoritative=False, several=False):
     chosen = "\n".join(f"- {INSIGHTS[k]}" for k in insights if k in INSIGHTS) or (
         "- (none chosen) Plan only what the researcher's hypotheses and instructions ask for, with \"suggested\": false; "
         "everything else is at most a suggestion.")
@@ -220,8 +221,9 @@ A hypothesis the researcher wrote is always tested ("suggested": false), whateve
 
 {scope}
 
-## The prepared dataset analysis_data (cleaned and combined in the data preparation step; variable names are final)
+## {"The data files (each is a separate dataset; variable names are final)" if several else "The prepared dataset analysis_data (cleaned and combined in the data preparation step; variable names are final)"}
 {data_text}
+{combine.PROMPT if several else ""}
 
 ## The researcher's analysis prompt
 {analysis_prompt}
@@ -317,7 +319,7 @@ def section_task(section, alpha, robustness=()):
         return prep_task(section["kind"], section.get("prep_text", ""))
     if section.get("chart"):
         c = section["chart"]
-        return (f"Draw the chart the researcher asked for, from analysis_data: {c.get('question', '')}\n"
+        return (f"Draw the chart the researcher asked for, from {c.get('data') or 'analysis_data'}: {c.get('question', '')}\n"
                 f"Save it with save_figure, named \"{c['id'].lower()}_chart\" (in Stata: graph export \"output/figures/"
                 f"{c['id'].lower()}_chart.png\", replace width(1600)). Give it a clear title and label both axes; use only "
                 "variables that exist; aggregate first when there are many rows. Draw only this chart: no tests, no "
@@ -331,7 +333,7 @@ def section_task(section, alpha, robustness=()):
         return ("Carry out the plan's data preparation (create every analysis dataset and variable the hypothesis "
                 "tests will need) and the descriptive statistics. Save the table \"descriptives\" with the describe_vars "
                 "helper (one row per variable used in the plan). Do NOT test any hypothesis yet.")
-    return (f"Test hypothesis {h['id']} only, on the prepared dataset analysis_data: {h['statement']}\n"
+    return (f"Test hypothesis {h['id']} only, on the prepared dataset {h.get('data') or 'analysis_data'}: {h['statement']}\n"
             f"Planned test: {h['test']}; outcome {h['dependent_variable']}; predictors "
             f"{', '.join(h['independent_variables']) or 'none'}; controls {', '.join(h['controls']) or 'none'}; "
             f"key quantity: {h['key_quantity'] or 'the main estimate'}; assumption checks: {h['assumption_checks'] or 'none'}.\n"

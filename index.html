@@ -104,7 +104,7 @@
     .lang-select { max-width: 260px; }
     .settings-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
     @media (max-width: 680px) { .settings-row { grid-template-columns: minmax(0, 1fr); } }
-    #asIsFile { width: auto; max-width: 100%; }
+    #dashTable { width: auto; max-width: 100%; }
     #filesBox .col-select { width: 1%; white-space: nowrap; text-align: center; }
     .code-sec-wrap { position: relative; }
     .code-sec-wrap .code-sec > summary { padding-right: 130px; }
@@ -341,6 +341,13 @@
     .plan-list .pl-how { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--text-sm); }
     .plan-list li.is-off .pl-head { color: var(--text-2); }   /* a suggestion not taken: muted, not struck out */
     .plan-list li.is-off .pl-id { text-decoration: none; }
+    /* 4.5: merging data files is the researcher's decision, offered as tick boxes */
+    .merge-box { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--accent-border, var(--border)); border-radius: var(--r-lg); background: var(--accent-soft, var(--surface-2)); }
+    .merge-box .plan-list { margin-top: 8px; }
+    .dataset-card > .preview-tools, .dataset-card .data-view > .hint { padding: 0 14px; }
+    .sheet-row { justify-content: flex-start; gap: 8px 18px; }
+    .sheet-row label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; }
+    .sheet-row select { width: auto; max-width: 100%; }
     /* Titles of the boxes in 3.5 / 4.5 */
     .brief-title { margin: 0; font-size: var(--text-base); font-weight: 650; color: var(--text); }
     .brief-sub { margin: 3px 0 0; font-size: var(--text-sm); color: var(--text-3); }
@@ -903,9 +910,8 @@
         </div>
       </div>
       <div class="panel-body">
-        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one file, one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 analyses the file from Step 2 as it is (LASDA only tidies the column names). Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 uses the files you ticked in Step 2 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if you say so in Step 4. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
         <select id="dataReady" class="lang-select"><option value="ready">Ready to analyse</option><option value="prep">Needs preprocessing</option></select></div>
-        <div class="title-row" id="asIsRow" style="margin-top:10px" hidden><label for="asIsFile" style="margin:0">Which file should Step 4 analyse?</label><select id="asIsFile"></select></div>
         <div id="asIsState" class="hint" role="status" style="margin:8px 0 0"></div>
 
         <div id="prepFlow" hidden>
@@ -1062,6 +1068,12 @@
           <div class="sub" style="margin-top:20px">
             <h3 class="sub-title"><span class="sub-tag">4.5</span><label for="refinedText" style="margin:0">Check the refined instruction</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the refined instruction?">?<span class="tooltip-text" role="tooltip">The model's clear version of everything you asked, checked against your data: one line per analysis, with the method LASDA's rules chose. What it had to change is listed separately above it. Approve it and the code is written from exactly this text.</span></span></h3>
             <div id="planCorrections" class="corrections" role="status"></div>
+            <div id="mergeBox" class="merge-box" hidden>
+              <p class="brief-title">Merge your data files? You decide</p>
+              <p class="brief-sub">LASDA never merges files by itself. Tick a merge and LASDA does it for you; without it, the analyses that need it are left out.</p>
+              <ul id="mergeList" class="plan-list is-plain"></ul>
+              <div id="mergeNote" class="hint" role="status" style="margin:6px 0 0"></div>
+            </div>
             <p class="refined-warn"><b>This is exactly what the code is written from.</b> You can edit it; LASDA then turns your text into the plan again and shows what it changed before any code is written.</p>
             <textarea id="refinedText" class="refined" spellcheck="true"></textarea>
             <div id="suggestBox" hidden>
@@ -1205,12 +1217,12 @@
         <span class="step-num" aria-hidden="true">6</span>
         <div class="panel-head-text">
           <h2 id="step6Title">Interactive dashboard</h2>
-          <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. Works with any data from Step 2, 3 or 4.</p>
+          <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. It uses the data from Step 2 (or Step 3).</p>
         </div>
       </div>
       <div class="panel-body">
-        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Select data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The preprocessed data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or the data behind the Step 4 results.</span></span></h3>
-        <select id="dashData" aria-labelledby="dashDataTitle"><option value="">Load your data in Step 2 first</option></select></div>
+        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The dashboard shows the same data as Step 4: what you ticked in Step 2, or the preprocessed data from Step 3. With several files, choose the one to show; files you merged in Step 4 are listed too.</span></span></h3>
+        <select id="dashTable" aria-labelledby="dashDataTitle" hidden></select></div>
         <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
         <div class="sub">
@@ -1445,7 +1457,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 40;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 41;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1748,38 +1760,44 @@
       $("#folder").value = d.folder; persist();
       const notes = (d.notes || []).join("\n");   // files LASDA sees but cannot use, and why
       if (!d.files.length) { $("#filesBox").hidden = true; setNote($("#dataNote"), "No data files LASDA can read were found in this folder." + (notes ? "\n" + notes : ""), "warn"); return; }
-      $("#filesBody").innerHTML = d.files.map((f) => {
-        const top = f.file.split("/")[0], where = !f.packed ? "" : f.file.includes("/") ? ` in ${esc(top.split(".").pop().toUpperCase())}` : " (GZ)";
-        return `<tr><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" aria-label="Preview ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${where}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" aria-label="Use ${esc(f.file)} for preprocessing and analysis"></td></tr>`;
-      }).join("");
+      $("#filesBody").innerHTML = d.files.map(fileRow).join("");
       $("#filesBox").hidden = false;
       // Both columns start empty: the user decides what to work with and what to look at
-      $("#filesBody").querySelectorAll("input[data-col=use]").forEach((i) => i.addEventListener("change", () => {
-        clearTimeout(S.useTimer); S.useTimer = setTimeout(loadProfile, 350);
-      }));
-      $("#filesBody").querySelectorAll("input[data-col=preview]").forEach((i) => i.addEventListener("change", () => {
-        clearTimeout(S.previewTimer); S.previewTimer = setTimeout(loadPreview, 350);
-      }));
       $("#allPreview").checked = false; $("#allUse").checked = false; $("#allPreview").indeterminate = false; $("#allUse").indeterminate = false;
-      S.profile = null; S.previewProfile = null; $("#profileBox").innerHTML = ""; fillAsIsFiles(); refreshDataChoices();
+      S.profile = null; S.previewProfile = null; $("#profileBox").innerHTML = ""; refreshDataChoices();
       setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with, and \"Preview\" to look at a file." + (notes ? "\nNot listed:\n" + notes : ""), notes ? "warn" : "progress");
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+  }
+  // ---------- The sheets of a workbook: looked at in the preview; a sheet used in the analysis gets its own row ("book.xlsx/Sheet2") ----------
+  const SHEET = /^(.+\.(?:xlsx|xlsm|xls|ods))\/([^/]+)$/i;
+  const bookOf = (file) => (file.match(SHEET) || [0, file])[1], sheetOf = (file) => (file.match(SHEET) || [0, 0, ""])[2];
+  const useBox = (file) => [...document.querySelectorAll("#filesBody input[data-col=use]")].find((i) => i.value === file);
+  function fileRow(f) {
+    const top = f.file.split("/")[0], sheet = sheetOf(f.file), where = sheet ? " sheet" : !f.packed ? "" : f.file.includes("/") ? ` in ${esc(top.split(".").pop().toUpperCase())}` : " (GZ)";
+    return `<tr><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" aria-label="Preview ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc((f.ext || "." + bookOf(f.file).split(".").pop()).slice(1).toUpperCase())}${where}</td><td>${f.size_bytes ? size(f.size_bytes) : ""}</td><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" aria-label="Use ${esc(f.file)} for preprocessing and analysis"></td></tr>`;
+  }
+  function addSheetRow(file) {
+    const book = useBox(bookOf(file));
+    if (!book || useBox(file)) return;
+    let at = book.closest("tr");   // after the workbook and the sheets already listed
+    while (at.nextElementSibling && bookOf(at.nextElementSibling.querySelector("input").value) === bookOf(file)) at = at.nextElementSibling;
+    at.insertAdjacentHTML("afterend", fileRow({ file }));
   }
   async function loadProfile() {
     const files = [...document.querySelectorAll("#filesBody input[data-col=use]:checked")].map((i) => i.value);
     if (!files.length) {
-      S.profile = null; fillAsIsFiles(); refreshDataChoices(); done(2, false);
+      S.profile = null; refreshDataChoices(); done(2, false);
       setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with.", "progress"); return;
     }
     setNote($("#dataNote"), "Reading the data…", "progress");
     try {
       const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
-      S.profile = d; setTimeout(renderBriefs);
+      S.profile = d; S.merges = []; setTimeout(renderBriefs);
       const errors = d.datasets.filter((x) => x.error);
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
       done(2, good);
-      fillAsIsFiles(); refreshDataChoices();
+      refreshDataChoices();
       api("/prep/earlier", { folder: $("#folder").value.trim() }).then((x) => { S.earlier = x.earlier; refreshDataChoices(); }).catch(() => {});
       if (good) { unlock(3); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
@@ -1792,11 +1810,32 @@
   for (const [id, col] of [["#allPreview", "preview"], ["#allUse", "use"]]) {
     $(id).addEventListener("change", (e) => {
       document.querySelectorAll(`#filesBody input[data-col=${col}]:not(:disabled)`).forEach((b) => { b.checked = e.target.checked; });
-      if (col === "use") { clearTimeout(S.useTimer); S.useTimer = setTimeout(loadProfile, 350); }
+      if (col === "use") { clearTimeout(S.useTimer); S.useTimer = setTimeout(loadProfile, 350); syncSheets(); }
       else { clearTimeout(S.previewTimer); S.previewTimer = setTimeout(loadPreview, 350); }
     });
   }
-  document.addEventListener("change", (e) => { const c = e.target.dataset && e.target.dataset.col; if (c === "use" || c === "preview") syncAll(c); });
+  document.addEventListener("change", (e) => { const c = e.target.dataset && e.target.dataset.col; if (c !== "use" && c !== "preview") return;
+    syncAll(c);
+    if (c === "use") { clearTimeout(S.useTimer); S.useTimer = setTimeout(loadProfile, 350); syncSheets(); }
+    else { clearTimeout(S.previewTimer); S.previewTimer = setTimeout(loadPreview, 350); }
+  });
+  const syncSheets = () => document.querySelectorAll("[data-use-sheet]").forEach((i) => { const u = useBox(i.value); i.checked = !!(u && u.checked); });
+  document.addEventListener("change", async (e) => {
+    const t = e.target;
+    if (t.matches && t.matches("[data-use-sheet]")) {
+      addSheetRow(t.value); const box = useBox(t.value);
+      if (box) { box.checked = t.checked; box.dispatchEvent(new Event("change", { bubbles: true })); }
+    } else if (t.matches && t.matches("[data-sheet]")) {   // another sheet in this preview card
+      const card = t.closest(".dataset-card"), file = t.value;
+      card.querySelector("[data-sheet-note]").textContent = "Reading the sheet…";
+      try {
+        const d = await api("/data/profile", { folder: $("#folder").value.trim(), files: [file] }), x = d.datasets[0];
+        if (x.error) throw new Error(x.error);
+        card.insertAdjacentHTML("afterend", previewCard(x, d.profile_id));
+        const fresh = card.nextElementSibling; card.remove(); syncSheets(); fresh.querySelector("[data-sheet]").focus();
+      } catch (err) { card.querySelector("[data-sheet-note]").textContent = err.message; }
+    }
+  });
   async function loadPreview() {
     const files = [...document.querySelectorAll("#filesBody input[data-col=preview]:checked")].map((i) => i.value);
     if (!files.length) { S.previewProfile = null; $("#profileBox").innerHTML = ""; return; }
@@ -1810,10 +1849,16 @@
     } catch (e) { $("#profileBox").innerHTML = ""; setNote($("#dataNote"), e.message, "error"); }
   }
   function renderProfile(d) {
-    $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x) => `
-      <details class="dataset-card" open>
+    $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x) => previewCard(x, d.profile_id)).join("");
+    syncSheets();
+  }
+  function previewCard(x, pid) {
+    const book = bookOf(x.file);
+    return `
+      <details class="dataset-card" data-pid="${esc(pid)}" open>
         <summary><span class="token">${esc(x.dataset)}</span> ${esc(x.file)} <span class="muted" style="font-weight:400">· ${x.rows.toLocaleString()} rows · ${x.columns.length} columns${x.truncated ? " · previewed from the first 200,000 rows" : ""}</span></summary>
-        ${(x.sheets || []).length > 1 ? `<div class="note is-warn">This workbook has ${x.sheets.length} sheets. LASDA reads the first one, “${esc(x.sheets[0])}”. To use another sheet, save it as its own file.</div>` : ""}
+        ${(x.sheets || []).length > 1 ? `<div class="preview-tools sheet-row"><label>Sheet <select data-sheet>${x.sheets.map((n, i) => { const f = i ? `${book}/${n}` : book; return `<option value="${esc(f)}" ${f === x.file || (!i && x.file === `${book}/${n}`) ? "selected" : ""}>${esc(n)}</option>`; }).join("")}</select></label>
+          <label><input type="checkbox" data-use-sheet value="${esc(x.file)}"> Use this sheet in the analysis</label><span class="hint" data-sheet-note role="status" style="margin:0"></span></div>` : ""}
         <div class="preview-tools"><input type="search" class="var-search" placeholder="Find a variable" aria-label="Find a variable in ${esc(x.file)}">
         <div class="view-switch" role="group" aria-label="View of ${esc(x.file)}">
           <button type="button" class="btn-sm" data-view="data" data-file="${esc(x.file)}" aria-pressed="false">Data view</button>
@@ -1826,7 +1871,7 @@
             c.mean != null ? `mean ${c.mean}, sd ${c.sd}, ${c.min} to ${c.max}` : esc(Object.entries(c.top_values || {}).slice(0, 4).map(([k, v]) => `${k} (${v})`).join(", "))
           }</td></tr>`).join("")}</tbody>
         </table></div>
-      </details>`).join("");
+      </details>`;
   }
 
   // Find a variable: filters the Variable view rows and the Data view columns of that file
@@ -1859,7 +1904,7 @@
     if (!showData || dataBox.dataset.loaded) return;
     dataBox.innerHTML = '<p class="hint">Reading the first rows…</p>';
     try {
-      const d = await api("/data/rows", { profile_id: S.previewProfile.profile_id, file: b.dataset.file, n: 500 });
+      const d = await api("/data/rows", { profile_id: card.dataset.pid, file: b.dataset.file, n: 500 });
       dataBox.innerHTML = `<p class="hint" style="margin:8px 0 6px">The first ${d.rows.length.toLocaleString()} of ${(d.total_rows || d.rows.length).toLocaleString()} rows. Column names as the model sees them (hover for the original name).</p>
         <div class="table-wrap data-grid"><table class="data"><thead><tr><th class="rownum">#</th>${d.columns.map((c, i) => `<th title="${esc(d.originals[i])}">${esc(c)}</th>`).join("")}</tr></thead>
         <tbody>${d.rows.map((r, i) => `<tr><td class="rownum">${i + 1}</td>${r.map((v) => `<td>${v == null ? '<span class="muted">·</span>' : esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -1898,6 +1943,7 @@
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
       template: $("#template").value || null, robustness: robustnessKeys(), charts: "",
+      data_dir: severalTables() ? S.prep.run_dir : "", merges: S.merges || [],
     };
   }
   async function draftPlan() {
@@ -1923,7 +1969,7 @@
       if (d.status === "done") {
         // The exact text this plan was drafted from: the report quotes it verbatim
         S.brief = { hypotheses: req.hypotheses, instructions: req.instructions };
-        S.plan = d.result.plan; checkBriefChanged(); S.codeOverrides = {}; $("#codePromptEdited").hidden = true; $("#codePromptBox").open = false;   // a new Refine: LASDA's prompts again
+        usePlanTables(d.result); S.plan = d.result.plan; checkBriefChanged(); S.codeOverrides = {}; $("#codePromptEdited").hidden = true; $("#codePromptBox").open = false;   // a new Refine: LASDA's prompts again
         renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Refined: check it in 4.5.";
         setNote($("#refineNote"), ""); $("#planEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
       else { $("#planState").textContent = ""; setNote($("#planNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
@@ -1932,9 +1978,15 @@
     $("#planBtn").disabled = false;
   }
   const DIRS = [["positive", "Positive (increases)"], ["negative", "Negative (decreases)"], ["difference", "A difference / association, no sign"], ["none", "Exploratory, no prediction"]];
+  // Several files: the table an analysis uses, and the merges it waits for (decided by LASDA's rules and by you)
+  function tableOf(div, x) { div.dataset.table = x.data || ""; div.dataset.waiting = (x.waiting || []).join(","); }
+  const readTable = (c) => ({ data: c.dataset.table, waiting: c.dataset.waiting ? c.dataset.waiting.split(",") : [] });
+  function usePlanTables(r) {   // the merged tables are part of the data from now on
+    if (r.prepared_profile_id && S.prep) { S.prep.prepared_profile_id = r.prepared_profile_id; S.prep.prepared_profile = r.prepared_profile; showDataUsed(); }
+  }
   function hypCard(h) {
     const div = document.createElement("div");
-    div.className = "hyp-card";
+    div.className = "hyp-card"; tableOf(div, h);
     div.innerHTML = `
       <div class="hyp-head"><label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" data-f="enabled" ${h.enabled === false ? "" : "checked"}> Include</label>
         <input type="text" data-f="id" value="${esc(h.id)}" aria-label="Hypothesis id">${h.suggested ? '<span class="badge warn">Suggested</span>' : '<span class="muted">Hypothesis</span>'}<button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
@@ -1975,7 +2027,7 @@
   // Descriptive and explore items (built by LASDA's library from these fields)
   function itemCard(x, kind) {
     const div = document.createElement("div");
-    div.className = "item-card"; div.dataset.kind = kind;
+    div.className = "item-card"; div.dataset.kind = kind; tableOf(div, x);
     const val = (k) => esc(Array.isArray(x[k]) ? x[k].join(", ") : (x[k] || ""));
     div.innerHTML = `
       <div class="item-head"><label><input type="checkbox" data-f="enabled" ${x.enabled === false ? "" : "checked"}> ${esc(x.id)}</label>
@@ -2023,7 +2075,7 @@
     return [...document.querySelectorAll(`#${boxId} .item-card`)].map((c) => {
       const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
       return Object.assign({ id: f("id"), question: f("question"), variables: split(f("variables")), enabled: f("enabled"),
-        suggested: !!c.querySelector(".badge.warn") },
+        suggested: !!c.querySelector(".badge.warn") }, readTable(c),
         c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() }
           : c.dataset.kind === "predictive" ? { kind: f("kind"), outcome: f("outcome").trim(), time_var: f("time_var").trim(),
               horizon: f("horizon") ? Number(f("horizon")) : null, agg: f("agg") || "sum" }
@@ -2048,11 +2100,53 @@
     $("#chartCards").innerHTML = ""; (plan.charts || []).forEach((x) => $("#chartCards").appendChild(itemCard(x, "charts")));
     S.figures = plan.figures || [];
     S.notes = plan.notes || [];
-    renderCorrections($("#planCorrections"), plan.corrections || []);
+    S.corrections = plan.corrections || []; S.combined = plan.combined || []; S.mergeOffers = plan.merges || [];
+    S.merges = S.mergeOffers.filter((m) => m.approved).map((m) => m.id);
+    renderCorrections($("#planCorrections"), S.corrections); renderMerges();
     if (opts && opts.keepText != null) { S.refinedMode = "own"; setRefinedText(opts.keepText); renderPlanList(); }
     else { S.refinedMode = "plan"; renderPlanList(true); }
     showWarnings(warnings);
     $("#approveBtn").disabled = false; $("#recheckBtn").disabled = false;
+  }
+  // Merging files is your decision: each possible merge is a tick box, with what it does and which analyses need it
+  function renderMerges() {
+    const offers = S.mergeOffers || [], ul = $("#mergeList");
+    $("#mergeBox").hidden = !offers.length; $("#mergeNote").textContent = ""; ul.innerHTML = "";
+    offers.forEach((m) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<label><input type="checkbox" ${m.approved ? "checked" : ""}><span class="pl-main"><span class="pl-head">${esc(m.text)}</span>
+        <span class="pl-how">${mergeUse(m)}</span></span></label>`;
+      li.querySelector("input").addEventListener("change", (e) => decideMerge(m.id, e.target));
+      ul.appendChild(li);
+    });
+  }
+  function mergeUse(m) {   // which analyses need it; the model's own suggestions are named apart
+    const own = planItems().filter((r) => m.needed_by.includes(r.id) && !r.suggested).map((r) => r.id), rest = m.needed_by.filter((i) => !own.includes(i));
+    const also = rest.length ? `${own.length ? " Also" : "Only"} needed for the model's suggestion${rest.length > 1 ? "s" : ""} ${rest.join(", ")}.` : "";
+    return esc((own.length ? (m.approved ? `Used by ${own.join(", ")}.` : `Needed for ${own.join(", ")}, left out until you tick this.`) : "") + also);
+  }
+  async function decideMerge(id, box) {
+    if ((refinedDirty() || S.refinedMode === "own") && !confirm("You edited the refined instruction. Changing a merge writes it again from the plan, and your edits are lost. Go on?")) { box.checked = !box.checked; return; }
+    const before = S.merges || [];
+    S.merges = box.checked ? [...before, id] : before.filter((x) => x !== id);
+    $("#mergeList").querySelectorAll("input").forEach((i) => { i.disabled = true; }); $("#approveBtn").disabled = true;
+    $("#mergeNote").textContent = box.checked ? "Merging the files and checking the result…" : "Taking the merge back…";
+    try {
+      const d = await checkPlan();
+      unapprove(); S.plan = d.plan; renderPlan(d.plan, d.warnings);
+      const again = [...$("#mergeList").querySelectorAll("input")][S.mergeOffers.findIndex((m) => m.id === id)]; if (again) again.focus();
+      $("#mergeNote").textContent = S.merges.includes(id) ? "Merged. Check the refined instruction below." : "Not merged. The analyses that need it are left out.";
+    } catch (e) { S.merges = before; renderMerges(); $("#mergeNote").textContent = e.message; }
+    $("#approveBtn").disabled = false;
+  }
+  // LASDA's rules on the plan as it is now (variable names, models; with several files also their tables, which takes a few seconds)
+  async function checkPlan() {
+    const d = await api("/analysis/check-plan", { profile_id: analysisProfileId(), plan: readPlan(), data_dir: severalTables() ? S.prep.run_dir : "", merges: S.merges || [] });
+    if (!d.job_id) return d;
+    const j = await pollJob(d.job_id, () => {});
+    if (j.status !== "done") throw new Error(j.error || "Stopped.");
+    usePlanTables(j.result);
+    return j.result;
   }
   // The planned analyses as one checklist; each row mirrors (and ticks) the Include box of its detail card
   const EXPLORE_LABEL = { associations: "Strongest associations", segments: "Segments (clusters)", anomalies: "Unusual cases", drivers: "Top drivers" };
@@ -2061,7 +2155,7 @@
     const q = (c, k) => { const e = c.querySelector(`[data-f="${k}"]`); return e ? e.value.trim() : ""; };
     const and = (v) => v.split(",").map((x) => x.trim()).filter(Boolean).join(", ");
     const rows = [];
-    const add = (c, head, how) => rows.push({ c, head, how, id: q(c, "id"), suggested: !!c.querySelector(".badge.warn"), inc: c.querySelector('[data-f="enabled"]') });
+    const add = (c, head, how) => rows.push({ c, head, how, id: q(c, "id"), table: c.dataset.table, waiting: !!c.dataset.waiting, suggested: !!c.querySelector(".badge.warn"), inc: c.querySelector('[data-f="enabled"]') });
     document.querySelectorAll("#descCards .item-card").forEach((c) => add(c, q(c, "question") || "Describe the data",
       `Summaries of ${and(q(c, "variables")) || "the main variables"}${q(c, "group_by") ? `, compared by ${q(c, "group_by")}` : ""}${q(c, "time_var") ? `, over ${q(c, "time_var")}` : ""}.`));
     document.querySelectorAll("#hypCards .hyp-card").forEach((c) => {
@@ -2081,12 +2175,13 @@
     document.querySelectorAll("#chartCards .item-card").forEach((c) => add(c, `Chart: ${q(c, "question") || "a chart"}`, ""));
     return rows;
   }
-  const itemLine = (r) => `${r.id}. ${/[.?!]$/.test(r.head) ? r.head : r.head + "."}${r.how ? " " + r.how : ""}`;
+  const itemLine = (r) => `${r.id}. ${/[.?!]$/.test(r.head) ? r.head : r.head + "."}${r.how ? " " + r.how : ""}${r.table ? ` Data: ${r.table}.` : ""}`;
   // The refined analysis instruction: short on purpose, it goes with every code section
   function analysisText() {
-    const rows = planItems().filter((r) => r.inc.checked), out = [];
+    const rows = planItems().filter((r) => r.inc.checked && !r.waiting), out = [];
     const data = planChoice() ? planDataName() : "";
     if (data) out.push(`Data: ${data}.`);
+    (S.combined || []).forEach((c) => c.text && out.push(`Merged data ${c.text}`));
     rows.forEach((r) => out.push(itemLine(r)));
     (S.notes || []).forEach((n) => out.push(`Also: ${n}`));
     const checks = checkedLabels("#robustBox input");
@@ -2107,7 +2202,7 @@
     sug.forEach((r) => {
       const li = document.createElement("li");
       li.innerHTML = `<label><input type="checkbox" ${r.inc.checked ? "checked" : ""}><span class="pl-id">${esc(r.id)}</span>
-        <span class="pl-main"><span class="pl-head">${esc(r.head)}</span> <span class="badge warn">Suggested</span>${r.how ? `<span class="pl-how">${esc(r.how)}</span>` : ""}</span></label>
+        <span class="pl-main"><span class="pl-head">${esc(r.head)}</span> <span class="badge warn">Suggested</span>${r.waiting ? '<span class="pl-how">Needs the files merged (above).</span>' : ""}${r.how ? `<span class="pl-how">${esc(r.how)}</span>` : ""}</span></label>
         <button type="button" class="btn-ghost btn-sm" aria-label="Change ${esc(r.id)}">Change</button>`;
       li.classList.toggle("is-off", !r.inc.checked);
       li.querySelector("input").addEventListener("change", (e) => {
@@ -2125,7 +2220,7 @@
     if (S.refinedMode !== "own" && !refinedDirty()) { setRefinedText(analysisText()); return; }
     const clean = !refinedDirty();
     const lines = $("#refinedText").value.split("\n").filter((l) => !l.startsWith(r.id + ". "));
-    if (r.inc.checked) {
+    if (r.inc.checked && !r.waiting) {
       let at = lines.findIndex((l) => /^(Also:|Robustness checks|Significance level)/.test(l));
       if (at < 0) at = lines.length;
       lines.splice(at, 0, itemLine(r));
@@ -2183,8 +2278,9 @@
           expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"),
           rationale: f("rationale"), llm_test: f("llm_test"), moderator: f("moderator").trim(), mediator: f("mediator").trim(),
           cluster_variable: f("cluster_variable").trim(), paired_with: f("paired_with").trim(), model: f("model"),
-          model_locked: !!f("model_locked"), enabled: f("enabled"), suggested: !!c.querySelector(".badge.warn") };
+          model_locked: !!f("model_locked"), enabled: f("enabled"), suggested: !!c.querySelector(".badge.warn"), ...readTable(c) };
       }),
+      merges: S.mergeOffers || [], combined: S.combined || [], corrections: S.corrections || [], notes: S.notes || [],
     };
   }
   function checkBriefChanged() {
@@ -2202,8 +2298,9 @@
     setNote($("#planNote"), "You changed the plan after approving it. Approve it again to write the code.", "warn");
   }
   async function recheck() {
-    const d = await api("/analysis/check-plan", { profile_id: analysisProfileId(), plan: readPlan() });
+    const d = await checkPlan();
     S.models = d.models || S.models;
+    if (d.prepared_profile_id) { renderPlan(d.plan, d.warnings, S.refinedMode === "own" ? { keepText: $("#refinedText").value } : null); return d; }
     const box = $("#hypCards");
     box.innerHTML = "";
     d.plan.hypotheses.forEach((h) => box.appendChild(hypCard(h)));
@@ -2224,7 +2321,7 @@
       const t0 = Date.now();
       const d = await pollJob(job_id, (j) => { $("#refineNote").className = "note"; $("#refineNote").textContent = `Turning your edited instruction into the plan · ${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
       if (d.status === "done") {
-        S.plan = d.result.plan; renderPlan(d.result.plan, d.result.warnings, { keepText: $("#refinedText").value });
+        usePlanTables(d.result); S.plan = d.result.plan; renderPlan(d.result.plan, d.result.warnings, { keepText: $("#refinedText").value });
         setNote($("#refineNote"), "Your edited instruction is now the plan. Check what the model changed (the box above the instruction), then click Approve & generate code.", "success");
         $("#planCorrections").scrollIntoView({ behavior: smooth(), block: "center" });
       } else setNote($("#refineNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error");
@@ -2234,6 +2331,7 @@
   async function approve() {
     if (refinedDirty()) return refineFromText();
     try {
+      if (!S.prep && planChoice()) await dataFor(planChoice());   // a loaded config: the data is made ready now
       const d = await recheck();
       if (d.warnings.length && !confirm("The plan has warnings:\n\n" + d.warnings.join("\n") + "\n\nApprove anyway?")) return;
       S.plan = d.plan;
@@ -2255,27 +2353,10 @@
     }
     return true;
   }
-  // The data Steps 4 and 6 can use: the preprocessed data from Step 3, any loaded file as it is, or (Step 6) the data behind the results
-  function dataChoices(sel, withResults) {
-    const opts = [];
-    if (withResults && S.applied) opts.push(["results", "The data behind the Step 4 results"]);
-    if (S.own) opts.push(["own", `Your cleaned file: ${S.own.source} (${S.own.prepared_rows.toLocaleString()} rows)`]);
-    if (S.cleaned) opts.push(["prep", "The preprocessed data from Step 3"]);
-    (S.profile ? S.profile.datasets.filter((x) => !x.error) : []).forEach((x) => opts.push(["file:" + x.file, `${x.file} as it is`]));
-    // cleaned data from earlier analyses of this folder (files only used "as it is" are the files above)
-    (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
-      opts.push(["run:" + e.run_dir, `Preprocessed earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
-    if (!opts.length) opts.push(["", withResults ? "Choose the data for the charts…" : "Choose the data to analyse…"]);   // so choosing a file fires a change
-    opts.push(["pick", "A cleaned file I already have… (choose it)"]);
-    const keep = sel.value;
-    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
-    if (opts.some(([v]) => v === keep) && keep !== "pick") sel.value = keep;
-    sel.dataset.last = sel.value;
-  }
-  function refreshDataChoices(prefer) {
+  const usedFiles = () => (S.profile ? S.profile.datasets.filter((x) => !x.error) : []);
+  const severalTables = () => !!(S.prep && S.prep.prepared_profile && S.prep.prepared_profile.datasets.length > 1);
+  function refreshDataChoices() {
     setTimeout(renderBriefs);   // the data line of the brief follows the choices
-    dataChoices($("#dashData"), true);
-    if (prefer && [...$("#dashData").options].some((o) => o.value === prefer)) $("#dashData").value = prefer;
     const ready = $("#dataReady"), keep = ready.value;   // data preprocessed in an earlier analysis of this folder can be used again
     ready.querySelectorAll("[data-run]").forEach((o) => o.remove());
     (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
@@ -2283,48 +2364,35 @@
     ready.value = [...ready.options].some((o) => o.value === keep) ? keep : "ready";
     showDataUsed();
   }
-  // 3.1 decides which data Step 4 analyses: the file from Step 2 as it is, what Step 3 makes of it, or an earlier preprocessing
+  // 3.1 decides which data Steps 4 and 6 use: the files from Step 2 as they are, what Step 3 makes of them, or an earlier preprocessing
   function planChoice() {
     const how = $("#dataReady").value;
-    return how === "prep" ? (S.cleaned ? "prep" : "") : how !== "ready" ? how : $("#asIsFile").value ? "file:" + $("#asIsFile").value : "";
+    return how === "prep" ? (S.cleaned ? "prep" : "") : how !== "ready" ? how : usedFiles().length ? "files" : "";
   }
+  const fileNames = () => usedFiles().map((x) => x.file);
   function planDataName() {
-    const how = $("#dataReady").value;
-    return how === "prep" ? "The preprocessed data from Step 3" : how === "ready" ? `${$("#asIsFile").value} as it is` : $("#dataReady").selectedOptions[0].text;
+    const how = $("#dataReady").value, f = fileNames();
+    return how === "prep" ? "The preprocessed data from Step 3" : how === "ready" ? `${f.join(", ")}${f.length > 1 ? " (separate files)" : " as it is"}` : $("#dataReady").selectedOptions[0].text;
   }
   const planDataText = () => planChoice() ? `Data: ${planDataName()}.`
     : $("#dataReady").value === "prep" ? "Preprocess the data in Step 3 first (apply the code in 3.7), or choose Ready to analyse in 3.1." : "Choose your data in Step 2 first: tick Use for the file to work with.";
   function showDataUsed() {
-    const how = $("#dataReady").value, n = $("#asIsFile").options.length;
-    $("#prepFlow").hidden = how !== "prep"; $("#asIsRow").hidden = how !== "ready" || n < 2;
-    $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how === "ready"
-      ? `Step 4 analyses ${$("#asIsFile").value} as it is.${n > 1 ? " To combine your files, choose Needs preprocessing." : " Nothing more to do here."}` : "Step 4 analyses this data.";
+    const how = $("#dataReady").value, f = fileNames();
+    $("#prepFlow").hidden = how !== "prep";
+    $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how !== "ready" ? "Step 4 analyses this data."
+      : f.length > 1 ? `Step 4 can use all ${f.length} files: ${f.join(", ")}. They stay separate; if an analysis needs variables from more than one, LASDA asks you in 4.5 whether to merge them.`
+        : `Step 4 analyses ${f[0]} as it is. Nothing more to do here.`;
     $("#planDataState").textContent = planDataText();
-  }
-  // "A cleaned file I already have": pick it, LASDA reads and checks it, and it is analysed as it is (no Step 2 or 3)
-  async function pickOwnFile(stateEl) {
-    let f;
-    try { f = await api("/browse-file", {}); } catch (e) { alert(e.message); return null; }
-    if (!f.path) return null;
-    stateEl.textContent = `Reading ${f.file}…`;
-    try {
-      const prof = await api("/data/profile", { folder: f.folder, files: [f.file] });
-      const bad = prof.datasets.find((x) => x.error);
-      if (bad) throw new Error(`${f.file}: ${bad.error}`);
-      S.pendingOwn = true; S.pendingSource = f.file;
-      await startJob("prep", "/prep/as-is", { profile_id: prof.profile_id, file: f.file, seed: parseInt($("#seed").value || "42", 10),
-        analysis_name: $("#analysisName").value.trim() || f.file.replace(/\.[^.]+$/, ""), info: collectInfo() });
-    } catch (e) { stateEl.textContent = e.message; S.pendingOwn = false; return null; }
-    S.pendingOwn = false;
-    if (!S.own || S.own.source !== f.file) { stateEl.textContent = `${f.file} could not be read. ${(($("#prepResult .error-box pre") || {}).textContent || "")}`; return null; }
-    const nvars = (S.own.prepared_profile.datasets[0] || { columns: [] }).columns.length;
-    stateEl.textContent = `${f.file}: ${S.own.prepared_rows.toLocaleString()} rows, ${nvars} variables${S.own.data_flags.length ? ` · LASDA's checks: ${S.own.data_flags.slice(0, 3).join(" ")}` : ""}`;
-    return S.own.run_dir;
+    // 6.1: the same data; with several files (or merged ones from Step 4) one is shown
+    const sel = $("#dashTable"), keep = sel.value, opts = how === "ready" ? usedFiles().map((x) => [x.dataset, x.file]) : [];
+    if (how === "ready" && severalTables() && S.prep.source === f.join(", "))
+      S.prep.prepared_profile.datasets.filter((d) => d.combined).forEach((d) => opts.push([d.dataset, `${d.dataset} (merged in Step 4)`]));
+    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+    if (opts.some(([v]) => v === keep)) sel.value = keep;
+    sel.hidden = opts.length < 2;
+    $("#dashDataState").textContent = opts.length > 1 ? "Choose the file the dashboard shows. To show variables from several files together, merge them in Step 4 or Step 3 first." : planDataText();
   }
   async function dataFor(choice) {   // the analysis folder for the chosen data; a file is prepared "as it is" on the spot
-    if (choice === "results") return S.applied && S.applied.run_dir;
-    if (choice === "own") { S.prep = S.own; return S.own && S.own.run_dir; }
-    if (choice === "pick") return pickOwnFile($("#dashDataState"));
     if (choice === "prep") { if (S.cleaned) S.prep = S.cleaned; return S.cleaned && S.cleaned.run_dir; }
     if (choice.startsWith("run:")) {   // reuse cleaned data from an earlier analysis (nothing runs again)
       const run = choice.slice(4);
@@ -2336,11 +2404,10 @@
         return run;
       } catch (e) { alert(e.message); return null; }
     }
-    if (choice.startsWith("file:")) {
-      const file = choice.slice(5);
-      if (S.prep && S.prep.skipped && S.prep.source === file) return S.prep.run_dir;
-      await useAsIs(file);
-      return S.prep && S.prep.skipped && S.prep.source === file ? S.prep.run_dir : null;
+    if (choice === "files") {
+      const same = () => S.prep && S.prep.skipped && S.prep.source === fileNames().join(", ");
+      if (!same()) await useAsIs(fileNames());
+      return same() ? S.prep.run_dir : null;
     }
     return null;
   }
@@ -2523,18 +2590,11 @@
     S.prep = null; done(3, false);
     startJob("prep", "/prep/apply", { run_dir: S.prepGen.run_dir, code: $("#prepCode").value });
   }
-  async function useAsIs(file) {
+  async function useAsIs(files) {
     if (!(await ready({ data: true }))) return;
-    file = typeof file === "string" ? file : $("#asIsFile").value;
-    S.pendingSource = file;
-    await startJob("prep", "/prep/as-is", { profile_id: S.profile.profile_id, file, seed: parseInt($("#seed").value || "42", 10),
+    S.pendingSource = files.join(", ");
+    await startJob("prep", "/prep/as-is", { profile_id: S.profile.profile_id, files, seed: parseInt($("#seed").value || "42", 10),
       analysis_name: $("#analysisName").value.trim(), info: collectInfo() });
-  }
-  function fillAsIsFiles() {
-    const files = S.profile ? S.profile.datasets.filter((x) => !x.error) : [];
-    const keep = $("#asIsFile").value;
-    $("#asIsFile").innerHTML = files.map((x) => `<option value="${esc(x.file)}">${esc(x.file)}</option>`).join("");
-    if (files.some((x) => x.file === keep)) $("#asIsFile").value = keep;
   }
   function openPrepFlow() {   // saved or resumed preprocessing: show it
     $("#dataReady").value = "prep"; showDataUsed(); renderBriefs();
@@ -2549,10 +2609,9 @@
     S.prep = r; localStorage.setItem("lasda_last_run", r.run_dir);
     if (!r.skipped && S.prepGen && S.prepGen.failed) renderPrepCode({ ...S.prepGen, failed: "", code: $("#prepCode").value });   // fixed by hand: it runs now
     if (r.skipped) r.source = r.source || S.pendingSource; else S.cleaned = r;
-    if (r.skipped && S.pendingOwn) S.own = r;
-    refreshDataChoices(S.pendingOwn ? "own" : r.skipped ? "file:" + r.source : "prep");
+    refreshDataChoices();
     $("#prepCard").className = "status-card is-success";
-    $("#prepTitle").textContent = r.skipped ? "Using the file as it is" : "Preprocessed data ready";
+    $("#prepTitle").textContent = r.skipped ? "Using the data as it is" : "Preprocessed data ready";
     const nvars = (r.prepared_profile.datasets[0] || { columns: [] }).columns.length;
     $("#prepStage").textContent = `${r.raw_rows.toLocaleString()} rows in the data files → ${r.prepared_rows.toLocaleString()} rows and ${nvars} variables in the preprocessed data` +
       (r.code_edited ? " · your edits were applied" : "");
@@ -2790,7 +2849,7 @@
       const dl = document.querySelector("#genResult [data-download]"); if (dl) dl.dataset.download = r.code_zip;
     }
     $("#toReportBtn").onclick = () => go(5);
-    done(4, true); refreshDataChoices("results");
+    done(4, true); refreshDataChoices();
   }
   // ---------- Continue the last analysis after a reload (its state is read from its folder; nothing runs again) ----------
   async function offerResume() {
@@ -2860,7 +2919,7 @@
       const f = (k) => c.querySelector(`[data-f="${k}"]`).value.trim();
       return { title: f("title"), type: f("type"), agg: f("agg"), x: f("x"), y: f("y"), color: f("color"), description: f("description") };
     });
-    return { title: $("#dashTitleIn").value.trim(), description: $("#dashDesc").value.trim(),
+    return { data: S.dashTable || "", title: $("#dashTitleIn").value.trim(), description: $("#dashDesc").value.trim(),
              filters: $("#dashFilters").value.split(",").map((x) => x.trim()).filter(Boolean), kpis, charts };
   }
   function resetDashboard() {
@@ -2869,13 +2928,13 @@
   }
   async function draftDashPlan() {
     if (!(await ready({ llm: true }))) return;
-    if (!$("#dashData").value) { alert("Choose the data first (6.1)."); $("#dashData").focus(); return; }
+    if (!planChoice() && !(S.applied || S.prep)) { alert(planDataText()); return; }
     $("#dashPlanBtn").disabled = true; setNote($("#dashPlanNote"), "");
-    const run = await dataFor($("#dashData").value);
+    const run = planChoice() ? await dataFor(planChoice()) : (S.applied || S.prep).run_dir;
     if (!run) { $("#dashPlanBtn").disabled = false; return; }
-    S.dashRun = run; resetDashboard();
+    S.dashRun = run; S.dashTable = $("#dashTable").hidden ? "" : $("#dashTable").value; resetDashboard();
     try {
-      const { job_id } = await api("/dashboard/plan", { llm: llmConfig(), writer: writerConfig(), run_dir: run,
+      const { job_id } = await api("/dashboard/plan", { llm: llmConfig(), writer: writerConfig(), run_dir: run, table: S.dashTable,
         instruction: $("#dashInstruction").value, seed: parseInt($("#seed").value || "42", 10) });
       S.dashPlanJob = job_id; $("#dashPlanStopBtn").hidden = false;
       const t0 = Date.now();
@@ -3080,7 +3139,7 @@
   $("#refinedText").addEventListener("input", () => { unapprove(); fitBox($("#refinedText")); });
   $("#prepRefined").addEventListener("input", () => fitBox($("#prepRefined")));   // an edit after approval: approve again
   $("#prepPlanStopBtn").onclick = () => S.prepPlanJob && api(`/jobs/${S.prepPlanJob}/stop`, {});
-  ["#dataReady", "#asIsFile"].forEach((id) => $(id).addEventListener("change", () => { showDataUsed(); renderBriefs(); }));
+  $("#dataReady").addEventListener("change", () => { showDataUsed(); renderBriefs(); });
   $("#ethicalUseClose").onclick = () => { $("#ethicalUse").hidden = true; $("#main").tabIndex = -1; $("#main").focus({ preventScroll: true }); };
   $("#applyBtn").onclick = applyAnalysis;
   $("#runBtn").onclick = () => {
@@ -3100,13 +3159,6 @@
   $("#dashCodeDl").onclick = () => S.dashScript && downloadFile(S.dashScript, "dashboard.py");
   $("#templateFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadTemplate2(f); };
   $("#templateClearBtn").onclick = () => { S.template = null; showTemplate(); };
-  for (const [sel, state] of [["#dashData", "#dashDataState"]]) {
-    $(sel).addEventListener("change", async (e) => {
-      if (e.target.value !== "pick") { e.target.dataset.last = e.target.value; return; }
-      const run = await pickOwnFile($(state));
-      if (!run) { e.target.value = e.target.dataset.last || ""; refreshDataChoices(); }
-    });
-  }
   // One Stop button per card: it stops whichever job is showing there
   for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"]]) {
     $(stop).onclick = () => {
@@ -3247,6 +3299,7 @@
     invalidate(); updateNamePreview(); persist();
     if (c.folder && S.helper) {
       await scan();
+      (c.files || []).filter(sheetOf).forEach(addSheetRow);
       document.querySelectorAll("#filesBody input[data-col=use]").forEach((i) => { if (!i.disabled) i.checked = (c.files || []).includes(i.value); });
       if ((c.files || []).length) loadProfile();
     }

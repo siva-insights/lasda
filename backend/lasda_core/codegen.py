@@ -13,7 +13,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import formats
+from . import combine, formats
 from .config import IS_MAC, IS_WINDOWS, LASDA_VERSION
 from .jobs import run_streamed
 
@@ -94,12 +94,13 @@ def header(language, prof, model_desc, seed, alpha):
 
 
 def _is_prepared(prof):
-    return [d["dataset"] for d in _datasets(prof)] == [PREPARED]
+    ds = _datasets(prof)
+    return bool(ds) and all(d.get("prepared") or d["dataset"] == PREPARED for d in ds)
 
 
 def _date_columns(d):
     """Columns the cleaned CSV holds as text dates: the analysis reads them back as dates."""
-    return [c["name"] for c in d["columns"] if c.get("kind") in ("date", "date (text)")] if d["dataset"] == PREPARED else []
+    return [c["name"] for c in d["columns"] if c.get("kind") in ("date", "date (text)")] if d.get("prepared") or d["dataset"] == PREPARED else []
 
 
 def _script_name(prof):
@@ -176,9 +177,9 @@ def _py_header(prof, model, seed, alpha, stamp):
         '    """Record one robustness check of a hypothesis: same fields as record_result (LASDA compares it with the main test)."""',
         "    keep = {k: v for k, v in values.items() if k in RESULT_COLUMNS and k not in ('hypothesis_id', 'test', 'note')}",
         "    record_result(hypothesis_id, f\"Robustness: {check}\", note=(\"robustness \" + str(note)).strip(), **keep)",
-        "def save_analysis_data(data):",
+        "def save_analysis_data(data, name='analysis_data'):",
         '    """Save the prepared dataset as output/analysis_data.csv (stays on this computer) and return it."""',
-        '    data.to_csv(OUT / "analysis_data.csv", index=False)',
+        '    data.to_csv(OUT / f"{name}.csv", index=False)',
         "    return data",
         "def lasda_eda(data):",
         '    """Standard exploratory analysis written by LASDA: tables and quick charts of every analysis variable."""',
@@ -235,6 +236,8 @@ def _py_header(prof, model, seed, alpha, stamp):
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
     for d in _datasets(prof):
+        if d.get("combined"):   # made from the tables above, further down
+            continue
         top, member, _, packed = formats.source(d["file"])
         path = f"DATA_DIR / {_q(top)}"
         if packed:
@@ -244,7 +247,7 @@ def _py_header(prof, model, seed, alpha, stamp):
             enc = "utf-8-sig" if d.get("encoding", "utf-8") == "utf-8" else "latin-1"
             L.append(f"{name} = pd.read_csv({path}, sep={_q(d.get('delimiter', ','))}, encoding={_q(enc)}, low_memory=False)")
         elif ext in formats.EXCEL + (".ods",):
-            L.append(f"{name} = pd.read_excel({path}, sheet_name=0)")
+            L.append(f"{name} = pd.read_excel({path}, sheet_name={_q(formats.sheet(d['file'])) if formats.sheet(d['file']) else 0})")
         elif ext == ".dta":
             L.append(f"{name} = pd.read_stata({path}, convert_categoricals=False)")
         elif ext in formats.SPSS + (".por", ".sas7bdat", ".xpt"):
@@ -258,8 +261,12 @@ def _py_header(prof, model, seed, alpha, stamp):
         elif ext in formats.R_DATA:
             L.append(f"{name} = read_r_table({path}, {ext == '.rds'})")
         L.append(f"{name}.columns = {[c['name'] for c in d['columns']]!r}")
+    for d in _datasets(prof):
+        if d.get("combined"):
+            L += combine.python_code(d["combined"]) + [f"{d['dataset']}.columns = {[c['name'] for c in d['columns']]!r}"]
+    for d in _datasets(prof):
         for c in _date_columns(d):
-            L.append(f'{name}["{c}"] = pd.to_datetime({name}["{c}"], errors="coerce")')
+            L.append(f'{d["dataset"]}["{c}"] = pd.to_datetime({d["dataset"]}["{c}"], errors="coerce")')
     L += ["", "# ---- Analysis ----", ""]
     return "\n".join(L)
 
@@ -358,12 +365,14 @@ def _r_header(prof, model, seed, alpha, stamp):
         if packed:
             path = f"unpack({path}{', ' + _q(member) if member else ''})"
         name, ext = d["dataset"], d["ext"]
+        if d.get("combined"):
+            L.append(f"# {d['combined']['text']} (made in data_preparation)")
         if ext in formats.TEXT:
             enc = "UTF-8-BOM" if d.get("encoding", "utf-8") == "utf-8" else "latin1"
             L.append(f"{name} <- read.csv({path}, sep = {_q(d.get('delimiter', ','))}, fileEncoding = {_q(enc)}, "
                      "check.names = FALSE, stringsAsFactors = FALSE)")
         elif ext in formats.EXCEL:
-            L.append(f"{name} <- as.data.frame(readxl::read_excel({path}, sheet = 1))")
+            L.append(f"{name} <- as.data.frame(readxl::read_excel({path}, sheet = {_q(formats.sheet(d['file'])) if formats.sheet(d['file']) else 1}))")
         elif ext == ".dta":
             L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::read_dta({path})))")
         elif ext in formats.SPSS + (".por", ".sas7bdat", ".xpt"):
@@ -421,7 +430,8 @@ def _stata_header(prof, model, seed, alpha, stamp):
     ]
     ds = _datasets(prof)
     for i, d in enumerate(ds):
-        path = f'"$DATA_DIR/{d["file"]}"'
+        path = f'"$DATA_DIR/{formats.source(d["file"])[0]}"'
+        sheet = f' sheet("{formats.sheet(d["file"])}")' if formats.sheet(d["file"]) else ""
         ext = d["ext"]
         if ext in formats.TEXT:
             delim = "tab" if d.get("delimiter") == "\t" else f'"{d.get("delimiter", ",")}"'
@@ -429,7 +439,7 @@ def _stata_header(prof, model, seed, alpha, stamp):
             load = (f"import delimited using {path}, delimiters({delim}) varnames(nonames) rowrange(2) "
                     f"encoding(\"{enc}\") clear")
         elif ext in (".xlsx", ".xls"):
-            load = f"import excel using {path}, cellrange(A2) clear"
+            load = f"import excel using {path},{sheet} cellrange(A2) clear"
         elif ext == ".dta":
             load = f"use {path}, clear"
         else:
@@ -459,7 +469,8 @@ def _spss_header(prof, model, seed, alpha, stamp):
         "* ---- Load data (written by LASDA: columns renamed to clean names) ----.",
     ]
     for d in _datasets(prof):
-        path = _spss_q("data_dir/" + d["file"])
+        path = _spss_q("data_dir/" + formats.source(d["file"])[0])
+        sheet = f"NAME {_spss_q(formats.sheet(d['file']))}" if formats.sheet(d["file"]) else "INDEX 1"
         ext, name = d["ext"], d["dataset"]
         cols = d["columns"]
         if ext in formats.TEXT:
@@ -472,7 +483,7 @@ def _spss_header(prof, model, seed, alpha, stamp):
             L[-1] += "."
             old = None
         elif ext == ".xlsx":
-            L.append(f"GET DATA /TYPE=XLSX /FILE={path} /SHEET=INDEX 1 /CELLRANGE=RANGE 'A2:{_excel_letters(len(cols))[-1]}1048576' /READNAMES=OFF.")
+            L.append(f"GET DATA /TYPE=XLSX /FILE={path} /SHEET={sheet} /CELLRANGE=RANGE 'A2:{_excel_letters(len(cols))[-1]}1048576' /READNAMES=OFF.")
             old = [f"V{i}" for i in range(1, len(cols) + 1)]
         elif ext == ".dta":
             L.append(f"GET STATA FILE={path}.")

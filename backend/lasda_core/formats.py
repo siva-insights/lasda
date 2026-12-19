@@ -1,7 +1,9 @@
 """The data files LASDA reads: which formats, which language can load them, and files inside archives.
 
 A file inside an archive is named "archive/file inside" ("data.zip/survey.csv"); a .gz file is one packed file
-("survey.csv.gz"). Scripts open them from the original archive into a temporary folder; the data folder is not changed."""
+("survey.csv.gz"). Scripts open them from the original archive into a temporary folder; the data folder is not changed.
+A sheet of a workbook is named "workbook/sheet" ("survey.xlsx/Wave 2"); the workbook alone means its first sheet."""
+import re
 import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -44,8 +46,19 @@ def _ext(name):
     return PurePosixPath(name).suffix.lower()
 
 
+_SHEET = re.compile(r"^(.+\.(?:xlsx|xlsm|xls|ods))/([^/]+)$", re.I)
+
+
+def sheet(file):
+    """The sheet a name like "survey.xlsx/Wave 2" means, or "" (the first sheet)."""
+    m = _SHEET.match(str(file))
+    return m.group(2) if m else ""
+
+
 def source(file):
     """(file in the data folder, file inside it or "", format, packed?)"""
+    m = _SHEET.match(str(file))
+    file = m.group(1) if m else file
     top, _, member = str(file).partition("/")
     if member and top.lower().endswith(ARCHIVES):
         return top, member, _ext(member), True
@@ -115,7 +128,7 @@ def check(folder, file):
     f = folder / top
     if not f.is_file() or f.resolve().parent != folder or (member and member not in {n for n, _ in members(f)}):
         raise ValueError(f"Not a file in the chosen folder: {file}")
-    return {"file": file, "path": str(f), "member": member, "ext": ext, "packed": packed}
+    return {"file": file, "path": str(f), "member": member, "ext": ext, "packed": packed, "sheet": sheet(file)}
 
 
 # ---------- The same reading code in the profile script and in the scripts LASDA writes ----------

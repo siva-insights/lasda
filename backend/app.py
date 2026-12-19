@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, assistant, codegen, components, dashboard, engine, env_manager, formats, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, assistant, codegen, combine, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -365,44 +365,6 @@ def browse_folder():
     return {"path": path.rstrip("/\\") if path else None}
 
 
-@app.post("/browse-file", dependencies=guard)
-def browse_file():
-    """Pick one data file (Step 4: a cleaned file the researcher already has)."""
-    exts = sorted({e[1:] for e in formats.ALL} | {"gz", "gzip", "tgz", "zip", "tar"})
-    try:
-        if IS_MAC:
-            types = ", ".join(f'"{e}"' for e in exts)
-            r = subprocess.run(["osascript", "-e", f'POSIX path of (choose file with prompt "Choose the cleaned data file" of type {{{types}}})'],
-                               capture_output=True, text=True, timeout=600)
-        elif IS_WINDOWS:
-            filt = "Data files|" + ";".join(f"*.{e}" for e in exts)
-            ps = ("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; "
-                  f"$f.Title = 'Choose the cleaned data file'; $f.Filter = '{filt}'; "
-                  "if ($f.ShowDialog((New-Object System.Windows.Forms.Form -Property @{TopMost=$true})) -eq 'OK') { $f.FileName }")
-            r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
-                               timeout=600, **_no_window())
-        else:
-            r = subprocess.run(["zenity", "--file-selection"], capture_output=True, text=True, timeout=600)
-    except Exception as e:
-        _fail(f"Could not open a file picker ({e}).")
-    path = r.stdout.strip()
-    if not path:
-        return {"path": None}
-    f = Path(path)
-    name = f.name
-    if name.lower().endswith(formats.ARCHIVES):   # one data file inside: that one; several: the Step 2 list shows them all
-        try:
-            inside = [n for n, _ in formats.members(f)]
-        except ValueError as e:
-            _fail(f"{name}: {e}.")
-        if len(inside) > 1:
-            _fail(f"{name} holds {len(inside)} data files. Choose its folder in Step 2 and tick the file you need.")
-        name = f"{name}/{inside[0]}"
-    elif formats.source(name)[2] not in formats.ALL:
-        _fail(f"LASDA reads {formats.IN_WORDS}.")
-    return {"path": str(f), "folder": str(f.parent), "file": name}
-
-
 class ScanRequest(BaseModel):
     folder: str
 
@@ -477,6 +439,8 @@ class AnalysisSettings(BaseModel):
     insights: list[str] = ["descriptive", "diagnostic"]   # which kinds of insight the researcher asked for
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
     charts: str = ""                 # 4.4: the charts the researcher wants, one per line
+    data_dir: str = ""               # the analysis folder with the prepared data (several files: Step 4 works in it)
+    merges: list[str] = []           # 4.5: the merges of data files the researcher ticked (LASDA never merges by itself)
 
     def run_language(self):
         """SPSS: the analysis runs in LASDA's Python library and LASDA adds an SPSS syntax file (analysis.sps)."""
@@ -581,7 +545,8 @@ def prep_generate(req: PrepGenerateRequest):
 
 class AsIsRequest(BaseModel):
     profile_id: str
-    file: str
+    file: str = ""
+    files: list[str] = []            # several files: each is used as it is
     seed: int = 42
     analysis_name: str = ""
     info: dict = {}
@@ -594,7 +559,7 @@ def prep_as_is(req: AsIsRequest):
 
     def run(job):
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name}
-        return _prepared(engine.use_data_as_is(job, prof, req.file, req.seed, info_config=info))
+        return _prepared(engine.use_data_as_is(job, prof, req.files or req.file, req.seed, info_config=info))
 
     return {"job_id": start_job("run", run).id}
 
@@ -701,22 +666,42 @@ def analysis_plan(req: AnalysisSettings):
             writer = llm.LLMConfig.from_dict(req.planner.model_dump())
         except Exception as e:
             _fail(e)
-    job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
-                    req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
-                    req.charts, authoritative=req.from_text and bool(req.instruction.strip()),
-                    own_hypotheses=bool(req.hypotheses.strip()), own_words=req.hypotheses + "\n" + req.analysis_instructions)
-    return {"job_id": job.id}
+    own = req.hypotheses + "\n" + req.analysis_instructions
+    final = req.from_text and bool(req.instruction.strip())
+    run_dir = _lasda_dir(req.data_dir) if req.data_dir else None
+
+    def run(job):
+        return _tables(engine.make_plan(job, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
+                                        req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
+                                        req.charts, authoritative=final, own_hypotheses=bool(req.hypotheses.strip()), own_words=own,
+                                        run_dir=run_dir, merges=req.merges, merge_words=req.instruction if final else own))
+
+    return {"job_id": start_job("plan", run).id}
+
+
+def _tables(result):
+    """Several files: the plan's tables (merged ones included) become the data description of the next calls."""
+    if result.get("prepared"):
+        pid = uuid.uuid4().hex[:12]
+        PROFILES[pid] = result["prepared"]
+        result["prepared_profile_id"], result["prepared_profile"] = pid, result.pop("prepared")
+    return result
 
 
 class PlanCheckRequest(BaseModel):
     profile_id: str
     plan: dict
+    data_dir: str = ""
+    merges: list[str] = []
 
 
 @app.post("/analysis/check-plan", dependencies=guard)
 def check_plan(req: PlanCheckRequest):
     plan = engine.normalize_plan(req.plan)
     prof = _profile(req.profile_id)
+    if req.data_dir and combine.several(prof):   # several files: the tables are made again, which takes a few seconds
+        run_dir = _lasda_dir(req.data_dir)
+        return {"job_id": start_job("plan", lambda job: _tables(engine.check_tables(job, run_dir, plan, prof, req.merges))).id}
     warnings = engine.plan_warnings(plan, prof)
     selection.apply(plan, prof)
     return {"plan": plan, "warnings": warnings, "models": selection.MODELS}
@@ -753,9 +738,9 @@ def analysis_code_prompts(req: RunRequest):
     except Exception as e:
         _fail(e)
     run_dir = Path(_lasda_dir(req.run_dir))
-    if not (run_dir / engine.PREP_DIR / "output" / "analysis_data.csv").exists():
+    if not engine.has_data(run_dir):
         _fail("Prepare the data first (Step 3, or use the file as it is): the prompt starts with the code that loads it.")
-    return engine.analysis_code_prompts(cfg, _writer(req, cfg), engine.normalize_plan(req.plan), req.run_language(), run_dir,
+    return engine.analysis_code_prompts(cfg, _writer(req, cfg), engine.without_waiting(engine.normalize_plan(req.plan)), req.run_language(), run_dir,
                                         req.alpha, req.seed, req.analysis_prompt(), req.robustness)
 
 
@@ -767,7 +752,9 @@ def analysis_generate(req: RunRequest):
     except Exception as e:
         _fail(e)
     run_dir = _lasda_dir(req.run_dir)
-    plan = engine.normalize_plan(req.plan)
+    plan = engine.without_waiting(engine.normalize_plan(req.plan))
+    if req.language == "stata" and any(x.get("data") for x in plan["hypotheses"] + engine.plan_items(plan)):
+        _fail("With several data files, choose Python, R or SPSS in 4.2, or merge the files in Step 3 first.")
     if not any(x.get("enabled", True) for x in plan["hypotheses"] + engine.plan_items(plan)):
         _fail("No analysis is included in the plan. Tick at least one item.")
     writer = _writer(req, cfg)
@@ -821,6 +808,7 @@ class DashPlanRequest(BaseModel):
     run_dir: str
     instruction: str = ""
     seed: int = 42
+    table: str = ""                  # several files: the one the dashboard shows
 
 
 @app.post("/dashboard/plan", dependencies=guard)
@@ -831,7 +819,7 @@ def dashboard_plan(req: DashPlanRequest):
     except Exception as e:
         _fail(e)
     run_dir = _lasda_dir(req.run_dir)
-    return {"job_id": start_job("plan", dashboard.make_plan, cfg, run_dir, req.instruction, req.seed).id}
+    return {"job_id": start_job("plan", dashboard.make_plan, cfg, run_dir, req.instruction, req.seed, req.table).id}
 
 
 class DashCodeRequest(BaseModel):

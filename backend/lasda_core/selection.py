@@ -4,6 +4,7 @@ The rule table is the decision tree of an applied statistics textbook. It is the
 the choice is consistent and can be checked; the plan shows the reason. The interpretation model's own suggestion is
 kept, and a disagreement is flagged for the researcher, never applied silently.
 """
+from . import combine
 
 MODELS = {
     "ols": "OLS regression", "logit": "Logistic regression", "ordinal": "Ordinal logistic regression",
@@ -129,8 +130,8 @@ def _pick(model, reason, alternatives=()):
 
 def apply(plan, prof):
     """Set each hypothesis's model by the rule; keep the LLM's suggestion and flag a disagreement."""
-    facts = variable_facts(prof)
     for h in plan.get("hypotheses", []):
+        facts = variable_facts(combine.only(prof, h.get("data")))
         if h.get("model_locked"):   # the researcher chose the model by hand
             continue
         llm_test = h.get("llm_test") or h.get("test", "")

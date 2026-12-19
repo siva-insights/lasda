@@ -2,9 +2,11 @@
 
 When the researcher chooses SPSS, the analysis itself runs in LASDA's tested Python library, so every number in the
 report is computed and checked there. This file gives SPSS users the same analyses as standard SPSS commands, to run
-and compare in SPSS. It reads the cleaned dataset (data_preparation/output/analysis_data.csv) that LASDA saves in Step 3."""
+and compare in SPSS. It reads the cleaned dataset (data_preparation/output/analysis_data.csv) that LASDA saves in Step 3,
+or one dataset per file when several files were used as they are."""
 from datetime import datetime
 
+from . import combine
 from .config import LASDA_VERSION
 
 CI = 95
@@ -119,32 +121,36 @@ def _descriptive(x, cols):
     return "\n".join(out) + "\n"
 
 
-def syntax(plan, prof, alpha=0.05, seed=42, data_path="../data_preparation/output/analysis_data.csv"):
+def syntax(plan, prof, alpha=0.05, seed=42, data_dir="../data_preparation/output"):
     """The whole .sps file for the included items of an approved plan."""
-    cols = _cols(prof)
-    ds = (prof.get("datasets") or [{}])[0]
-    var_list = "\n".join(f"    {c['name']} {'F12.4' if c.get('mean') is not None or c.get('kind') in ('numeric', 'integer (few values)') else 'A255'}" for c in ds.get("columns", []))
+    def on(x):   # several files: make the analysis's own dataset the active one
+        return [f"DATASET ACTIVATE {x['data']}."] if x.get("data") else []
+
+    def cols_of(x):
+        return _cols(combine.only(prof, x.get("data")))
     L = [
         f"* LASDA SPSS syntax ({datetime.now().strftime('%Y-%m-%d %H:%M')}), written by LASDA {LASDA_VERSION} from the approved plan.",
         "* The analysis LASDA reports ran in LASDA's tested Python library (analysis.py); these are the same analyses as",
         "* standard SPSS commands, to run and compare in SPSS. This file was written by rules and not run by LASDA.",
-        "* It reads the cleaned dataset LASDA saved in Step 3 (data_preparation/output/analysis_data.csv); change the path",
-        "* below if you moved the folder.",
+        "* It reads the cleaned data LASDA saved in Step 3 (data_preparation/output); change the path below if you moved",
+        "* the folder.",
         f"SET SEED={int(seed)}.",
-        "GET DATA /TYPE=TXT",
-        "  /FILE='" + str(data_path).replace("'", "''") + "'",
-        "  /ENCODING='UTF8' /DELCASE=LINE /DELIMITERS=\",\" /QUALIFIER='\"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2",
-        "  /VARIABLES=",
-        var_list + ".",
-        "DATASET NAME analysis_data WINDOW=FRONT.",
-        "",
     ]
+    for d in prof.get("datasets") or [{"dataset": "analysis_data"}]:
+        var_list = "\n".join(f"    {c['name']} {'F12.4' if c.get('mean') is not None or c.get('kind') in ('numeric', 'integer (few values)') else 'A255'}" for c in d.get("columns", []))
+        L += ["GET DATA /TYPE=TXT",
+              "  /FILE='" + f"{data_dir}/{d.get('dataset', 'analysis_data')}.csv".replace("'", "''") + "'",
+              "  /ENCODING='UTF8' /DELCASE=LINE /DELIMITERS=\",\" /QUALIFIER='\"' /ARRANGEMENT=DELIMITED /FIRSTCASE=2",
+              "  /VARIABLES=",
+              var_list + ".",
+              f"DATASET NAME {d.get('dataset', 'analysis_data')} WINDOW=FRONT.",
+              ""]
     for x in plan.get("descriptive", []):
         if x.get("enabled", True):
-            L.append(_descriptive(x, cols))
+            L += on(x) + [_descriptive(x, cols_of(x))]
     for h in plan.get("hypotheses", []):
         if h.get("enabled", True):
-            L.append(_hypothesis(h, cols, alpha))
+            L += on(h) + [_hypothesis(h, cols_of(h), alpha)]
     rest = [x["id"] for k in ("explore", "predictive", "prescriptive") for x in plan.get(k, []) if x.get("enabled", True)]
     if rest:
         L.append(f"* {', '.join(rest)}: exploratory, predictive and prescriptive analyses (split-half checks, cross-validation, "

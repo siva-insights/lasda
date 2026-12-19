@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, formats, prompts, repair, selection
+from . import analysis_info, codegen, combine, formats, prompts, repair, selection
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -200,7 +200,17 @@ def normalize_plan(plan, exploratory=False):
     figures = plan.get("figures") or []
     if isinstance(figures, str):
         figures = [figures]
+    for key, done in (("hypotheses", hyps), ("descriptive", descriptive), ("explore", explore), ("predictive", predictive),
+                      ("prescriptive", prescriptive)):   # several files: the table each analysis uses
+        for x, raw in zip(done, [r for r in plan.get(key) or [] if isinstance(r, dict)]):
+            x["data"] = str(raw.get("data") or "").strip().strip("`")
+            x["waiting"] = _as_list(raw.get("waiting"))
+    for x in charts:
+        raw = next(r for r in plan["charts"] if isinstance(r, dict) and _join(r.get("question") or r.get("request")) == x["question"])
+        x["data"], x["waiting"] = str(raw.get("data") or "").strip().strip("`"), _as_list(raw.get("waiting"))
     return {
+        "combined": combine.clean_wishes(plan.get("combined")),
+        "merges": [m for m in plan.get("merges") or [] if isinstance(m, dict) and m.get("id")],
         "descriptive": descriptive,
         "explore": explore,
         "predictive": predictive,
@@ -410,8 +420,13 @@ def fix_prep_names(prep, prof):
 def plan_warnings(plan, prof):
     """Variables the plan names that are not in the data: put right when it is clear which column is meant (and listed
     in the plan's corrections), otherwise a warning."""
-    names = all_column_names(prof)
+    names = all_column_names(prof) | combine.extra_names(prof)
     warnings = []
+
+    def here(x):   # several files: the columns of the table this analysis uses (any file while it waits for a merge)
+        if x.get("waiting"):
+            return names
+        return all_column_names(combine.only(prof, x["data"])) if x.get("data") else names
 
     def exact(v):
         right = repair.resolve_name(v, names)
@@ -428,7 +443,7 @@ def plan_warnings(plan, prof):
             for v in vals:
                 v = exact(v) if v else v
                 fixed.append(v)
-                if v and v not in names:
+                if v and v not in here(h):
                     warnings.append(f"{h['id']}: \"{v}\" is not a column in the data. Edit it before approving.")
             h[field] = fixed if isinstance(h[field], list) else fixed[0]
     for item in plan_items(plan):
@@ -437,7 +452,7 @@ def plan_warnings(plan, prof):
             if item.get(k):
                 item[k] = exact(item[k])
         for v in item["variables"] + [item.get(k) for k in ("group_by", "time_var", "outcome") if item.get(k)]:
-            if v and v not in names:
+            if v and v not in here(item):
                 warnings.append(f"{item['id']}: \"{v}\" is not a column in the data.")
     for item in plan.get("predictive", []):
         if not item.get("outcome"):
@@ -463,7 +478,7 @@ def plan_warnings(plan, prof):
         if cats:
             warnings.append(f"{item['id']}: levers must be numbers; {', '.join(cats)} are categories (use them as controls).")
         for v in item["controls"]:
-            if v not in names:
+            if v not in here(item):
                 warnings.append(f"{item['id']}: \"{v}\" is not a column in the data.")
         for sc in item["scenarios"]:
             other = [v for v in sc["changes"] if v not in item["variables"]]
@@ -476,19 +491,25 @@ def plan_warnings(plan, prof):
         if not item.get("assumption_accepted"):
             warnings.append(f"{item['id']}: the causal assumption is not accepted, so the results will be reported as "
                             "associations. Tick it only if the controls cover the other causes of the outcome.")
-    if not any(x.get("enabled", True) for x in plan["hypotheses"] + plan_items(plan)):
+    if not any(x.get("enabled", True) and not x.get("waiting") for x in plan["hypotheses"] + plan_items(plan)):
         warnings.append("No analysis is included. Tick at least one item before approving.")
     return warnings
 
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
-              insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False, own_words=""):
-    """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt."""
+              insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False, own_words="", run_dir=None,
+              merges=(), merge_words=""):
+    """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt.
+    With several data files, LASDA then finds the file of each analysis; it merges files only where the researcher said so."""
+    several = bool(run_dir) and combine.several(prof)
+    if several:   # the files themselves, not what an earlier draft combined
+        prof = {**prof, "datasets": list(combine.tables(prof).values())}
     data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
-    job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
+    job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")]
+                     + ([("combine", "Finding the file each analysis needs")] if several else []))
     job.step("plan", "running", "waiting for the model")
     raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha, insights,
-                                                                     authoritative),
+                                                                     authoritative, several),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=exploratory)
     wanted = prompts.chart_lines(charts)
@@ -499,15 +520,88 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         for x in plan["hypotheses"] + plan_items(plan):
             x.update(suggested=False, enabled=True)
     else:
-        _ensure_insights(plan, prof, insights, own_hypotheses, own_words)
-    warnings = plan_warnings(plan, prof)
+        _ensure_insights(plan, _main_table(plan, prof) if several else prof, insights, own_hypotheses, own_words)
+    links, prepared = [], None
+    if several:
+        job.step("plan", "done", "")
+        job.step("combine", "running")
+        combine.resolve(plan, prof)
+        plan_warnings(plan, prof)        # puts near-miss names right first; its warnings come from the final tables below
+        links, prepared = combine_files(job, run_dir, plan, prof, merges, merge_words)
+        prof = prepared
+        job.step("combine", "done", "files merged as you asked" if plan["combined"] else "")
+    warnings = links + plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
     for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)
         if h.get("model_flag") and h.get("llm_test"):
             plan["corrections"].append({"asked": f"{h['id']}: {h['llm_test']}", "done": h.get("model_label") or h.get("test", ""),
                                         "why": h.get("model_reason") or "LASDA's rule for this kind of outcome and predictors."})
     job.step("plan", "done", "")
-    return {"plan": plan, "warnings": warnings}
+    return {"plan": plan, "warnings": warnings, **({"prepared": prepared} if prepared else {})}
+
+
+def _main_table(plan, prof):
+    """Several files: the one most of the planned variables are in (what LASDA adds itself describes that one)."""
+    used = [v for x in combine.every_item(plan) for v in combine.variables(x)]
+    best = max(combine.tables(prof).values(), key=lambda d: sum(v in {c["name"] for c in d["columns"]} for v in used))
+    return {**prof, "datasets": [best]}
+
+
+def check_tables(job, run_dir, plan, prof, merges=()):
+    """4.5, after the researcher ticked a merge or edited the plan: the tables again, then names and models. No model is asked."""
+    job.define_steps([("combine", "Checking the data each analysis needs")])
+    job.step("combine", "running")
+    prof = {**prof, "datasets": list(combine.tables(prof).values())}
+    combine.resolve(plan, prof)
+    plan_warnings(plan, prof)
+    warnings, prepared = combine_files(job, run_dir, plan, prof, merges)
+    warnings += plan_warnings(plan, prepared)
+    selection.apply(plan, prepared)
+    job.step("combine", "done")
+    return {"plan": plan, "warnings": warnings, "prepared": prepared, "models": selection.MODELS}
+
+
+def without_waiting(plan):
+    """Analyses that wait for a merge the researcher has not approved are left out of the code."""
+    for x in plan["hypotheses"] + plan_items(plan):
+        if x.get("waiting"):
+            x["enabled"] = False
+    return plan
+
+
+def combine_files(job, run_dir, plan, prof, merges=(), words=""):
+    """Give every analysis its table and make the merged tables the researcher approved (in prepare_data.py, run again).
+    Returns (warnings, the description of all tables)."""
+    prep_dir = Path(run_dir) / PREP_DIR
+    state = _load_state(prep_dir / "lasda_log" / "prepare.json")
+    before = state.get("combined", [])
+    combined, warnings = combine.arrange(plan, prof, prep_dir / "output", merges, words)
+    if json.dumps(combined) != json.dumps(before):   # also when a merge is no longer wanted
+        text = _files_script(_load_state(prep_dir / "data_profile_raw.json"), state["tables"], combined, state.get("seed", 42))
+        (prep_dir / "prepare_data.py").write_text(text, encoding="utf-8")
+        state.update(combined=combined, generated_sha=_sha(text))
+        ran, log_text = codegen.run_script(job, "python", prep_dir / "prepare_data.py", _tool("python", None), 1800)
+        if not ran:
+            raise RuntimeError("The files could not be merged.\n\nEnd of the run log:\n" + _tail(log_text, 15))
+        _save_state(prep_dir / "lasda_log" / "prepare.json", state)
+        for f in set((prep_dir / "output").glob("*.csv")) - set(data_files(prep_dir)):   # a merge taken back
+            f.unlink()
+    prepared = _prepared_profile(prep_dir)
+    state["prepared_rows"] = max([d["rows"] for d in prepared["datasets"]] or [0])
+    _save_state(prep_dir / "lasda_log" / "prepare.json", state)
+    return warnings, prepared
+
+
+def _files_script(raw, names, combined, seed):
+    """prepare_data.py for several files used as they are: clean column names, and the combined tables."""
+    lines = [codegen.header("python", raw, "no model (fixed code)", seed, 0.05), "# ---- Data preparation ----",
+             "# Summary: Uses the files as they are; only the column names are cleaned."
+             + (" Then merges files, as the researcher approved." if combined else "")]
+    for n in names:
+        lines += [f"save_analysis_data({n}, {n!r})"] + ([f'{n} = pd.read_csv(OUT / "{n}.csv", low_memory=False)'] if combined else [])
+    for s in combined:
+        lines += combine.python_code(s) + [f"save_analysis_data({s['name']}, {s['name']!r})"]
+    return "\n".join(lines) + "\n"
 
 
 # ---------- Run ----------
@@ -767,27 +861,31 @@ def _untested_section(ctx, sec):
 
 
 def use_data_as_is(job, prof, file, seed=42, info_config=None):
-    """Step 3, skipped: the chosen file is the cleaned dataset. LASDA writes the (fixed) code that saves it with
-    clean column names, so the analysis reads it like any prepared dataset."""
+    """Step 3, skipped: the chosen file (or each of several) is a cleaned dataset. LASDA writes the (fixed) code that
+    saves it with clean column names, so the analysis reads it like any prepared dataset."""
     info_config = info_config or {}
-    d = next((x for x in prof["datasets"] if x["file"] == file and not x.get("error")), None)
-    if d is None:
-        raise RuntimeError(f"{file} is not one of the loaded data files.")
+    files = [file] if isinstance(file, str) else list(file)
+    ds = [next((x for x in prof["datasets"] if x["file"] == f and not x.get("error")), None) for f in files]
+    if not files or None in ds:
+        raise RuntimeError(f"{', '.join(f for f, x in zip(files, ds) if x is None) or 'This'} is not one of the loaded data files.")
+    d, file = ds[0], ", ".join(files)
     names = analysis_info.file_names(info_config.get("analysis_name"))
     run_dir = _run_dir(prof["folder"], names["folder"])
     prep_dir = run_dir / PREP_DIR
-    one = {"folder": prof["folder"], "datasets": [d]}
+    one = {"folder": prof["folder"], "datasets": ds}
     (prep_dir / "data_profile_raw.json").write_text(json.dumps(_profile_without_rows(one), indent=1), encoding="utf-8")
-    text = (codegen.header("python", one, "no model (fixed code)", seed, 0.05)
+    names_ = [x["dataset"] for x in ds]
+    text = _files_script(one, names_, [], seed) if len(ds) > 1 else (codegen.header("python", one, "no model (fixed code)", seed, 0.05)
             + f"\n# ---- Data preparation ----\n# Summary: Uses {file} as it is; only the column names are cleaned.\n"
             + f"analysis_data = {d['dataset']}\nanalysis_data = save_analysis_data(analysis_data)\n")
     (prep_dir / "prepare_data.py").write_text(text, encoding="utf-8")
-    prep = {"combine": f"{file} was used as it is; LASDA only gave the columns clean names.", "steps": [],
+    prep = {"combine": f"{file} {'were' if len(ds) > 1 else 'was'} used as {'they are' if len(ds) > 1 else 'it is'}; LASDA only gave the columns clean names.", "steps": [],
             "new_variables": [], "exclusions": []}
     _save_state(prep_dir / "lasda_log" / "prepare.json", {
         "language": "python", "seed": seed, "models": "", "local": True, "attempts": 0, "prep": prep,
         "prep_text": prompts.prep_plan_text(prep), "names": names, "info_config": info_config, "tested": True,
-        "skipped": True, "source_file": file, "summary": f"Uses {file} as it is.", "generated_sha": _sha(text)})
+        "skipped": True, "source_file": file, **({"tables": names_, "combined": []} if len(ds) > 1 else {}),
+        "summary": f"Uses {file} as {'they are' if len(ds) > 1 else 'it is'}.", "generated_sha": _sha(text)})
     return apply_prep_code(job, run_dir, None)
 
 
@@ -827,20 +925,31 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     flags = _collapsed_flags(raw, prepared)
     flags += _profile_flags(prepared, skip={f.split(":", 1)[0] for f in flags})
     prep_log = next((t["rows"] for t in _read_tables(prep_dir) if t["name"] == "prep_log"), [])
-    state.update(prepared_rows=prepared["datasets"][0]["rows"] if prepared["datasets"] else 0,
+    state.update(prepared_rows=max([d["rows"] for d in prepared["datasets"]] or [0]),
                  raw_rows=sum(d.get("rows", 0) for d in raw.get("datasets", []) if not d.get("error")),
                  data_flags=flags, prep_log=prep_log[:41], applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"), failed="")
     _save_state(log_dir / "prepare.json", state)
     job.step("check", "done", f"{len(flags)} thing(s) to look at" if flags else "nothing to fix")
-    data_file = prep_dir / "output" / "analysis_data.csv"
+    data_file = data_files(prep_dir)[0]
     return {"run_dir": str(run_dir), "script": str(script), "code": text, "data": str(data_file),
             "preview": _csv_preview(data_file), "data_flags": flags, "prep_log": prep_log, "prepared": prepared,
             "prepared_rows": state["prepared_rows"], "raw_rows": state["raw_rows"], "language": language,
             "skipped": state.get("skipped", False), "code_edited": state["code_edited"]}
 
 
+def data_files(prep_dir):
+    """The prepared data: analysis_data.csv, or one file per table when several were used as they are."""
+    state = _load_state(Path(prep_dir) / "lasda_log" / "prepare.json")
+    names = [*state["tables"], *[s["name"] for s in state.get("combined", [])]] if state.get("tables") else ["analysis_data"]
+    return [Path(prep_dir) / "output" / f"{n}.csv" for n in names]
+
+
+def has_data(run_dir):
+    return all(f.exists() for f in data_files(Path(run_dir) / PREP_DIR))
+
+
 def _need_prepared(run_dir):
-    if not (Path(run_dir) / PREP_DIR / "output" / "analysis_data.csv").exists():
+    if not has_data(run_dir):
         raise RuntimeError("The preprocessed data is missing. Click Apply the preprocessing code (3.7) first, then fix this error.")
 
 
@@ -901,7 +1010,7 @@ def earlier_prepared(folder):
         for d in root.glob("*/data_preparation/lasda_log/prepare.json") if root.exists() else []:
             run = d.parents[2]
             ps = _load_state(d)
-            if ps.get("applied_at") and (run / PREP_DIR / "output" / "analysis_data.csv").exists():
+            if ps.get("applied_at") and has_data(run):
                 out.append({"run_dir": str(run), "name": (ps.get("info_config") or {}).get("analysis_name") or run.name,
                             "date": ps["applied_at"], "rows": ps.get("prepared_rows"), "skipped": ps.get("skipped", False),
                             "source": ps.get("source_file"), "language": ps.get("language")})
@@ -923,8 +1032,8 @@ def resume(run_dir):
         out["prep_gen"] = {"run_dir": str(run_dir), "script": str(script), "code": code, "prep": ps.get("prep") or {},
                            "language": ps.get("language", "python"), "tested": ps.get("tested", True),
                            "attempts": ps.get("attempts", 0), "failed": ps.get("failed", "")}
-    data_file = prep_dir / "output" / "analysis_data.csv"
-    if ps.get("applied_at") and data_file.exists():
+    data_file = data_files(prep_dir)[0]
+    if ps.get("applied_at") and has_data(run_dir):
         out["prep"] = {"run_dir": str(run_dir), "script": str(script), "code": code, "data": str(data_file),
                        "preview": _csv_preview(data_file), "data_flags": ps.get("data_flags", []),
                        "prep_log": ps.get("prep_log", []), "prepared": _prepared_profile(prep_dir),
@@ -1020,9 +1129,13 @@ def _num(v):
 
 
 def _prepared_profile(rep):
-    prepared = profiler.profile(rep / "output", ["analysis_data.csv"])
-    for d in prepared["datasets"]:   # the code refers to it by this name, whatever the file is called
-        d["dataset"] = "analysis_data"
+    files = data_files(rep)
+    made = {s["name"]: s for s in _load_state(Path(rep) / "lasda_log" / "prepare.json").get("combined") or []}
+    prepared = profiler.profile(rep / "output", [f.name for f in files])
+    for d, f in zip(prepared["datasets"], files):   # the code refers to it by this name, whatever the file is called
+        d["dataset"], d["prepared"] = f.stem, True
+        if f.stem in made:
+            d["combined"] = made[f.stem]
     return prepared
 
 
@@ -1206,7 +1319,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
         _write_requirements(rep, tool)
     if spss:   # the same analyses as standard SPSS commands, written from the approved plan by rules
         (rep / "analysis.sps").write_text(spss_syntax.syntax(plan, prepared, alpha, seed,
-                                                             data_path=str(prep_dir / "output" / "analysis_data.csv")),
+                                                             data_dir=str(prep_dir / "output")),
                                           encoding="utf-8")
     _write_code_readme(run_dir, prep_state, language, script.name, spss)
     state = {"language": language, "spss": spss, "stata_path": stata_user_path, "alpha": alpha, "seed": seed, "models": models,
@@ -1329,7 +1442,7 @@ Two steps, each in its own folder; the cleaned dataset links them, so each can b
 
 1. `data_preparation/`: set `DATA_DIR` at the top of the script to the folder with the original data files (or set
    the environment variable `LASDA_DATA_DIR`), then from that folder run: `{prun}`.
-   It writes the cleaned dataset `data_preparation/output/analysis_data.csv`.
+   It writes the cleaned data to `data_preparation/output/` (analysis_data.csv, or one file per data file used as it is).
 2. `analysis/`: set `DATA_DIR` at the top of `{script_name}` to `data_preparation/output`, then from that folder run:
    `{run}`. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/).
 3. For the LASDA Word report, open LASDA, go to Step 5 (Report) and choose **Use a results folder**, then pick this folder.
@@ -1343,7 +1456,7 @@ model and checked only by running it. Review it before relying on the results.
 
 
 SPSS_NOTE = """SPSS: `analysis/analysis.sps` runs the same analyses as standard SPSS commands (written by LASDA from the approved
-plan, not run by LASDA). It reads the cleaned dataset `data_preparation/output/analysis_data.csv`. The numbers in the
+plan, not run by LASDA). It reads the cleaned data in `data_preparation/output/`. The numbers in the
 LASDA report come from `analysis.py`.
 
 """
@@ -1356,7 +1469,8 @@ def _package_files(run_dir):
     for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):   # dashboard: Step 6 (dashboard.py and dashboard.html)
         for f in sorted((run_dir / sub).rglob("*")):
             rel = f.relative_to(run_dir).as_posix()
-            if (f.is_file() and "/lasda_log/work/" not in rel and f.name != "analysis_data.csv" and f.suffix != ".zip"
+            is_data = f.name == "analysis_data.csv" or (f.suffix == ".csv" and f.parent == run_dir / PREP_DIR / "output")
+            if (f.is_file() and "/lasda_log/work/" not in rel and not is_data and f.suffix != ".zip"
                     and f.name != "dashboard_log.txt" and "/chart_work/" not in rel):
                 out.append(f)
     return out
@@ -1817,7 +1931,11 @@ def _clean_body(body, language):
 
 def _prepared_problems(folder):
     """The cleaned dataset exists, has rows, and has clean column names."""
-    f = Path(folder) / "output" / "analysis_data.csv"
+    files = data_files(folder)
+    if len(files) > 1:
+        bad = [f.name for f in files if not f.exists() or len(codegen.read_csv_rows(f, max_rows=2)) < 2]
+        return [f"These tables were not saved or have no rows: {', '.join(bad)}."] if bad else []
+    f = files[0]
     if not f.exists():
         return ["The cleaned dataset was not saved: call save_analysis_data(analysis_data) (Stata: export delimited "
                 "using \"output/analysis_data.csv\", replace; SPSS: the dataset must be named analysis_data)."]
@@ -2034,8 +2152,17 @@ GUARDS = {
 }
 
 
+def _on_table(code, x):
+    """The library call on the table this analysis uses (several files); analysis_data otherwise."""
+    return code.replace(", analysis_data,", f", {x['data']},", 1) if x.get("data") else code
+
+
 def library_call(h, language, robustness):
     """The LASDA library call for one hypothesis (built from the approved plan; no model involved)."""
+    return _on_table(_library_call(h, language, robustness), h)
+
+
+def _library_call(h, language, robustness):
     checks = [k for k in robustness if k != "multiple_testing"]
     if language == "python":
         val = lambda v: repr(v) if v else "None"   # noqa: E731
@@ -2108,7 +2235,7 @@ def _item_body(kind, x, language):
         what = {"associations": "Finds the strongest associations, checked in two halves of the data",
                 "segments": "Finds segments (clusters) of similar cases", "anomalies": "Finds unusual cases",
                 "drivers": f"Ranks what drives {x.get('outcome')} (Shapley share of explained variance)"}[x["kind"]]
-    return f"{mark} Summary: {what} (LASDA library; {x['question']}).\n{call}\n"
+    return f"{mark} Summary: {what} (LASDA library; {x['question']}).\n{_on_table(call, x)}\n"
 
 
 def _fixed_section(ctx, sec, prior, body):
@@ -2329,7 +2456,7 @@ def _write_readme(run_dir, language, meta, decisions):
         "## How to rerun", "",
         "1. In `data_preparation/`, set `DATA_DIR` at the top of the script to the folder with the original data files",
         f"   (or set the environment variable `LASDA_DATA_DIR`), then from that folder run: `{prun}`.",
-        "   It writes the cleaned dataset `data_preparation/output/analysis_data.csv`.",
+        "   It writes the cleaned data to `data_preparation/output/` (analysis_data.csv, or one file per data file used as it is).",
         f"2. In `analysis/`, set `DATA_DIR` at the top of `{meta['script']}` to `data_preparation/output`, then run: `{run}`",
         "3. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/, results.json, results.xlsx).", "",
         f"Random seed: {meta['seed']}. Significance level: {meta['alpha']}. Software: {meta['versions'] or meta['language']}.", "",

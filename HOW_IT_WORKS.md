@@ -73,6 +73,14 @@ fails on them. Code that still fails is kept with its error: **Fix this error** 
 `fix_section` in 4.6) goes on from there. Local models are always loaded with one context window (`llm.window`):
 changing it makes Ollama reload the model, which is slow and can hang.
 
+**Several data files (Step 4).** `combine.py`, no model: `arrange` finds the one file each analysis needs. Where one needs
+variables from more than one file, it looks for the linking column, checks it on the data, and *offers* the merge
+(`plan["merges"]`, a tick box in 4.5); the analysis waits (`waiting`) and is left out until the researcher ticks it or has asked for
+the merge in their own words (`asked_for`). An approved merge keeps the rows of the file with the outcome (left join, checked
+`many_to_one`); a file with several rows per case is summarised (`amount_mean`, `amount_sum`, `n_purchases`); files with the same
+variables can be put under each other (`source_file`). `/analysis/check-plan` redoes this after each tick. The tables are in
+`data_preparation/output/`, one CSV each.
+
 **Thinking (Step 1).** `llm.thinking` asks which settings a model offers (Ollama: `/api/show`; Claude: its effort levels); the
 page shows a slider only then, and the choice goes with every call (`LLMConfig.think`). The default is the model's own.
 Test and warm-up calls use the least. After a page reload, the page offers
@@ -89,6 +97,7 @@ Test and warm-up calls use the least. After a page reload, the page offers
 | `lasda_core/formats.py` | Every data format LASDA reads, which language can load it, files inside .zip/.tar/.gz (`data.zip/survey.csv`), and the reading helpers put into the scripts. The original archive is read; nothing is unpacked into the data folder |
 | `lasda_core/codegen.py` | The fixed script parts LASDA writes itself (data loading, `save_table`, `record_result`), running scripts in each language |
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
+| `lasda_core/combine.py` | Several data files: which file each analysis uses, and the merges offered to the researcher |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |
 | `lasda_core/library/lasda_tests.py` and `.R` | LASDA's tested statistics library (tests, describe, explore, predict, forecast, prescribe), the same in Python and R |
 | `lasda_core/dashboard.py` | Step 6: dashboard plan, checks, dashboard.py, build |
@@ -140,10 +149,13 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 - **Which data files can LASDA read? My file is not in the list**: CSV, TSV, text, Excel (.xlsx, .xls, .xlsm), .ods, Stata
   .dta, SPSS .sav/.zsav/.por, SAS .sas7bdat/.xpt, R .rds/.RData, JSON, Parquet, Feather, also inside .zip, .tar, .tar.gz and
   .gz. Not .rar, .7z or password-protected archives: unpack those first (the list says which and why). Of an Excel
-  workbook only the first sheet is read. Python reads every format, R most; Stata and SPSS code cannot look inside
+  workbook the first sheet is read; choose another under Sheet in the Preview and tick Use this sheet in the analysis. Python reads every format, R most; Stata and SPSS code cannot look inside
   archives: choose Python in 3.2, Step 4 can still use any language.
 - **My zip has several CSV files**: each file inside is its own row in 2.1, by name (`data.zip/survey.csv`). Tick the ones
-  to use. To analyse one, choose it in 3.1; to combine them, choose Needs preprocessing in 3.1 (Python or R).
+  to use. All ticked files go to Step 4, each as its own file.
+- **Does LASDA merge my files?** Never by itself. If an analysis needs variables from several files, 4.5 shows a tick box that
+  says how they would be merged; tick it and LASDA merges them, leave it and that analysis is left out. You can also ask
+  for it in your instruction (4.4), or merge and clean files in Step 3. With Stata, merge in Step 3.
 - **Can I trust the results?** Language models can make mistakes. You are responsible for testing the code and checking
   the results and the report before you share or rely on them.
 - **"Cannot reach the LASDA Helper"**: the app is not running. Open the LASDA Helper (Step 1.1). On a Mac, the

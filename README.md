@@ -34,7 +34,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
    never changes approved code, it only flags problems). Click Validate setup.
 2. **Data & hypotheses.** 2.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
-   CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; first sheet), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
+   CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; every sheet, see Preview), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**
    (the first 500 rows, header fixed while scrolling) and a **Variable view** (types, missing values, summaries). The
    model sees only the variable description and, if you allow it, five example rows; never the data files.
@@ -42,7 +42,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
 3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* is a dropdown. **Ready to analyse** (the default): the file
-   ticked in Step 2 goes to Step 4 as it is (with several files, choose which one). Data you preprocessed earlier in
+   ticked in Step 2 goes to Step 4 as it is; several files all go to Step 4, each as its own file. Data you preprocessed earlier in
    LASDA is listed there too. **Needs preprocessing** opens: 3.2 the preprocessing code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
    3.4 your instruction in plain words → **Refine my instruction**: the model checks it against your files, fixes the
    wording, uses the exact variable names and corrects what cannot be done as asked; 3.5 **Check the refined
@@ -51,7 +51,11 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; when code stops with an error, **Fix this error** sends only the line
    that failed to the code model (with the real error and the exact column names) and puts the answer back in place.
-4. **Analyse.** 4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
+4. **Analyse.** **Several files:** write what you want with the variables of any of them. LASDA never merges files by
+   itself: if an analysis needs variables from more than one, 4.5 shows a tick box saying how the files would be merged (the
+   linking column, how many rows match, what is averaged). Tick it and LASDA does the merge, with the code in the script;
+   leave it and that analysis is left out. Writing "merge a.csv and b.csv by id" in your instruction counts as ticking it.
+   4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
    names it. Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included
    (hypotheses, kinds of analysis, checks and settings are added for you) → **Refine my instruction**: the model checks
@@ -72,7 +76,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    the kind of content and sentences the template shows, with figures and tables placed where they fit. Without
    one, LASDA's standard report. Either way: numbers in the text that match no computed value are highlighted, and
    the review, the approved plan and the reproducibility notes close the report.
-6. **Interactive dashboard.** 6.1 choose the data, 6.2 say what it should show, 6.3 review and edit the build plan
+6. **Interactive dashboard.** 6.1 the data from Step 2 or 3 (with several files, choose the one to show), 6.2 say what it should show, 6.3 review and edit the build plan
    (charts, filters, key numbers), 6.4 LASDA writes `dashboard.py` from it (the plan as a CONFIG block plus LASDA's
    drawing code; editable), 6.5 **Build the dashboard** → `dashboard.html`: one file that opens in any browser and
    works offline, with filters, key numbers, charts and "the numbers behind this chart" tables. The data is inside

@@ -212,6 +212,8 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
     prep = state.get("prep") or {}
     if state.get("skipped"):
         doc.add_paragraph(prep.get("combine", "The data file was used as it is."))
+        for s in state.get("combined") or []:
+            doc.add_paragraph(f"Merged for the analysis, as the researcher approved: {s['text']}", style="List Bullet")
     else:
         lang = codegen_label(state.get("language"))
         doc.add_paragraph().add_run(f"Data preprocessing plan (from the researcher's instructions; code in {lang})").bold = True
@@ -231,19 +233,19 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
             doc.add_paragraph("The researcher edited the generated preprocessing code before applying it.").runs[0].italic = True
     if state.get("applied_at"):
         doc.add_paragraph(f"The preprocessing was applied on {state['applied_at']}.").runs[0].italic = True
-    doc.add_paragraph(f"The cleaned dataset has {state.get('prepared_rows', 0):,} rows (see the data files above for "
-                      "the rows in each file).")
+    if not state.get("tables"):
+        doc.add_paragraph(f"The cleaned dataset has {state.get('prepared_rows', 0):,} rows (see the data files above for "
+                          "the rows in each file).")
     log = state.get("prep_log") or []
     if len(log) > 1:
         doc.add_paragraph().add_run("Preprocessing log").bold = True
         _table(doc, [log[0]] + [[table_cell(c) for c in r] for r in log[1:31]])
-    if prepared and prepared.get("datasets"):
-        d = prepared["datasets"][0]
+    for d in (prepared or {}).get("datasets", []):
         vrows = [["Variable", "Type", "Missing %", "Mean", "SD", "Min", "Max"]]
         for c in d.get("columns", [])[:40]:
             vrows.append([c["name"], c["kind"], f"{c['missing_pct']}", _fmt(c.get("mean")), _fmt(c.get("sd")),
                           _fmt(c.get("min")), _fmt(c.get("max"))])
-        doc.add_paragraph().add_run("The cleaned dataset (analysis_data)").bold = True
+        doc.add_paragraph().add_run(f"The cleaned dataset ({d['dataset']})").bold = True
         _table(doc, vrows)
     if state.get("data_flags"):
         doc.add_paragraph().add_run("LASDA's data checks").bold = True
