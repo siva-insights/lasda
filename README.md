@@ -25,13 +25,12 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    2.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
    other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
-3. **Prepare the data.** First question: *is your data already clean?* **Yes** analyses the file as it is (Step 4).
-   **No** opens 3.1 and 3.2. Choose the preparation language (Python, R, Stata or SPSS) and say in plain words
-   how to combine, clean or reshape the files. **Generate** plans the preparation from your words and writes the code;
-   LASDA test-runs and repairs it. The code appears in an editor: change it if you like, then **Apply** runs it from a
-   clean start and saves the cleaned dataset (View Cleaned Data, Download Cleaned Data). LASDA's fixed checks flag values that
-   collapsed to one, heavy missingness, look-alike labels and extreme values. If an edit breaks the code, **Fix it with
-   the model** repairs it. Data already clean? **Skip: use this file as it is**. Only needed clean data? Stop here.
+3. **Prepare the data.** 3.1 *Is your data ready to analyse?* **Ready to analyse** uses the file as it is (Step 4);
+   **Needs preparing** opens: 3.2 the preparation code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
+   3.4 your instruction in plain words → **Draft the preparation plan**, 3.5 review and edit the plan → **Approve plan &
+   generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the prep code** →
+   View / Download Prepared Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
+   look-alike labels and extreme values; **Fix it with the model** repairs edited code that fails.
 4. **Analysis.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preparation language:
    the cleaned dataset links the two). The local model drafts the plan from the cleaned variables; untick, add or
    edit analyses and **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's

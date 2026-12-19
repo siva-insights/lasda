@@ -455,8 +455,20 @@ def normalize_prep(prep):
             "new_variables": lst(prep.get("new_variables")), "exclusions": lst(prep.get("exclusions"))}
 
 
+def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, cleaning, seed, include_samples=False):
+    """3.4: the interpretation model turns the researcher's words into a preparation plan for them to review (3.5)."""
+    job.define_steps([("plan", f"Drafting the preparation plan ({interp.describe()})")])
+    job.step("plan", "running", "waiting for the model")
+    raw, _ = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
+                       prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses, prep_instructions, cleaning),
+                       seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
+    job.step("plan", "done")
+    return {"prep": normalize_prep(raw)}
+
+
 def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, prep_instructions, cleaning, hypotheses,
-                       seed, include_samples=False, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None):
+                       seed, include_samples=False, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None,
+                       prep=None):
     """Step 3a: the interpretation model plans the preparation from the researcher's words; the code model writes the
     preparation code, and LASDA test-runs and repairs it until it builds the cleaned dataset. Nothing is analysed."""
     info_config = info_config or {}
@@ -468,21 +480,24 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     models = _models(cfg, interp)
     job.say(f"Output folder: {run_dir}")
-    job.define_steps([("plan", f"Planning the preparation ({interp.describe()})"), ("prepare_model", f"Loading {cfg.describe()}"),
-                      ("prepare", "Writing and test-running the preparation code" if tool else
-                       "Writing the SPSS syntax (not tested: SPSS was not found on this computer)"),
-                      ("save", "Saving the code")])
-    job.step("plan", "running", "waiting for the model")
-    raw, reply = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
-                           prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses,
-                                                    prep_instructions, cleaning),
-                           seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
-    convo.add("prep_plan", prompts.PREP_PLAN_SYSTEM, "data preparation plan", reply)
-    prep = normalize_prep(raw)
+    job.define_steps(([] if prep else [("plan", f"Planning the preparation ({interp.describe()})")])
+                     + [("prepare_model", f"Loading {cfg.describe()}"),
+                        ("prepare", "Writing and test-running the preparation code" if tool else
+                         "Writing the SPSS syntax (not tested: SPSS was not found on this computer)"),
+                        ("save", "Saving the code")])
+    if prep is None:   # no approved plan given: draft one first
+        job.step("plan", "running", "waiting for the model")
+        raw, reply = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
+                               prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses,
+                                                        prep_instructions, cleaning),
+                               seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
+        convo.add("prep_plan", prompts.PREP_PLAN_SYSTEM, "data preparation plan", reply)
+    prep = normalize_prep(prep if prep is not None else raw)
     prep_text = prompts.prep_plan_text(prep)
     (prep_dir / "data_preparation_plan.json").write_text(json.dumps(prep, indent=2), encoding="utf-8")
     (prep_dir / "data_profile_raw.json").write_text(json.dumps(_profile_without_rows(prof), indent=1), encoding="utf-8")
-    job.step("plan", "done")
+    if any(st["id"] == "plan" for st in job.steps):
+        job.step("plan", "done")
 
     job.step("prepare_model", "running")
     if cfg.provider == "ollama":

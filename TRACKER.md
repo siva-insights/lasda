@@ -28,7 +28,16 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (Step 2 columns, Step 4 in seven parts)
+## Done in the last block (Stage 3 like Stage 4)
+
+- Stage 3: 3.1 "Is your data ready to analyse?" (Ready to analyse / Needs preparing), 3.2 preparation code language
+  (dropdown), 3.3 standard cleaning (+ "other cleaning: describe it in 3.4"), 3.4 instruction -> Draft the preparation
+  plan (`/prep/plan`, `engine.make_prep_plan`), 3.5 review/edit -> Approve plan & generate code (code written from the
+  approved plan: `generate_prep_code(prep=...)`), 3.6 code, 3.7 Prepared data (Apply / View / Download).
+- Stage 4 titles: 4.4 Instruct the model to create the analysis plan, 4.5 Review and approve the analysis plan,
+  4.6 Generate the analysis code; 4.2 language is a dropdown. Models: unchanged (Siva: "let's not change anything").
+
+## Block before (Step 2 columns, Step 4 in seven parts)
 
 - Step 2 file list: "Use in analysis" (left; the files LASDA works with = S.profile) and "Preview" (right; its own
   profile S.previewProfile, cards and Data view); both empty at the start. 2.2 example line removed (placeholder

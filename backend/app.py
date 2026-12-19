@@ -517,6 +517,20 @@ class PrepGenerateRequest(AnalysisSettings):
     analysis_name: str = ""
     info: dict = {}
     max_attempts: int = 4
+    prep: dict | None = None         # the preparation plan the researcher approved (3.5)
+
+
+@app.post("/prep/plan", dependencies=guard)
+def prep_plan(req: AnalysisSettings):
+    """3.4: draft the preparation plan from the researcher's words."""
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+    except Exception as e:
+        _fail(e)
+    prof = _profile(req.profile_id)
+    job = start_job("plan", engine.make_prep_plan, _writer(req, cfg), prof, req.hypotheses, req.prep_instructions,
+                    req.cleaning, req.seed, req.include_samples)
+    return {"job_id": job.id}
 
 
 @app.post("/prep/generate", dependencies=guard)
@@ -535,7 +549,7 @@ def prep_generate(req: PrepGenerateRequest):
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses}
         result = engine.generate_prep_code(job, cfg, interp, prof, req.prep_language, req.prep_instructions, req.cleaning,
                                            req.hypotheses, req.seed, req.include_samples, req.stata_path,
-                                           max(1, min(req.max_attempts, 8)), info_config=info)
+                                           max(1, min(req.max_attempts, 8)), info_config=info, prep=req.prep)
         OPENABLE.update({result["run_dir"], result["script"]})
         return result
 

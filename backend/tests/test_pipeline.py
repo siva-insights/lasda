@@ -263,3 +263,16 @@ def test_fix_keeps_library_call(data_dir, fake_llm, monkeypatch):
     out = engine.fix_section(Job("t"), cfg, run_dir, "H1", res["code"], note="Also report the sample size.")
     h1 = dict(engine._split_sections(out["code"]))["Hypothesis H1"]
     assert call in h1 and '"h1_n"' in h1 and "smf.ols" not in h1
+
+
+def test_prep_code_from_an_approved_plan(data_dir, fake_llm, monkeypatch):
+    """3.5 -> 3.6: the code is written from the plan the researcher approved; no new plan is drafted."""
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    monkeypatch.setattr(engine, "chat_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no plan should be drafted")))
+    fake_llm["code"] = PREP_CODE["python"]
+    plan = {"combine": "One file.", "steps": ["Drop rows without a region (edited by the researcher)"], "new_variables": [], "exclusions": []}
+    gen = engine.generate_prep_code(Job("t"), cfg, cfg, prof, "python", "", [], "", 42, prep=plan)
+    assert gen["prep"]["steps"] == plan["steps"]
+    saved = json.loads((Path(gen["run_dir"]) / "data_preparation" / "data_preparation_plan.json").read_text())
+    assert saved["steps"] == plan["steps"]
