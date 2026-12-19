@@ -452,6 +452,39 @@
     .why { font-size: var(--text-xs); color: var(--text-3); margin: -4px 0 8px; }
     .list-title { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 2px; font-weight: 650; }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
+    /* ---------- Chat: answers questions about LASDA from LASDA's own documentation and code ---------- */
+    #chatButton { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 900; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px 0 14px; border-radius: var(--r-full); border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3); }
+    @media (hover: hover) and (pointer: fine) { #chatButton:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
+    #chatButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    #chatPanel { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 901; width: min(390px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 40px)); display: flex; flex-direction: column; overflow: hidden; font-size: var(--text-md); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: 0 20px 48px -12px rgba(16, 24, 40, 0.35), 0 0 0 1px rgba(16, 24, 40, 0.05); }
+    #chatPanel[hidden] { display: none; }
+    #chatPanel header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+    #chatPanel header h2 { margin: 0; font-size: var(--text-base); font-weight: 650; }
+    #chatPanel header .chat-sub { display: block; font-size: var(--text-xs); color: var(--text-3); font-weight: 450; }
+    #chatPanel header button { width: 36px; height: 36px; min-height: 36px; padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--text-3); }
+    @media (hover: hover) and (pointer: fine) { #chatPanel header button:hover { background: var(--surface-3); color: var(--text); } }
+    #chatMessages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .chat-msg { max-width: 88%; padding: 9px 12px; border-radius: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .chat-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
+    .chat-msg.bot { align-self: flex-start; background: var(--surface-3); color: var(--text); border-bottom-left-radius: 4px; }
+    .chat-msg.bot ul { margin: 4px 0; padding-left: 18px; }
+    .chat-msg.bot p { margin: 0 0 6px; } .chat-msg.bot p:last-child { margin-bottom: 0; }
+    .chat-msg code { background: rgba(16, 24, 40, 0.08); padding: 0 4px; border-radius: 4px; font-size: 0.8em; }
+    .chat-msg.info { align-self: center; max-width: 100%; background: transparent; color: var(--text-3); font-size: var(--text-xs); text-align: center; padding: 2px 8px; }
+    .chat-msg.info.is-error { color: var(--danger, #b42318); }
+    .chat-src { display: block; margin-top: 6px; font-size: var(--text-xs); color: var(--text-3); }
+    .chat-starters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chat-starters button { min-height: 32px; padding: 4px 12px; font-size: var(--text-sm); border-radius: var(--r-full); }
+    #chatForm { flex: none; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid var(--border); }
+    #chatInput { flex: 1; min-height: 42px; max-height: 120px; field-sizing: content; margin: 0; resize: none; padding: 10px 12px; line-height: 1.4; }
+    @supports not (field-sizing: content) { #chatInput { height: 42px; } }
+    #chatForm button { height: 42px; min-height: 42px; padding: 0 16px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    @media (hover: hover) and (pointer: fine) { #chatForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
+    #chatFooter { flex: none; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.45; color: var(--text-3); }
+    @media (min-width: 1180px) { body.chat-open main { padding-right: 410px; } }
+    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatButton { right: 12px; bottom: 12px; } #chatButton .chat-btn-text { display: none; } #chatButton { padding: 0 13px; } }
+    @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
+    main { padding-bottom: 72px; }
   </style>
   <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
   <script data-goatcounter="https://lasda.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
@@ -1121,9 +1154,30 @@
     <p class="footer">LASDA · Siva Shanmugam Mariappan · Licensed under the <a href="https://github.com/siva-insights/lasda/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/siva-insights/lasda">Source on GitHub</a></p>
   </main>
 
+  <!-- Chat: questions about LASDA, answered from LASDA's own documentation and code (lasda_core/assistant.py) -->
+  <button type="button" id="chatButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.4v.3"/><path d="M12 16.5h.01"/></svg>
+    <span class="chat-btn-text">Ask LASDA Helper</span>
+  </button>
+  <div id="chatPanel" role="dialog" aria-labelledby="chatTitle" hidden>
+    <header>
+      <h2 id="chatTitle">LASDA Helper<span class="chat-sub">Answers from LASDA's own guide and code</span></h2>
+      <span>
+        <button type="button" id="chatClear" title="Start a new chat" aria-label="Start a new chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3.1-6.3"/><path d="M20 5v5h-5"/></svg></button>
+        <button type="button" id="chatClose" title="Close" aria-label="Close the LASDA Helper chat"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </span>
+    </header>
+    <div id="chatMessages" aria-live="polite"></div>
+    <form id="chatForm">
+      <textarea id="chatInput" rows="1" placeholder="Ask about a step, a button or an error" aria-label="Your question"></textarea>
+      <button type="submit" id="chatSend">Send</button>
+    </form>
+    <p id="chatFooter">Runs through the LASDA Helper app with your interpretation model (Step 1). It sees which steps are done and any error on the page, never your data or API key. With a local model nothing leaves this computer.</p>
+  </div>
+
   <script>
   "use strict";
-  const REQUIRED_API = 31;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 32;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -2705,6 +2759,96 @@
   document.querySelectorAll(".status-title").forEach((el) => el.setAttribute("role", "status"));
   updateNamePreview();
   showUpdateStamps();
+  // ---------- Chat: LASDA Helper answers questions from LASDA's own documentation and code ----------
+  const CHAT = { history: [], busy: false };
+  function chatPageState() {   // what the chat may know about the page: steps, models, errors; never data or keys
+    const lines = [];
+    lines.push(`Helper app: ${S.helper ? "connected" : "not running"}${$("#updateBanner") && !$("#updateBanner").hidden ? " (older than the page: update banner shown)" : ""}`);
+    const mode = radio("mode"), code = llmConfig().model, writer = writerConfig().model;
+    lines.push(`Models: ${mode || "?"}; code model ${code || "not chosen"}; interpretation model ${writer || "not chosen"}; setup ${S.validated ? "validated" : "not validated"}`);
+    const cur = document.querySelector(".nav-links a.is-current");
+    if (cur) lines.push(`Step in view: ${cur.textContent.trim()}`);
+    document.querySelectorAll("section.panel[id^=step]").forEach((p) => {
+      const t = (p.querySelector("h2") || {}).textContent || p.id;
+      lines.push(`- ${t.trim()}: ${p.classList.contains("is-done") ? "done" : p.classList.contains("is-locked") ? "locked (earlier step not done)" : "open"}`);
+    });
+    const errs = [...document.querySelectorAll(".error-box")].filter((e) => e.offsetParent !== null && e.textContent.trim());
+    errs.slice(0, 3).forEach((e) => {
+      const step = e.closest("section.panel"), h = step && step.querySelector("h2");
+      lines.push(`Error shown${h ? " in " + h.textContent.trim() : ""}: ${e.textContent.replace(/^What went wrong/, "").trim().slice(0, 700)}`);
+    });
+    return lines.join("\n");
+  }
+  function chatFormat(text) {   // plain text from the model, shown safely: paragraphs, "- " lists, `code`, **bold**
+    const inline = (t) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    const out = []; let list = [];
+    const flush = () => { if (list.length) out.push("<ul>" + list.map((li) => `<li>${inline(li)}</li>`).join("") + "</ul>"); list = []; };
+    String(text).split(/\n/).forEach((line) => {
+      const m = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
+      if (m) list.push(m[1]);
+      else { flush(); if (line.trim()) out.push(`<p>${inline(line)}</p>`); }
+    });
+    flush();
+    return out.join("");
+  }
+  function chatAdd(kind, html) {
+    const box = $("#chatMessages"), el = document.createElement("div");
+    el.className = "chat-msg " + kind; el.innerHTML = html;
+    box.appendChild(el); box.scrollTop = box.scrollHeight;
+    return el;
+  }
+  function chatWelcome() {
+    $("#chatMessages").innerHTML = "";
+    chatAdd("bot", "<p>Hi! I'm the LASDA Helper. Ask me how to use a step, what an option means, or why something failed. I answer from LASDA's own guide and code.</p>");
+    const starters = ["How do I get started?", "What does each step do?", "Is my data sent anywhere?"];
+    if (document.querySelector(".error-box")) starters.unshift("Why did my step fail?");
+    const wrap = chatAdd("info", `<div class="chat-starters">${starters.map((q) => `<button type="button">${esc(q)}</button>`).join("")}</div>`);
+    wrap.querySelectorAll("button").forEach((b) => b.onclick = () => chatAsk(b.textContent));
+  }
+  async function chatAsk(question) {
+    question = String(question || "").trim();
+    if (!question || CHAT.busy) return;
+    chatAdd("user", esc(question));
+    $("#chatInput").value = "";
+    if (!S.helper) { chatAdd("info is-error", "The chat runs through the LASDA Helper app. Open it first (Step 1.1), then ask again."); return; }
+    const writer = writerConfig();
+    if (!writer.model) { chatAdd("info is-error", "Choose a model in Step 1 first: the chat uses your interpretation model."); return; }
+    if (writer.provider !== "ollama" && !writer.api_key) { chatAdd("info is-error", "Paste your API key in Step 1 first (it is not saved): the chat uses your interpretation model."); return; }
+    CHAT.busy = true; $("#chatSend").disabled = true;
+    const wait = chatAdd("info", "Looking it up…");
+    try {
+      const { job_id } = await api("/assistant/ask", { llm: llmConfig(), writer, question, history: CHAT.history.slice(-6), page_state: chatPageState() });
+      const d = await pollJob(job_id, (j) => {
+        const st = (j.steps || []).find((x) => x.status === "running");
+        if (st) wait.textContent = st.label + (st.detail ? ` (${st.detail})` : "") + "…";
+      });
+      wait.remove();
+      if (d.status !== "done") throw new Error(d.error || "The model did not answer.");
+      const r = d.result || {};
+      const src = (r.sources || []).length ? `<span class="chat-src">From: ${esc(r.sources.join(", "))}</span>` : "";
+      chatAdd("bot", chatFormat(r.answer || "(no answer)") + src);
+      CHAT.history.push({ role: "user", content: question }, { role: "assistant", content: r.answer || "" });
+    } catch (e) {
+      wait.remove();
+      chatAdd("info is-error", esc(e.message));
+    } finally {
+      CHAT.busy = false; $("#chatSend").disabled = false;
+    }
+  }
+  function chatOpen(open) {
+    $("#chatPanel").hidden = !open; $("#chatButton").hidden = open;
+    $("#chatButton").setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("chat-open", open);
+    if (open) { if (!$("#chatMessages").children.length) chatWelcome(); $("#chatInput").focus(); }
+    else $("#chatButton").focus();
+  }
+  $("#chatButton").onclick = () => chatOpen(true);
+  $("#chatClose").onclick = () => chatOpen(false);
+  $("#chatClear").onclick = () => { if (CHAT.busy) return; CHAT.history = []; chatWelcome(); $("#chatInput").focus(); };
+  $("#chatPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); chatOpen(false); } });
+  $("#chatForm").onsubmit = (e) => { e.preventDefault(); chatAsk($("#chatInput").value); };
+  $("#chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatAsk($("#chatInput").value); } });
+
   checkHelper();
   setInterval(checkHelper, 5000);
   </script>

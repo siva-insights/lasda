@@ -2,33 +2,48 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (charts in the plan, report templates, Step 6 interactive dashboard)
+Last updated: 2026-12-18 (LASDA Helper chat on the page)
 
 ## Where things stand
 
 LASDA is live at https://siva-insights.github.io/lasda/ with the LASDA Helper app (Mac + Windows) built by CI as
-GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 = Visualise, a Streamlit dashboard; see HOW_IT_WORKS.md):
+GitHub releases `build-<n>` (the helper updates itself from them, checked hourly). Six steps (see HOW_IT_WORKS.md):
 
-1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key; in cloud mode also a local planning
-   model), Validate setup (checks as chips). No language here.
-2. **Data & hypotheses**: name, folder, files, insights, hypotheses or questions.
-3. **Prepare the data** (optional): 3.1 preparation language (Python / R / Stata / SPSS) + plain-word instructions +
-   standard cleaning -> Generate (interpretation model plans, code model writes, LASDA test-runs/repairs) -> code in an
-   editor. 3.2 Apply runs the (edited) code from a clean start -> cleaned data (preview, CSV download), fixed data
-   checks (collapsed variables, missing, look-alike labels, extreme values), "Fix it with the model" on failure.
-   "Skip: use this file as it is" (fixed Python code, clean names). No EDA, no Word part here.
-4. **Analysis**: 4.1 analysis language (Python / R / SPSS / Stata, may differ from Step 3: the cleaned CSV links them),
-   plan drafted by the local model, checklist, Approve plan & generate code. 4.2 code (editable). 4.3 Apply -> results:
-   `analysis/output/` tables, figures, `results.json` (index: every analysis with key numbers, tables, figures,
-   checks), `results_summary.csv`, `results.xlsx`; Fix it with the model on failure.
-5. **Visualise**: Streamlit dashboard (results, chart builder, data); works with data only.
-6. **Report**: report instructions; the interpretation model reviews (flags) and interprets the results -> one Word
-   report (Part 1 data preparation from the saved state, Part 2 analysis) + replication zip. "Use a results folder".
+1. **LLM Setup**: code model + interpretation model (local Ollama or cloud key), Validate setup (✓✓ when done).
+2. **Data & hypotheses**: 2.1 name, folder, files (Preview / Use, select all, variable search), 2.2 hypotheses and
+   questions, 2.3 insights wanted.
+3. **Preprocess data**: 3.1 ready / needs preprocessing, 3.2 language, 3.3 standard cleaning, 3.4 instruction ->
+   Draft the preprocessing plan, 3.5 review/approve, 3.6 code, 3.7 Apply / View / Download Preprocessed Data.
+4. **Analysis**: 4.1 data, 4.2 language, 4.3 robustness, 4.4 instruction + charts wanted, 4.5 review/approve plan,
+   4.6 code (Fix this part), 4.7 Apply / View Results / Download Results (workbook includes a figures sheet).
+5. **Report**: instructions and an optional template (.docx/.md/.txt headings) -> Word report + replication zip.
+6. **Interactive dashboard**: 6.1 data, 6.2 instruction, 6.3 plan, 6.4 dashboard.py, 6.5 Build / View / Download
+   (one offline dashboard.html with plotly.js inside).
 
-Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
-lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
+Plus the **LASDA Helper chat** (button at the bottom right of the page): answers questions from LASDA's own docs and code.
 
-## Done in the last block (helper/page version check, wording, Step 2 tools)
+Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
+report, Info, zips (folder names unchanged by the Preprocess wording).
+
+## Done in the last block (LASDA Helper chat)
+
+- Siva: "a Chatbot like SEDG's, called LASDA Helper, that answers by reading the code we built". Button "Ask LASDA
+  Helper" (bottom right) opens a panel (role=dialog, Escape closes, focus returns, starter questions, "Why did my step
+  fail?" when an error box is showing, new chat, sources under each answer). Not saved between visits.
+- How it answers (`lasda_core/assistant.py`, endpoint `/assistant/ask`, job kind "chat"): indexes README, HOW_IT_WORKS,
+  index.html (visible text per step, each ? help text, page JS per function), helper.html, app.py, lasda_core/*.py and
+  the library; BM25 with a light stem, word-pair and quoted-message boosts, docs/page preferred; top 8 excerpts + the
+  HOW_IT_WORKS overview + page state (steps done/locked, models, visible errors; never data or keys) + last 6 turns
+  -> the interpretation model (local = stays on the computer). The chat's own page code is left out of the index.
+- The packaged app carries a readable copy (`source/` in LASDA Helper.spec: README, HOW_IT_WORKS, app.py, lasda_core/*.py).
+- HOW_IT_WORKS "Common problems" (incl. "Is my data sent anywhere?", "not found" = old helper); README "Getting started";
+  stale "preparation" wording in README fixed. API_LEVEL / REQUIRED_API = 32.
+- Tested with gemma4:e2b: correct answers for getting started, privacy, the "not found" error, dashboard sharing,
+  descriptive vs exploratory, an error shown on the page; axe 0 (desktop and phone); 88+ tests pass.
+- Name clash to raise with Siva: the chat and the desktop app are both "LASDA Helper" (`assistant.NAME` and the
+  page's chat labels; e.g. "Ask LASDA").
+
+## Block before (helper/page version check, wording, Step 2 tools)
 
 - Siva's "Draft the preparation plan: not found": the installed helper (build-23) was older than the page (it checked
   for updates every 6 h and said up to date). Now: the helper reports `api` (config.API_LEVEL = 31) in /health; the

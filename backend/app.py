@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, codegen, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, assistant, codegen, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -840,6 +840,28 @@ def report_template(req: TemplateRequest):
         _fail(e)
     except Exception as e:
         _fail(f"Could not read this template ({e}).")
+
+
+class AskRequest(BaseModel):
+    llm: LLMBody
+    writer: LLMBody | None = None
+    question: str
+    history: list[dict] = []
+    page_state: str = ""
+
+
+@app.post("/assistant/ask", dependencies=guard)
+def assistant_ask(req: AskRequest):
+    """The chat on the page: answers a question about LASDA from LASDA's own documentation and code
+    (the interpretation model, so with a local model the question stays on this computer)."""
+    try:
+        cfg = _writer(req, llm.LLMConfig.from_dict(req.llm.model_dump()))
+    except Exception as e:
+        _fail(e)
+    if not req.question.strip():
+        _fail("Type a question first.")
+    return {"job_id": start_job("chat", assistant.answer, cfg, req.question[:2000], req.history[-6:],
+                                req.page_state[:3000]).id}
 
 
 class ReportRequest(BaseModel):

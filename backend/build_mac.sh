@@ -25,6 +25,8 @@ pyinstaller \
   --collect-submodules uvicorn \
   --collect-submodules lasda_core \
   --add-data "lasda_core/library:lasda_core/library" \
+  --add-data "../README.md:source" --add-data "../HOW_IT_WORKS.md:source" --add-data "app.py:source" \
+  --add-data "lasda_core/*.py:source/lasda_core" \
   --exclude-module pandas --exclude-module numpy --exclude-module matplotlib --exclude-module scipy \
   app.py
 

@@ -6,6 +6,18 @@ SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves
 
 **Live page:** https://siva-insights.github.io/lasda/ (the page also opens at http://localhost:8765 when the helper runs)
 
+## Getting started
+
+1. Download and open the **LASDA Helper** app (links in Step 1 of the page). It must be running while you use LASDA.
+2. Open the page (https://siva-insights.github.io/lasda/, or http://localhost:8765). Step 1: choose **Local** (free,
+   offline, private; install a model in the helper app's LLM Models) or **Cloud** (paste your API key), then click
+   **Validate setup**.
+3. Step 2: name the analysis, point LASDA at the folder with your data, preview the files and tick the ones to use;
+   write your hypotheses or questions and tick the insights you need.
+4. Steps 3 to 6: preprocess the data (or use it as it is), approve the analysis plan and run it, write the report,
+   and build an interactive dashboard. Each step's **?** explains its options.
+5. Stuck? Click **Ask LASDA Helper** at the bottom right of the page: it answers from LASDA's own guide and code.
+
 ## The LASDA Helper app
 
 The helper is a small app with its own window (same design and logo as the page). It shows that it is open and
@@ -26,12 +38,12 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
 3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* **Ready to analyse** uses the file as it is (Step 4);
-   **Needs preparing** opens: 3.2 the preparation code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
-   3.4 your instruction in plain words → **Draft the preparation plan**, 3.5 review and edit the plan → **Approve plan &
-   generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the prep code** →
-   View / Download Prepared Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
+   **Needs preprocessing** opens: 3.2 the preprocessing code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
+   3.4 your instruction in plain words → **Draft the preprocessing plan**, 3.5 review and edit the plan → **Approve plan &
+   generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the preprocessing code** →
+   View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; **Fix it with the model** repairs edited code that fails.
-4. **Analysis.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preparation language:
+4. **Analysis.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). The local model drafts the plan from the cleaned variables; untick, add or
    edit analyses and **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
@@ -63,7 +75,7 @@ when first needed, and a file you have not cleaned is used as it is.
 
 How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
-Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the preparation code and the cleaned data),
+Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the preprocessing code and the cleaned data),
 `analysis/` (the analysis code, `output/` with the results), the Word report, the Analysis Info and the zips.
 
 ### Saving and reusing an analysis

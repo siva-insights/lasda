@@ -44,7 +44,7 @@ Fix it with the model (`repair_code`) appears when an edited script fails; **Fix
 |---|---|
 | `index.html` | The whole web page (HTML, CSS, JavaScript in one file) |
 | `helper.html` | The helper's own window |
-| `backend/app.py` | Every endpoint the page calls (`/prep/generate`, `/analysis/apply`, `/dashboard/start`, ...) and the app window |
+| `backend/app.py` | Every endpoint the page calls (`/prep/generate`, `/analysis/apply`, `/dashboard/build`, `/assistant/ask`, ...) and the app window |
 | `lasda_core/engine.py` | The steps above: generate, apply, repair, results, report, resume |
 | `lasda_core/codegen.py` | The fixed script parts LASDA writes itself (data loading, `save_table`, `record_result`), running scripts in each language |
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
@@ -58,6 +58,7 @@ Fix it with the model (`repair_code`) appears when an edited script fails; **Fix
 | `lasda_core/env_manager.py`, `components.py` | Installing LASDA's Python and packages on demand; detecting R, Stata, SPSS, Ollama |
 | `lasda_core/analysis_info.py` | Download Analysis Info / Load Analysis Config (a Word file with every input) |
 | `lasda_core/updater.py` | The helper updating itself |
+| `lasda_core/assistant.py` | The LASDA Helper chat on the page: finds the relevant parts of these docs, the page and the code, and answers with the interpretation model |
 | `backend/tests/` | Tests (pytest); the pipeline tests use a stand-in model, so no LLM is needed |
 
 ## What an analysis leaves on disk
@@ -82,6 +83,31 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
   refused before it runs.
 - API keys stay in the browser tab's memory and are sent only to the helper. They are never written to disk or logs.
 - The model never changes approved code. Its reviews only flag problems.
+
+## Common problems
+
+- **Is my data sent anywhere?** With local models (Ollama) nothing leaves the computer. With a cloud model the
+  provider sees the description of the data (variable names, types, summaries), your hypotheses and instructions,
+  and five example rows only if you tick "Show the model five example rows per file" in Step 2.1; never the data files. The code runs on
+  your computer, in LASDA's own Python (or R, Stata, SPSS). API keys are never saved.
+- **A button answers "not found", or a step says "Your LASDA Helper is older than this page"**: the page (the
+  website) is newer than the LASDA Helper app on the computer. Click **Update the helper now** in the banner at the
+  top of the page, or quit and reopen the LASDA Helper; it also updates itself when it is idle.
+- **"Cannot reach the LASDA Helper"**: the app is not running. Open the LASDA Helper (Step 1.1). On a Mac, the
+  first time it may need the Terminal command in the opening tip. If the browser blocks the page from talking to it
+  (Safari can), open http://localhost:8765 instead: the same page, served by the helper.
+- **Validate setup shows a red check**: the check says what is missing. Ollama or R: install them in the LASDA
+  Helper (Components). A model: install it in the LASDA Helper (LLM Models). A cloud model: paste the API key again
+  (keys are never saved) and click Load models.
+- **A step fails while writing code**: open the failed part in 4.6 and click **Fix this part**, or edit the code and
+  click Apply. Small local models fail more often; a larger model (or a cloud model) fixes most of it.
+- **The plan uses wrong variables or misses what you asked**: edit the plan in 3.5 or 4.5 before approving, or make
+  the instruction (3.4, 4.4) more specific and draft again.
+- **SPSS**: LASDA runs SPSS syntax only when SPSS Statistics is installed; otherwise it writes the syntax for you to
+  run. Analyses in "SPSS" run in LASDA's Python and add an SPSS syntax file.
+- **Stata or R not found**: install them, or give the Stata program path in 4.2 (or 3.2).
+- **Nothing happens after a reload**: reloading starts an empty page (after asking). Everything LASDA made stays in
+  the analysis folder; Step 5's "Use a results folder" writes a report from it again.
 
 ## Working on it
 
