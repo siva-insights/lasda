@@ -25,7 +25,25 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (Your brief and What LASDA will do, Steps 3 and 4)
+## Done in the last block (Refine → check → approve, Steps 3 and 4)
+
+- Siva's flow: Box 1 = the user's input; **Refine my instruction** = the model rewrites it as one clear instruction and
+  CHECKS it against the data (ANOVA on a yes/no outcome becomes logistic regression); Box 2 (3.5 / 4.5) = one big
+  editable text, "This is exactly what the code is written from"; what was changed and why is in a SEPARATE box
+  (Siva: never in the refined text, which goes to code generation). Suggestions stay tick boxes (tick adds the line,
+  untick removes it). Charts merged into the one 4.4 box. "Your brief" and the {{...}} template UI are gone (the
+  template stays hidden for old saved configs); the detail editor is "Advanced: edit each analysis in detail".
+- Backend: PLAN_SCHEMA + charts, instruction_notes, corrections; CHECK_REQUESTS in plan_prompt; authoritative mode
+  (from_text) for an edited text; LASDA rule overrides (model_flag) added as corrections; prep schema + corrections and
+  "each action once"; `approved_prompt` (approved text + fixed rules) is what code sections get; resume and Analysis
+  Info keep the refined text. Filters: `_rewording` drops spelling-only corrections, `_notes` drops model commentary,
+  `normalize_prep` drops steps that repeat an exclusion or new variable. API_LEVEL / REQUIRED_API = 34.
+- Tested: 97 pytest; browser with gemma4:e2b through 3.4-4.7 (typos, ANOVA on churn → logistic + reason in the
+  separate box, chart from the one box, suggestion tick/untick, hand edit → re-plan → approve → code → results;
+  analysis_prompt.txt has the edited text, no raw typos, no corrections); axe 0.
+- Speed: refine = one model call (as the old Draft plan); an edited Step 4 text adds one call; Step 3 edits none.
+
+## Block before (Your brief and What LASDA will do, Steps 3 and 4)
 
 - Follow-up: Minimise / Show on both briefs (remembered per browser; minimised = title + "N lines · all filled in" or
   "k need an input"), and a Minimise button at the end of 4.4 Advanced. Open question to Siva: the brief shows the

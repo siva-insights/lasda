@@ -96,8 +96,12 @@ def build(path, cfg):
     _lines(doc, cfg.get("analysis_instructions", ""))
     _h(doc, "Report instructions", 1)
     _lines(doc, cfg.get("instructions", ""))
-    _h(doc, "Charts you want", 1)
-    _lines(doc, cfg.get("charts", ""))
+    if (cfg.get("charts") or "").strip():   # older pages had a separate chart list
+        _h(doc, "Charts you want", 1)
+        _lines(doc, cfg.get("charts", ""))
+    if (cfg.get("instruction") or "").strip():
+        _h(doc, "Refined analysis instruction", 1)
+        _lines(doc, cfg.get("instruction", ""))
 
     _h(doc, "Data preparation instructions", 1)
     _lines(doc, cfg.get("prep_instructions", ""))
@@ -269,6 +273,8 @@ def parse(path):
             cfg["instructions"] = _text(lines)
         elif level == 1 and key == "instructions for the analysis":
             cfg["analysis_instructions"] = _text(lines)
+        elif level == 1 and key == "refined analysis instruction":
+            cfg["instruction"] = _text(lines)
         elif level == 1 and key == "charts you want":
             cfg["charts"] = _text(lines)
         elif level == 1 and key == "analysis prompt template":

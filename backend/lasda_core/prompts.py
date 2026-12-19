@@ -80,6 +80,34 @@ def fill_template(template, hypotheses, instructions, robustness, alpha, languag
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), template or DEFAULT_TEMPLATE)
 
 
+def approved_prompt(instruction, alpha, language):
+    """What the code model works from once the researcher approved the refined instruction (4.5): their checked text
+    plus LASDA's fixed rules. Short on purpose: it goes with every code section."""
+    return f"""You are analysing data for a researcher. The instruction below was refined from their words, checked
+against the data and approved by them; follow it.
+
+## The approved instruction
+{instruction.strip()}
+
+## How to analyse
+- Check the assumptions of each test and report what you find.
+- Report effect sizes with confidence intervals, not only p-values.
+- Use the prepared dataset analysis_data; the data preparation is already done.
+- Use a significance level of {alpha}.
+
+## Code ({LANG_LABEL[language]})
+- Begin every section with one comment line "Summary: <one plain sentence on what this code does>".
+- Keep the code plain and commented so a researcher can follow and rerun it."""
+
+
+def approved_instruction_of(prompt_text):
+    """The approved refined instruction inside a saved analysis prompt (empty for prompts from before 4.5 existed)."""
+    head, tail = "## The approved instruction\n", "\n\n## How to analyse"
+    if head not in (prompt_text or ""):
+        return ""
+    return prompt_text.split(head, 1)[1].split(tail, 1)[0].strip()
+
+
 def chart_lines(text):
     """The charts the researcher asked for, one per line (bullets and numbering removed)."""
     return [re.sub(r"^\s*(?:[-*\u2022]|\d+[.)]|C\d+:)\s*", "", x).strip() for x in str(text or "").splitlines() if x.strip()]
@@ -138,8 +166,30 @@ PLAN_SCHEMA = """{
      "scenarios": ["one what-if per item, e.g. 'Cut price 10%: price -10%' or 'More staff: staff_hours +2'"],
      "suggested": false, "why": "one sentence"}
   ],
-  "figures": ["one short description per figure"]
+  "charts": [
+    {"id": "C1", "question": "one chart the researcher asked for, in plain words with exact variable names and the chart type",
+     "variables": ["exact variable names"], "suggested": false, "why": "one sentence"}
+  ],
+  "figures": ["one short description per figure"],
+  "instruction_notes": ["each other request of the researcher (not an analysis or a chart, e.g. how to group or recode a
+    variable for the analysis), rewritten as one short clear sentence with exact variable names; empty if none"],
+  "corrections": [
+    {"asked": "what the researcher asked, briefly", "done": "what the plan does instead",
+     "why": "one short reason, e.g. 'churned is yes/no, so ANOVA does not fit'"}
+  ]
 }"""
+
+CHECK_REQUESTS = """## Check the researcher's requests
+- Read them generously: fix spelling and loose wording, and match their words to the exact variable names above.
+- If a request cannot be done as asked with these data (a test that does not fit the variable types, e.g. ANOVA or
+  a t-test on a yes/no outcome; a variable that does not exist; a chart of variables that are not there), plan the
+  analysis that answers the same question correctly, and add one item to "corrections" saying what was asked, what the
+  plan does instead and why. Only real changes of WHAT is done count (another test, another variable, a request
+  dropped or added); spelling fixes and rewording are not corrections. No change needed: "corrections" is [].
+- Charts the researcher asks for go into "charts" with "suggested": false; charts of your own are "suggested": true.
+- Other requests of the researcher that are not already an analysis or a chart (e.g. "use age groups instead of
+  age") go into "instruction_notes", one short instruction each. Never put explanations, comments on the plan or
+  repeats of the corrections there; with no such requests it is []."""
 
 INSIGHTS = {
     "descriptive": "Descriptive (what happened?): summaries, group comparisons, trends -> the \"descriptive\" list",
@@ -153,16 +203,19 @@ INSIGHTS = {
 }
 
 
-def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic")):
+def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic"), authoritative=False):
     chosen = "\n".join(f"- {INSIGHTS[k]}" for k in insights if k in INSIGHTS) or "- Diagnostic"
+    scope = ("""The researcher's instruction below is final (they reviewed and edited it): plan exactly the analyses and
+charts it lists, with the same ids, nothing more and no suggestions ("suggested": false everywhere).""" if authoritative else
+             """Fill the lists for these kinds with "suggested": false. You may also propose up to 2 extra items of any kind that
+would clearly help (including kinds not asked for), marked "suggested": true with a "why"; the researcher decides
+whether to include them. Leave lists for kinds that were not asked for empty unless you suggest something.""")
     return f"""Design an analysis plan.
 
 ## The kinds of insight the researcher asked for
 {chosen}
 
-Fill the lists for these kinds with "suggested": false. You may also propose up to 2 extra items of any kind that
-would clearly help (including kinds not asked for), marked "suggested": true with a "why"; the researcher decides
-whether to include them. Leave lists for kinds that were not asked for empty unless you suggest something.
+{scope}
 
 ## The prepared dataset analysis_data (cleaned and combined in the data preparation step; variable names are final)
 {data_text}
@@ -173,6 +226,8 @@ whether to include them. Leave lists for kinds that were not asked for empty unl
 ## Settings
 - Analysis language: {LANG_LABEL[language]}
 - Significance level: {alpha}
+
+{CHECK_REQUESTS}
 
 Keep the researcher's hypothesis numbering (ids H1, H2, ...); ids D1, D2, ... for descriptive, E1, E2, ... for
 explore, P1, P2, ... for predictive and R1, R2, ... for prescriptive items. Predictors of a predictive item must be known before the outcome (no
@@ -555,7 +610,10 @@ PREP_PLAN_SCHEMA = """{
   "combine": "how the files become one dataset: which file is the base, merges (file, key, type) or stacking; or 'one file, nothing to combine'",
   "steps": ["one cleaning or preparation step per item, in order, naming the exact variables"],
   "new_variables": ["variable name: how it is computed (e.g. scale means, recodes), or empty"],
-  "exclusions": ["rows to exclude and why, or empty"]
+  "exclusions": ["rows to exclude and why, or empty"],
+  "corrections": [
+    {"asked": "what the researcher asked, briefly", "done": "what the plan does instead", "why": "one short reason"}
+  ]
 }"""
 
 
@@ -575,8 +633,13 @@ def prep_plan_prompt(data_text, hypotheses, prep_instructions, cleaning):
 ## Standard cleaning to include
 {clean}
 
-Follow the researcher's instructions exactly (they may ask to reshape the data, e.g. long to wide). Keep every
-variable the hypotheses need. Reply with JSON in exactly this shape:
+Follow the researcher's instructions (they may ask to reshape the data, e.g. long to wide). Keep every variable the
+hypotheses need. Read the instructions generously: fix spelling and match their words to the exact variable names. If
+an instruction cannot be done as asked with these files (a variable or merge key that does not exist, a merge that
+would duplicate rows, a recode that does not fit the values), plan the correct version and add one item to
+"corrections" saying what was asked, what the plan does instead and why. Only real changes of what is done count;
+spelling fixes and rewording are not corrections, and with none "corrections" is []. Write each step as one short,
+clear sentence, and each action once: row removals only in "exclusions", new variables only in "new_variables". Reply with JSON in exactly this shape:
 {PREP_PLAN_SCHEMA}"""
 
 

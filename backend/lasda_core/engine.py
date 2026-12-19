@@ -34,6 +34,48 @@ def _as_list(v):
     return [str(s).strip() for s in v if str(s).strip()]
 
 
+def _as_text_list(v):
+    if isinstance(v, str):
+        v = v.splitlines()
+    return [str(x).strip(" -") for x in (v or []) if str(x).strip(" -")]
+
+
+def _words(text):
+    return re.findall(r"[a-z]+", str(text).lower())
+
+
+def _rewording(asked, done):
+    """True when "done" only respells or rewords "asked" (every asked word is in done, allowing typos): not a change."""
+    from difflib import SequenceMatcher
+    a, d = [w for w in _words(asked) if len(w) > 2], _words(done)
+    same = lambda w, x: w == x or (len(w) >= 5 and w[:5] == x[:5]) or SequenceMatcher(None, w, x).ratio() >= 0.85
+    return bool(a) and all(any(same(w, x) for x in d) for w in a)
+
+
+def _corrections(v):
+    """What the model (or LASDA's rules) changed from the researcher's request, and why: shown apart from the
+    refined instruction, never part of it. Spelling fixes and rewording are left out: they are not changes."""
+    out = []
+    for c in v or []:
+        if isinstance(c, dict) and (c.get("asked") or c.get("done")):
+            c = {k: str(c.get(k) or "").strip() for k in ("asked", "done", "why")}
+            if not _rewording(c["asked"], c["done"]):
+                out.append(c)
+        elif isinstance(c, str) and c.strip():
+            out.append({"asked": "", "done": c.strip(), "why": ""})
+    return out
+
+
+_COMMENTARY = re.compile(r"\b(the (researcher'?s? )?request|requested|is addressed|are addressed|as asked|as instructed|"
+                         r"assumes?|is applied|are applied|this plan|the plan|the analysis (focuses|will|is)|focus(es)? on)\b", re.I)
+
+
+def _notes(v):
+    """Other requests for the analysis, as clear instructions; the model's comments on its own plan are dropped
+    (they would reach the code model as if the researcher had asked for them)."""
+    return [n for n in _as_text_list(v) if not _COMMENTARY.search(n)]
+
+
 def normalize_plan(plan, exploratory=False):
     hyps = []
     for i, h in enumerate(plan.get("hypotheses") or [], start=1):
@@ -138,6 +180,8 @@ def normalize_plan(plan, exploratory=False):
         "descriptives": _text(plan.get("descriptives")),
         "hypotheses": hyps,
         "figures": [str(f) for f in figures],
+        "notes": _notes(plan.get("instruction_notes") or plan.get("notes")),
+        "corrections": _corrections(plan.get("corrections")),
     }
 
 
@@ -370,24 +414,30 @@ def plan_warnings(plan, prof):
 
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
-              insights=("descriptive", "diagnostic"), charts=""):
+              insights=("descriptive", "diagnostic"), charts="", authoritative=False):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt."""
     data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
     job.define_steps([("plan", f"Drafting the analysis plan with {cfg.describe()}")])
     job.step("plan", "running", "waiting for the model")
-    raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha, insights),
+    raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha, insights,
+                                                                     authoritative),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=exploratory)
     wanted = prompts.chart_lines(charts)
-    if wanted:   # every chart the researcher asked for in 4.4, in their words (the model's own ideas are dropped)
+    if wanted:   # charts from a separate chart list (older pages and saved configs), in the researcher's words
         plan["charts"] = [{"id": f"C{i}", "question": q, "variables": [], "suggested": False, "enabled": True, "why": ""}
                           for i, q in enumerate(wanted, start=1)]
-    else:        # charts nobody asked for are only suggestions
-        for x in plan["charts"]:
-            x.update(suggested=True, enabled=False, why=x.get("why") or "Suggested by the model; you did not ask for charts.")
-    _ensure_insights(plan, prof, insights)
+    if authoritative:   # the researcher's own edited instruction: nothing is only suggested
+        for x in plan["hypotheses"] + plan_items(plan):
+            x.update(suggested=False, enabled=True)
+    else:
+        _ensure_insights(plan, prof, insights)
     warnings = plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
+    for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)
+        if h.get("model_flag") and h.get("llm_test"):
+            plan["corrections"].append({"asked": f"{h['id']}: {h['llm_test']}", "done": h.get("model_label") or h.get("test", ""),
+                                        "why": h.get("model_reason") or "LASDA's rule for this kind of outcome and predictors."})
     job.step("plan", "done", "")
     return {"plan": plan, "warnings": warnings}
 
@@ -468,8 +518,13 @@ def normalize_prep(prep):
         if isinstance(v, str):
             return [x.strip(" -") for x in v.splitlines() if x.strip(" -")]
         return [str(x).strip() for x in (v or []) if str(x).strip()]
-    return {"combine": _join(prep.get("combine")) or "One file, nothing to combine.", "steps": lst(prep.get("steps")),
-            "new_variables": lst(prep.get("new_variables")), "exclusions": lst(prep.get("exclusions"))}
+    tail = re.compile(r",?\s*(as instructed|as requested|as the researcher asked|because the (researcher'?s? )?instruction.*)\.?$", re.I)
+    lst2 = lambda v: [tail.sub("", x).strip() or x for x in lst(v)]
+    new, excl = lst2(prep.get("new_variables")), lst2(prep.get("exclusions"))
+    # each action once: a step that only repeats a row removal or a new variable is dropped
+    steps = [x for x in lst2(prep.get("steps")) if not any(_rewording(y, x) for y in new + excl)]
+    return {"combine": _join(prep.get("combine")) or "One file, nothing to combine.", "steps": steps,
+            "new_variables": new, "exclusions": excl, "corrections": _corrections(prep.get("corrections"))}
 
 
 def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, cleaning, seed, include_samples=False):
@@ -729,6 +784,8 @@ def resume(run_dir):
     if (rep / "analysis_plan.json").exists():
         out["plan"] = json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8"))
         out["brief"] = gs.get("brief") or {}
+        if (rep / "analysis_prompt.txt").exists():   # the refined instruction as approved in 4.5
+            out["instruction"] = prompts.approved_instruction_of((rep / "analysis_prompt.txt").read_text(encoding="utf-8"))
     if gs:
         ascript = rep / f"analysis.{codegen.EXT[gs['language']]}"
         names = gs.get("names") or {}

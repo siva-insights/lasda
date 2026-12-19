@@ -452,7 +452,9 @@ class AnalysisSettings(BaseModel):
     language: str = "python"
     hypotheses: str = ""
     instructions: str = ""           # Step 5: report instructions (for the interpretation model)
-    analysis_instructions: str = ""  # 4.4: anything else for the analysis plan, in the researcher's words
+    analysis_instructions: str = ""  # 4.4: the researcher's instruction for the analysis, in their own words
+    instruction: str = ""            # 4.5: the refined instruction as approved (and maybe edited): what the code follows
+    from_text: bool = False          # 4.5: the researcher edited the refined instruction; plan exactly from that text
     alpha: float = 0.05
     seed: int = 42
     include_samples: bool = True
@@ -469,6 +471,8 @@ class AnalysisSettings(BaseModel):
         return "python" if self.language == "spss" else self.language
 
     def analysis_prompt(self):
+        if self.instruction.strip():   # approved in 4.5: the refined text plus LASDA's fixed rules
+            return prompts.approved_prompt(self.instruction, self.alpha, self.run_language())
         return prompts.fill_template(self.template, self.hypotheses, self.analysis_instructions, self.robustness, self.alpha,
                                      self.run_language(), self.charts)
 
@@ -687,7 +691,7 @@ def analysis_plan(req: AnalysisSettings):
             _fail(e)
     job = start_job("plan", engine.make_plan, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                     req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
-                    req.charts)
+                    req.charts, authoritative=req.from_text and bool(req.instruction.strip()))
     return {"job_id": job.id}
 
 
@@ -912,7 +916,7 @@ def job_stop(job_id: str):
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
 INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "insights",
-             "prep_language", "report_instructions", "analysis_instructions", "charts",
+             "prep_language", "report_instructions", "analysis_instructions", "instruction", "charts",
              "prep_instructions", "cleaning", "prep", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 

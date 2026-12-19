@@ -30,16 +30,24 @@ needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, thro
 |---|---|---|
 | 1 LLM Setup | Choose models, Validate | Checks the helper, Ollama, the models and LASDA's Python; sends each model one test prompt |
 | 2 Data & hypotheses | 2.1 folder and files (Data view / Variable view), 2.2 hypotheses, 2.3 insights | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
-| 3 Preprocess (optional) | Language, standard cleaning, plain-word instruction (checked in **Your brief**) → **Draft the plan** → read **What LASDA will do** → **Approve** → edit code → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
-| 4 Analyse | Data, language, checks, anything else + charts (checked in **Your brief**) → **Draft plan** → read and tick **What LASDA will do** → **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
+| 3 Preprocess (optional) | Language, standard cleaning, plain-word instruction → **Refine** → check and edit the refined instruction (corrections shown apart) → **Approve** → edit code → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
+| 4 Analyse | Data, language, checks, one instruction box (charts included) → **Refine** → check and edit the refined instruction, tick suggestions → **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
 | 5 Report | Report instructions, optional template, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text, section by section of the template if given (`report.template_outline`, `build_template_report`); the replication zip |
 | 6 Dashboard | Data, instruction → **Draft the dashboard plan** → edit/approve → code → **Build** / View / Download | `dashboard.make_plan` (model) → `normalize_plan` (checked against the data) → `write_code` (dashboard.py = CONFIG + `library/lasda_dashboard_builder.py`) → `build` (runs it: dashboard.html with plotly.js and the data inside) |
 
-**Your brief** (3.4, 4.4) and **What LASDA will do** (3.5, 4.5) are written by the page itself from the inputs and
-the drafted plan (`renderPrepBrief`, `renderAnalysisBrief`, `renderPrepWillDo`, `renderPlanList` in `index.html`): no
-extra model call, so they are instant and say exactly what the code will be written from. The analysis prompt's
-`{{GENERAL_INSTRUCTIONS}}` is the 4.4 box "Anything else for the analysis?" (`analysis_instructions`); the Step 5 box
-is only for the report.
+**Refine, check, approve (3.4-3.5 and 4.4-4.5).** Box 1 is the researcher's own words; **Refine my instruction**
+asks the interpretation model for the plan *and* for `corrections` (what could not be done as asked, what is done
+instead, why) and, in Step 4, `instruction_notes` (other requests as clear sentences). In Step 4 LASDA's rules
+(`selection.apply`) then check each test; where a rule overrides the model's test that is added to the corrections too.
+Box 2 is the refined instruction as plain text, written by the page from the plan (`prepToText`, `analysisText`); the
+corrections are shown in their own box and never sent to the code model. Spelling-only "corrections" and the model's
+commentary are filtered out (`_rewording`, `_notes` in `engine.py`). On approval:
+Step 3 reads the text back into the plan's parts (`parsePrepText`, no model call); Step 4 uses the plan as it is, or,
+if the text was edited, re-plans from that text with `from_text` (the model is told the text is final, no
+suggestions) and asks for approval again. Code generation then gets `prompts.approved_prompt` = the approved text plus
+LASDA's fixed rules (short on purpose: it goes with every code section); `analysis_prompt.txt` keeps it, and Continue
+your last analysis reads it back (`approved_instruction_of`). The 4.4 box is `analysis_instructions`; the Step 5 box is
+only for the report.
 
 Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
