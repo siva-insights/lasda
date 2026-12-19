@@ -559,7 +559,7 @@ def prep_generate(req: PrepGenerateRequest):
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses}
         result = engine.generate_prep_code(job, cfg, interp, prof, req.prep_language, req.prep_instructions, req.cleaning,
                                            req.hypotheses, req.seed, req.include_samples, req.stata_path,
-                                           max(1, min(req.max_attempts, 8)), info_config=info, prep=req.prep,
+                                           max(1, min(req.max_attempts, 10)), info_config=info, prep=req.prep,
                                            reuse_dir=reuse, prompt_override=req.prompt_override)
         OPENABLE.update({result["run_dir"], result["script"]})
         return result
@@ -652,7 +652,7 @@ def analysis_fix_section(req: FixSectionRequest):
         _fail(e)
     run_dir = _lasda_dir(req.run_dir)
     return {"job_id": start_job("run", engine.fix_section, cfg, run_dir, req.key, req.code, req.note,
-                                max(1, min(req.max_attempts, 8))).id}
+                                max(1, min(req.max_attempts, 10))).id}
 
 
 class RepairRequest(BaseModel):
@@ -660,20 +660,19 @@ class RepairRequest(BaseModel):
     run_dir: str
     stage: str = "prep"              # prep | analysis
     code: str
-    problem: str
-    max_attempts: int = 4
+    max_attempts: int = 4            # tries per error
 
 
 @app.post("/code/repair", dependencies=guard)
 def code_repair(req: RepairRequest):
-    """'Fix it with the model' after an edited script failed."""
+    """"Fix this error" (3.6, 3.7, 4.7): the code in the editor is run and only the statement that fails is repaired."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
         _fail(e)
     run_dir = _lasda_dir(req.run_dir)
     job = start_job("run", engine.repair_code, cfg, run_dir, "prep" if req.stage == "prep" else "analysis", req.code,
-                    req.problem[:6000], max(1, min(req.max_attempts, 8)))
+                    max(1, min(req.max_attempts, 10)))
     return {"job_id": job.id}
 
 
@@ -768,7 +767,7 @@ def analysis_generate(req: RunRequest):
                 "robustness": req.robustness, "template": req.template or ""}
         result = engine.generate_code(job, cfg, writer, plan, req.run_language(), req.alpha, req.seed, brief,
                                       req.analysis_prompt(), req.robustness, req.stata_path,
-                                      max(1, min(req.max_attempts, 8)), info_config=info, run_dir=run_dir,
+                                      max(1, min(req.max_attempts, 10)), info_config=info, run_dir=run_dir,
                                       spss=req.language == "spss", new_folder=req.new_folder,
                                       prompt_overrides=req.prompt_overrides)
         OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})

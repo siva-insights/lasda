@@ -161,7 +161,7 @@ def test_repair(data_dir, fake_llm):
     with pytest.raises(RuntimeError, match="stopped with an error"):
         engine.apply_prep_code(Job("t"), gen["run_dir"], broken)
     fake_llm["code"] = gen["code"]   # the model returns the working script
-    fixed = engine.repair_code(Job("t"), cfg, gen["run_dir"], "prep", broken, "KeyError: regionn")
+    fixed = engine.repair_code(Job("t"), cfg, gen["run_dir"], "prep", broken)
     assert 'customers["region"]' in fixed["code"]
 
 

@@ -45,7 +45,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    instruction**: one editable text, one step per line, that the code is written from, with what the model changed and
    why in a separate box (never sent to the code model) → **Approve & generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the preprocessing code** →
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
-   look-alike labels and extreme values; **Fix it with the model** repairs edited code that fails.
+   look-alike labels and extreme values; when code stops with an error, **Fix this error** sends only the line
+   that failed to the code model (with the real error and the exact column names) and puts the answer back in place.
 4. **Analyse.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included
    (hypotheses, kinds of analysis, checks and settings are added for you) → **Refine my instruction**: the model checks
@@ -54,7 +55,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    from; what was changed and why sits in a separate box; the model's extra ideas are tick boxes. Edit the text if you
    like (LASDA then turns your text into the plan again before any code), then **Approve & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
-   you like, then **Fix this part** on any section that failed (or that you want changed, in your own words) repairs only that part; **Apply the code & produce results**: every table and figure, `results.json` (an index of every
+   you like, then **Fix this error** on a part that stopped repairs only the line that failed, and **Fix this part** changes a working part in your own words (**Tries per error**, in 3.6 and 4.6, sets how often the model may try); **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.
    **Prescriptive** items take levers (numbers you can change), controls (other causes of the outcome), what-if
    scenarios (`price -10%`, `staff +2`, `budget =3`) and optionally a budget with costs per unit and allowed changes.

@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, prompts, selection
+from . import analysis_info, codegen, prompts, repair, selection
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -346,11 +346,42 @@ def _ensure_insights(plan, prof, insights):
     return plan
 
 
+NAME_WHY = "That is the exact name of the column in your data."
+
+
+def _datasets(prof):
+    """[(dataset, [columns])]: what the repair prompts and name checks work from."""
+    return [(d.get("dataset") or d.get("file"), [c["name"] for c in d.get("columns", [])]) for d in prof["datasets"] if not d.get("error")]
+
+
+def fix_prep_names(prep, prof):
+    """Wrong column names in a preprocessing plan replaced by the real ones (e.g. a name the file cuts off at 32
+    letters, which a model likes to complete). Returns (prep, {wrong: right})."""
+    names = all_column_names(prof) | {str(d.get("dataset")) for d in prof["datasets"]}
+    new = {x.split(":", 1)[0].strip() for x in prep.get("new_variables", [])}
+    found = {}
+
+    def fix(text):
+        text, hits = repair.fix_names(text, names, keep=new)
+        found.update(hits)
+        return text
+    out = {**prep, "combine": fix(prep.get("combine", ""))}
+    for k in ("steps", "new_variables", "exclusions"):
+        out[k] = [fix(x) for x in prep.get(k, [])]
+    return out, found
+
+
 def plan_warnings(plan, prof):
-    """Variables the plan names that are not in the data (matched case-insensitively and fixed when possible)."""
+    """Variables the plan names that are not in the data: put right when it is clear which column is meant (and listed
+    in the plan's corrections), otherwise a warning."""
     names = all_column_names(prof)
-    lower = {n.lower(): n for n in names}
     warnings = []
+
+    def exact(v):
+        right = repair.resolve_name(v, names)
+        if right and right.lower() != v.lower() and not any(c["asked"] == v for c in plan.setdefault("corrections", [])):
+            plan["corrections"].append({"asked": v, "done": right, "why": NAME_WHY})
+        return right or v
     for h in plan["hypotheses"]:
         for field in ("dependent_variable", "independent_variables", "controls", "moderator", "mediator", "cluster_variable",
                       "paired_with"):
@@ -359,15 +390,16 @@ def plan_warnings(plan, prof):
             vals = h[field] if isinstance(h[field], list) else [h[field]]
             fixed = []
             for v in vals:
-                if not v or v in names:
-                    fixed.append(v)
-                elif v.lower() in lower:
-                    fixed.append(lower[v.lower()])
-                else:
-                    fixed.append(v)
+                v = exact(v) if v else v
+                fixed.append(v)
+                if v and v not in names:
                     warnings.append(f"{h['id']}: \"{v}\" is not a column in the data. Edit it before approving.")
             h[field] = fixed if isinstance(h[field], list) else fixed[0]
     for item in plan_items(plan):
+        item["variables"] = [exact(v) for v in item["variables"]]
+        for k in ("group_by", "time_var", "outcome"):
+            if item.get(k):
+                item[k] = exact(item[k])
         for v in item["variables"] + [item.get(k) for k in ("group_by", "time_var", "outcome") if item.get(k)]:
             if v and v not in names:
                 warnings.append(f"{item['id']}: \"{v}\" is not a column in the data.")
@@ -543,7 +575,9 @@ def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, 
                        prompts.prep_plan_prompt(profile_for_prompt(prof, include_samples), hypotheses, prep_instructions, cleaning),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     job.step("plan", "done")
-    return {"prep": normalize_prep(raw)}
+    prep, renamed = fix_prep_names(normalize_prep(raw), prof)
+    prep["corrections"] += [{"asked": a, "done": b, "why": NAME_WHY} for a, b in renamed.items()]
+    return {"prep": prep}
 
 
 def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, prep_instructions, cleaning, hypotheses,
@@ -579,7 +613,9 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
                                                         prep_instructions, cleaning),
                                seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
         convo.add("prep_plan", prompts.PREP_PLAN_SYSTEM, "data preparation plan", reply)
-    prep = normalize_prep(prep if prep is not None else raw)
+    prep, renamed = fix_prep_names(normalize_prep(prep if prep is not None else raw), prof)
+    for a, b in renamed.items():
+        job.say(f'Column name put right: "{a}" is "{b}" in the data')
     prep_text = prompts.prep_plan_text(prep)
     (prep_dir / "data_preparation_plan.json").write_text(json.dumps(prep, indent=2), encoding="utf-8")
     (prep_dir / "data_profile_raw.json").write_text(json.dumps(_profile_without_rows(prof), indent=1), encoding="utf-8")
@@ -593,15 +629,15 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     head = codegen.header(language, prof, models, seed, 0.05)
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": 0.05, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
-           "analysis_prompt": "", "robustness": (), "overrides": {"prepare": prompt_override} if prompt_override else {}}
+           "analysis_prompt": "", "robustness": (), "overrides": {"prepare": prompt_override} if prompt_override else {},
+           "datasets": _datasets(prof)}
     sec = _prep_section(prof, prep)
     if tool:
         code, ok, problem, attempts = _section(ctx, sec, "")
-        if not ok:
-            raise RuntimeError(f"The preprocessing code failed after {attempts} attempts: {problem}\nEvery attempt and "
-                               f"its log are in {log_dir}. Simplify the instructions, or try a stronger code model.")
+        if not ok:   # keep it: the page shows the code, the error and "Fix this error"
+            code = _banner(language, sec["title"]) + code
     else:
-        code, attempts = _untested_section(ctx, sec), 1
+        code, attempts, problem = _untested_section(ctx, sec), 1, ""
 
     job.step("save", "running")
     script = prep_dir / f"prepare_data.{codegen.EXT[language]}"
@@ -612,10 +648,10 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
         "language": language, "stata_path": stata_user_path, "seed": seed, "models": models, "local": cfg.is_local,
         "attempts": attempts, "prep": prep, "prep_text": prep_text, "names": names, "info_config": info_config,
         "tested": bool(tool), "prep_instructions": prep_instructions, "cleaning": cleaning, "skipped": False,
-        "summary": codegen.extract_summary(code), "generated_sha": _sha(text), "generated_at": _now()})
-    job.step("save", "done")
+        "summary": codegen.extract_summary(code), "generated_sha": _sha(text), "generated_at": _now(), "failed": problem})
+    job.step("save", "done", "kept, so you can fix it" if problem else "")
     return {"run_dir": str(run_dir), "script": str(script), "code": text, "prep": prep, "language": language,
-            "tested": bool(tool), "attempts": attempts}
+            "tested": bool(tool), "attempts": attempts, "failed": problem}
 
 
 def _prep_section(prof, prep):
@@ -631,7 +667,7 @@ PRIOR_NOT_YET = "(the code written just before for this hypothesis's main test: 
 
 def prep_code_prompt(cfg, interp, prof, language, prep, seed):
     """3.5: the one prompt the code model gets for the preprocessing code."""
-    prep = normalize_prep(prep or {})
+    prep, _ = fix_prep_names(normalize_prep(prep or {}), prof)
     head = codegen.header(language, prof, _models(cfg, interp), seed, 0.05)
     return {"system": prompts.CODE_SYSTEM,
             "prompt": prompts.section_prompt(language, head, "", {}, _prep_section(prof, prep), 0.05, "", ())}
@@ -753,7 +789,7 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     prep_log = next((t["rows"] for t in _read_tables(prep_dir) if t["name"] == "prep_log"), [])
     state.update(prepared_rows=prepared["datasets"][0]["rows"] if prepared["datasets"] else 0,
                  raw_rows=sum(d.get("rows", 0) for d in raw.get("datasets", []) if not d.get("error")),
-                 data_flags=flags, prep_log=prep_log[:41], applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"))
+                 data_flags=flags, prep_log=prep_log[:41], applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"), failed="")
     _save_state(log_dir / "prepare.json", state)
     job.step("check", "done", f"{len(flags)} thing(s) to look at" if flags else "nothing to fix")
     data_file = prep_dir / "output" / "analysis_data.csv"
@@ -763,47 +799,59 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
             "skipped": state.get("skipped", False), "code_edited": state["code_edited"]}
 
 
-def repair_code(job, cfg: LLMConfig, run_dir, stage, code, problem, max_attempts=4, timeout=1800):
-    """'Fix it with the model': the code model repairs the whole script (preparation or analysis) until it runs."""
+def _need_prepared(run_dir):
+    if not (Path(run_dir) / PREP_DIR / "output" / "analysis_data.csv").exists():
+        raise RuntimeError("The preprocessed data is missing. Click Apply the preprocessing code (3.7) first, then fix this error.")
+
+
+def repair_code(job, cfg: LLMConfig, run_dir, stage, code, max_tries=4, timeout=1800):
+    """"Fix this error" for a whole script (preprocessing or analysis): run it, and have the code model fix only the
+    statement that fails, until it runs. If it cannot, the code comes back with the fixes that did work."""
     run_dir = Path(run_dir)
     folder = run_dir / (PREP_DIR if stage == "prep" else ANALYSIS_DIR)
-    state = _load_state(folder / "lasda_log" / ("prepare.json" if stage == "prep" else "generation.json"))
+    state_file = folder / "lasda_log" / ("prepare.json" if stage == "prep" else "generation.json")
+    state = _load_state(state_file)
     if not state:
         raise RuntimeError("Generate the code first.")
     language = state["language"]
     tool = _tool(language, state.get("stata_path"))
-    convo = _Conversation(folder / "lasda_log" / "prompts_and_replies.jsonl")
+    if stage != "prep":
+        _need_prepared(run_dir)
+    prof = _load_state(folder / ("data_profile_raw.json" if stage == "prep" else "data_profile.json"))
     work = folder / "lasda_log" / "work" / "repair"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     codegen.install_library(work, language)
     script = work / f"{'prepare_data' if stage == 'prep' else 'analysis'}.{codegen.EXT[language]}"
-    job.define_steps([("fix", f"Fixing the code ({cfg.describe()})")])
+    job.define_steps([("fix", f"Fixing the error ({cfg.describe()})")])
     job.step("fix", "running")
     purpose = ("It prepares the data: it must end with the cleaned dataset saved as output/analysis_data.csv."
                if stage == "prep" else "It runs the approved analysis and writes the results to output/.")
-    for attempt in range(1, max_attempts + 1):
-        job.check_stop()
-        user = prompts.script_repair_prompt(language, code, problem, purpose)
-        reply = chat(cfg, prompts.REPAIR_SYSTEM, user, seed=state.get("seed", 42) + attempt, job=job,
-                     on_progress=lambda n: job.step("fix", detail=f"attempt {attempt}: {n} tokens"))
-        convo.add(f"{stage}_fix_{attempt}", prompts.REPAIR_SYSTEM, user, reply)
-        new = codegen.extract_code(reply).replace("\r\n", "\n").strip("\n") + "\n"
-        bad = codegen.script_forbidden_calls(language, new)
-        if bad:
-            problem = "The code uses calls LASDA does not run: " + ", ".join(bad) + ". Remove them."
-            continue
-        script.write_text(new, encoding="utf-8")
+
+    def check(text):
+        bad = codegen.script_forbidden_calls(language, text)
+        return "The code uses calls LASDA does not run: " + ", ".join(bad) + ". Remove them." if bad else ""
+
+    def run(text, attempt):
+        script.write_text(text, encoding="utf-8")
         shutil.rmtree(work / "output", ignore_errors=True)
-        job.step("fix", detail=f"running attempt {attempt} of {max_attempts}")
         ran, log_text = codegen.run_script(job, language, script, tool, timeout)
-        problems = (_prepared_problems(work) if stage == "prep" else []) if ran else ["It stopped with an error."]
-        if not problems:
-            job.step("fix", "done", f"{attempt} attempt(s)")
-            return {"code": new, "attempts": attempt}
-        code, problem = new, " ".join(problems) + "\n\nEnd of the run log:\n" + _tail(log_text, 25)
-    job.step("fix", "failed")
-    raise RuntimeError(f"The model could not fix the code in {max_attempts} attempts. Last problem: {problem}")
+        return ran, log_text, _prepared_problems(work) if ran and stage == "prep" else [], 0
+
+    ctx = {"job": job, "cfg": cfg, "language": language, "max_attempts": max_tries, "seed": state.get("seed", 42) + 11,
+           "convo": _Conversation(folder / "lasda_log" / "prompts_and_replies.jsonl"),
+           "datasets": _datasets(prof) if prof else []}
+    new, ok, problem, attempts = _until_it_runs(
+        ctx, code.replace("\r\n", "\n"), run, step="fix", key=f"{stage}_fix", script=script.name, check=check,
+        full=lambda text, why, log: prompts.script_repair_prompt(language, text, why + "\n\nEnd of the run log:\n" + _tail(log, 25), purpose),
+        clean=lambda reply: codegen.extract_code(reply).replace("\r\n", "\n").strip("\n") + "\n")
+    job.step("fix", "done" if ok else "failed", "" if ok else "not fixed yet")
+    if stage == "prep" and state.get("failed"):   # 3.6: the code that never ran is replaced by the repaired one
+        (folder / f"prepare_data.{codegen.EXT[language]}").write_text(new, encoding="utf-8")
+        _save_state(state_file, {**state, "failed": problem, "summary": codegen.extract_summary(new), "generated_sha": _sha(new)})
+    more = {"run_dir": str(run_dir), "script": str(folder / script.name), "language": language, "prep": state.get("prep") or {},
+            "tested": True} if stage == "prep" else {}
+    return {**more, "code": new, "attempts": attempts, "failed": problem}
 
 
 def earlier_prepared(folder):
@@ -834,7 +882,7 @@ def resume(run_dir):
     if not ps.get("skipped"):
         out["prep_gen"] = {"run_dir": str(run_dir), "script": str(script), "code": code, "prep": ps.get("prep") or {},
                            "language": ps.get("language", "python"), "tested": ps.get("tested", True),
-                           "attempts": ps.get("attempts", 0)}
+                           "attempts": ps.get("attempts", 0), "failed": ps.get("failed", "")}
     data_file = prep_dir / "output" / "analysis_data.csv"
     if ps.get("applied_at") and data_file.exists():
         out["prep"] = {"run_dir": str(run_dir), "script": str(script), "code": code, "data": str(data_file),
@@ -997,12 +1045,13 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     script = rep / f"analysis.{codegen.EXT[language]}"
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": alpha, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
-           "analysis_prompt": analysis_prompt, "robustness": robustness, "overrides": prompt_overrides or {}}
+           "analysis_prompt": analysis_prompt, "robustness": robustness, "overrides": prompt_overrides or {},
+           "datasets": _datasets(prepared)}
     setup_code, attempts, sections = "", 0, []
 
     # Hypotheses: independent of each other, so they are written, run and repaired in parallel
     workers = 1 if language == "stata" else (2 if cfg.is_local else 4)
-    accepted, failed = {}, {}
+    accepted, failed, failed_code = {}, {}, {}   # failed_code: the code of a part that stopped, for "Fix this error"
     robust_failed = {}
 
     def one(h):
@@ -1037,7 +1086,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             if ok:
                 accepted[hid] = code
             else:
-                failed[hid] = problem
+                failed[hid], failed_code[hid] = problem, code
     job.check_stop()
     # Descriptive, explore and predictive items: LASDA library calls built from the approved plan (no model involved)
     item_code, item_sections = "", []
@@ -1056,7 +1105,8 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             if ok:
                 item_code += code
             item_sections.append({"key": x["id"], "title": sec["title"], "summary": codegen.extract_summary(code) if ok else "",
-                                  "status": "ok" if ok else "failed", "problem": "" if ok else problem, "code": code if ok else ""})
+                                  "status": "ok" if ok else "failed", "problem": "" if ok else problem, "code": code if ok else "",
+                                  "failed_code": "" if ok else code})
             if not ok:
                 failed[x["id"]] = problem
             continue
@@ -1072,7 +1122,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             job.step(x["id"], "failed", problem.splitlines()[-1][:120] if problem else "")
         item_sections.append({"key": x["id"], "title": sec["title"], "summary": codegen.extract_summary(code) if ok else "",
                               "status": "ok" if ok else "failed", "problem": "" if ok else problem, "code": code if ok else ""})
-    if hyps and all(h["id"] in failed for h in hyps) and not item_code:
+    if hyps and all(h["id"] in failed for h in hyps) and not item_code and not any(failed_code.values()):   # e.g. no model answered
         first = next(iter(failed.values()), "")
         raise RuntimeError(f"No hypothesis could be tested automatically ({first.splitlines()[0] if first else 'unknown'}). "
                            f"Every attempt and its log are in {log_dir}. Try a stronger code model.")
@@ -1101,7 +1151,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             except Exception as e:
                 sec["plan_check"] = {"matches": None, "issue": f"The check could not run ({e})."}
         else:
-            sec["problem"] = failed.get(h["id"], "")
+            sec.update(problem=failed.get(h["id"], ""), failed_code=failed_code.get(h["id"], ""))
         sections.append(sec)
     sections += item_sections
     mismatches = sum(1 for x in sections if (x.get("plan_check") or {}).get("matches") is False)
@@ -1145,14 +1195,16 @@ def _split_sections(text):
 
 
 def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attempts=4, timeout=1800):
-    """4.2 "Fix this part": the code model repairs one section (one hypothesis) until it runs; every other part of
-    the analysis code stays exactly as it is. Library items are simply rebuilt from the plan."""
+    """4.6 "Fix this error" / "Fix this part": the code model repairs one section (one hypothesis) until it runs; every
+    other part of the analysis code stays exactly as it is. Without a note the part is run first, so the model fixes
+    the error it really has. Library items are simply rebuilt from the plan."""
     run_dir = Path(run_dir)
     rep = run_dir / ANALYSIS_DIR
     log_dir = rep / "lasda_log"
     state = _load_state(log_dir / "generation.json")
     if not state:
         raise RuntimeError("Generate the analysis code first.")
+    _need_prepared(run_dir)
     language = state["language"]
     tool = _tool(language, state.get("stata_path"))
     plan = normalize_plan(json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8")))
@@ -1168,14 +1220,17 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
     current = "".join(mine)
     current_main = next((t for name, t in parts if name == title), "")
     body = current_main.split("\n", 2)[2] if current_main.count("\n") >= 2 else ""
-    known = next((x.get("problem") for x in state.get("sections", []) if x.get("key") == key and x.get("problem")), "")
-    problem = note.strip() or known or "This part does not work: find the error and fix it."
+    saved = next((x for x in state.get("sections", []) if x.get("key") == key), {})
+    body = body if body.strip() else saved.get("failed_code") or ""      # a part that never worked is not in the script
+    run_first = not note.strip()
+    problem = note.strip() or saved.get("problem") or "This part does not work: find the error and fix it."
     head = parts[0][1]
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": state.get("alpha", 0.05),
            "seed": state.get("seed", 42) + 7, "log_dir": log_dir, "tool": tool, "timeout": timeout,
            "convo": _Conversation(log_dir / "prompts_and_replies.jsonl"), "max_attempts": max_attempts,
            "analysis_prompt": (rep / "analysis_prompt.txt").read_text(encoding="utf-8") if (rep / "analysis_prompt.txt").exists() else "",
-           "robustness": state.get("robustness", [])}
+           "robustness": state.get("robustness", []),
+           "datasets": _datasets(_load_state(rep / "data_profile.json") or {"datasets": []})}
     job.define_steps([(key, f"Fixing {title} ({cfg.describe()})")])
     if h:
         sec = {"key": key, "title": title, "hyp": h}
@@ -1187,9 +1242,9 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
                 problem += ("\n\nThis part calls LASDA's tested library. Keep this line exactly as it is:\n" + call +
                             "\nAdd or change only what is asked, after that line (e.g. an extra table with save_table). "
                             "Do not rewrite the test itself.")
-            sec.update(start_body=body, start_problem=problem)
+            sec.update(start_body=body, start_problem=problem, run_first=run_first)
         new, ok, last, _ = _section(ctx, sec, "")
-        if ok and not body.strip() and [k for k in ctx["robustness"] if k != "multiple_testing"]:
+        if ok and not current_main and [k for k in ctx["robustness"] if k != "multiple_testing"]:
             rsec = {"key": key + "_robust", "step": key, "title": f"{title}: robustness checks", "hyp": h, "robust_only": True}
             rcode, rok, _, _ = _section(ctx, rsec, new)
             new += rcode if rok else ""
@@ -1198,12 +1253,15 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
     elif item[0] == "charts":
         sec = {"key": key, "title": title, "chart": item[1]}
         if body.strip():
-            sec.update(start_body=body, start_problem=problem)
+            sec.update(start_body=body, start_problem=problem, run_first=run_first)
         new, ok, last, _ = _section(ctx, sec, "")
     else:
         new, ok, last = _fixed_section(ctx, {"key": key, "title": title, "item": item[1]}, "", _item_body(item[0], item[1], language))
-    if not ok:
-        raise RuntimeError(f"{title} could not be fixed in {max_attempts} attempts: {last.splitlines()[0] if last else ''}")
+    if not ok:   # what did get fixed is kept, so the next try goes on from there
+        if not current_main and saved:
+            saved.update(failed_code=new, problem=last)
+            _save_state(log_dir / "generation.json", state)
+        raise RuntimeError(f"{title} is not fixed yet.\n{last}")
     kept = "".join(t for name, t in parts if not (name == title or name.startswith(title + ":")))
     text = kept.rstrip("\n") + "\n" + new
     script.write_text(text, encoding="utf-8")
@@ -1211,7 +1269,7 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
     summary = codegen.extract_summary(new)
     for x in state.get("sections", []):
         if x.get("key") == key:
-            x.update(status="ok", summary=summary, problem="")
+            x.update(status="ok", summary=summary, problem="", failed_code="")
     state["generated_sha"] = _sha(text)
     _save_state(log_dir / "generation.json", state)
     return {"code": text, "key": key, "section": {"key": key, "title": title, "summary": summary, "status": "ok",
@@ -1717,20 +1775,6 @@ def _clean_body(body, language):
     return body.strip("\n") + "\n"
 
 
-def _locate_error(log_text, offset, body, language):
-    """Point at the failing line of this section (Python tracebacks name the line)."""
-    if language != "python":
-        return ""
-    hits = re.findall(r'analysis\.py", line (\d+)', log_text)
-    if not hits:
-        return ""
-    n = int(hits[-1]) - offset
-    lines = body.splitlines()
-    if 1 <= n <= len(lines):
-        return f"\nThe error is on line {n} of this section: `{lines[n - 1].strip()}`"
-    return ""
-
-
 def _prepared_problems(folder):
     """The cleaned dataset exists, has rows, and has clean column names."""
     f = Path(folder) / "output" / "analysis_data.csv"
@@ -1780,101 +1824,167 @@ def _section_problems(rep, sec):
     if not rows:
         return [f'No result was recorded for {hid}. Call record_result("{hid}", ...) with numbers.']
     if rows[0].get("p_value") is None or rows[0].get("estimate") is None:
-        return [f"The first result recorded for {hid} must be the main test with both its estimate and its p-value "
-                "(numbers, not text); record descriptive numbers after it, not before."]
+        gone = [k for k in ("estimate", "p_value") if rows[0].get(k) is None]
+        return [f"The first record_result for {hid} must be the main test, with estimate= and p_value= as plain numbers; "
+                f"here {' and '.join(k + '=' for k in gone)} is missing or not a number. Add it"
+                + (" (the coefficient or the difference; if the test has none, its effect size or its test statistic)"
+                   if "estimate" in gone else "") + ". Record descriptive numbers after the main test, not before."]
     return []
+
+
+def _until_it_runs(ctx, body, run, *, step, key, script, full, clean, check=lambda b: "", tidy=lambda b: b, before="",
+                   task="", last_note=""):
+    """Run the code and repair it until it works. Returns (code, ok, last problem, runs).
+
+    One error at a time: the code model gets only the statement that failed, the real error and the real column names,
+    and its answer replaces that statement; everything else stays as it is. Only if that does not help (or the log does
+    not name the statement) is the whole part rewritten. The tries count per error: once the script gets further than
+    before, the next error gets its own tries. A column name that is clearly meant is put right by LASDA itself."""
+    job, lang, n_max = ctx["job"], ctx["language"], ctx["max_attempts"]
+    datasets = ctx.get("datasets") or []
+    names = {c for _, cols in datasets for c in cols}
+    runs = tries = 0
+    best = keep = last_error = None
+    renamed = set()
+    while True:
+        job.check_stop()
+        body = tidy(body)
+        problem, log_text, block, ran = check(body), "", None, False
+        if not problem:
+            runs += 1
+            job.step(step, detail=f"running the code (run {runs})")
+            ran, log_text, wrong, offset = run(body, runs)
+            if ran and not wrong:
+                return body, True, "", runs
+            if ran:
+                problem = error = "The code ran, but: " + " ".join(wrong)
+                hint, block = "", repair.statement_with(lang, body, "record_result") if "record_result" in problem else None
+            else:
+                error, missing = repair.error_line(log_text), repair.missing_name(log_text)
+                right = repair.resolve_name(missing, names)
+                if right and missing not in renamed:
+                    renamed.add(missing)
+                    body = re.sub(rf"\b{re.escape(missing)}\b", lambda m: right, body)
+                    job.say(f'Column name put right: "{missing}" is "{right}" in the data')
+                    continue
+                block = repair.failing_block(lang, body, log_text, offset, script)
+                hint = "" if "is not defined" in error else repair.name_hint(missing, datasets)
+                where = f"\nIn this line: {body.splitlines()[block[0]].strip()[:200]}" if block else ""
+                problem = (error or "The script stopped with an error.") + where + (f"\n{hint}" if hint else "")
+                if repair.outside(lang, log_text, offset, script):
+                    return body, False, problem + ("\nThis happened while loading the data, before this part: the data is missing or was "
+                                                   "changed after this code was written. Click Generate the code again."), runs
+        # further than ever before: this is a new error, with its own tries
+        left = -1 if ran else len(body.splitlines()) - block[1] if block else None
+        if left is not None and (best is None or left < best):
+            tries, best, keep = 0 if best is not None else tries, left, (body, problem)
+        elif best is None:
+            keep = (body, problem)
+        job.say(f"Run {runs}: {problem.splitlines()[0]}")
+        again = problem == last_error
+        last_error = problem
+        while True:   # ask until the code changes: running the same code again would only give the same error
+            if tries >= n_max:
+                return keep[0], False, keep[1], runs
+            tries += 1
+            heat = min(0.2 * tries + (0.2 if again else 0), 0.9)
+            what = "fixing the line that failed" if block else "fixing the code"
+            shown = lambda n, what=what, t=tries: job.step(step, detail=f"{what} (try {t} of {n_max}, {n} tokens)")   # noqa: E731
+            shown(0)
+            if block and tries <= (n_max + 1) // 2:
+                code = body.splitlines()
+                user = prompts.statement_repair_prompt(
+                    lang, datasets, "\n".join((before + "\n".join(code[:block[0]])).splitlines()[-25:]),
+                    "\n".join(code[block[0]:block[1]]), error, hint, task if tries > 1 else "", again)
+                reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + runs + tries, job=job,
+                             on_progress=shown, temperature=heat)
+                new = repair.splice(body, block, codegen.extract_code(reply).replace("\r\n", "\n"))
+            else:
+                user = full(body, problem + (last_note if tries == n_max else ""), log_text)
+                reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + runs + tries, job=job,
+                             on_progress=shown, temperature=heat)
+                new = clean(reply)
+            ctx["convo"].add(f"{key}_repair_{runs}_{tries}", prompts.REPAIR_SYSTEM, user, reply)
+            job.check_stop()
+            if new.strip() and tidy(new).strip() != body.strip():
+                body = new
+                break
+            again = True
+            job.say("The model gave the same code again; asking for another way")
 
 
 def _section(ctx, sec, prior):
     """Write one section, run header + prior code + it in the section's own folder, and repair it until it works.
-    Returns (code with banner, ok, last problem, attempts)."""
+    Returns (code with banner, ok, last problem, runs); a section that does not work comes back without its banner."""
     job, lang, head, plan, alpha = ctx["job"], ctx["language"], ctx["head"], ctx["plan"], ctx["alpha"]
-    key, ext, n_max = sec["key"], codegen.EXT[lang], ctx["max_attempts"]
+    key, ext = sec["key"], codegen.EXT[lang]
     step = sec.get("step", key)   # the robustness sub-section reports under its hypothesis
     work = ctx["log_dir"] / "work" / key          # own folder: sections can run side by side
     work.mkdir(parents=True, exist_ok=True)
     codegen.install_library(work, lang)
     script = work / f"analysis.{ext}"
-    progress = lambda what: (lambda n: job.step(step, detail=f"{what} ({n} tokens)"))   # noqa: E731
-
+    banner = _banner(lang, sec["title"])
     job.step(step, "running", "writing the robustness checks" if sec.get("robust_only") else "writing the code")
     robust = ctx.get("robustness", ()) if sec.get("robust_only") else ()   # main tests first, robustness separately
     system, edited = prompts.CODE_SYSTEM, (ctx.get("overrides") or {}).get(key)
-    if sec.get("start_body"):   # 4.2 "Fix this part": repair the code the researcher has, not a fresh attempt
-        user = prompts.section_repair_prompt(lang, head, prior, plan, sec, sec["start_body"], sec["start_problem"], "", alpha, robust)
-    elif edited and str(edited.get("prompt") or "").strip():   # the researcher edited the full prompt (3.5 / 4.5): sent as it is
-        system, user = str(edited.get("system") or "").strip() or prompts.CODE_SYSTEM, str(edited["prompt"])
-        job.say(f"{sec['title']}: using your edited prompt")
+    if sec.get("start_body") and sec.get("run_first"):   # "Fix this error": the code is there, its error is found by running it
+        body = sec["start_body"]
     else:
-        user = prompts.section_prompt(lang, head, prior, plan, sec, alpha, ctx.get("analysis_prompt", ""), robust)
-    reply = chat(ctx["cfg"], system, user, seed=ctx["seed"], job=job, on_progress=progress("writing the code"))
-    ctx["convo"].add(f"{key}_code", system, user, reply)
-    body = _clean_body(codegen.extract_code(reply), lang)
-    problem, log_text = "", ""
-    for attempt in range(1, n_max + 1):
-        job.check_stop()
+        if sec.get("start_body"):   # "Fix this part" with the researcher's own words about what is wrong
+            user = prompts.section_repair_prompt(lang, head, prior, plan, sec, sec["start_body"], sec["start_problem"], "", alpha, robust)
+        elif edited and str(edited.get("prompt") or "").strip():   # the researcher edited the full prompt (3.5 / 4.5): sent as it is
+            system, user = str(edited.get("system") or "").strip() or prompts.CODE_SYSTEM, str(edited["prompt"])
+            job.say(f"{sec['title']}: using your edited prompt")
+        else:
+            user = prompts.section_prompt(lang, head, prior, plan, sec, alpha, ctx.get("analysis_prompt", ""), robust)
+        reply = chat(ctx["cfg"], system, user, seed=ctx["seed"], job=job,
+                     on_progress=lambda n: job.step(step, detail=f"writing the code ({n} tokens)"))
+        ctx["convo"].add(f"{key}_code", system, user, reply)
+        body = _clean_body(codegen.extract_code(reply), lang)
+
+    def tidy(b):
         if lang == "python":
-            body, fixed = codegen.autofix_python(body)
+            b, fixed = codegen.autofix_python(b)
             if fixed:
                 job.say(f"{sec['title']}: fixed stray indentation in the model's code")
-        if sec.get("kind") == "prepare":
-            body = _with_dataset_guard(body, lang)
-        if sec.get("kind") in ("prepare", "eda", "eda_extra") and re.search(r"\b(record_result|record_robustness|lasda_result)\b", body):
-            problem = ("Do not record results (record_result, record_robustness) in the data preparation or the exploratory "
-                       "analysis: those are only for hypothesis tests. Save tables with save_table and figures instead.")
-            log_text = ""
-            job.say(f"{sec['title']}, attempt {attempt}: {problem}")
-            if attempt == n_max:
-                break
-            user = prompts.section_repair_prompt(lang, head, prior, plan, sec, body, problem, "", alpha, robust)
-            reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + attempt, job=job)
-            body = _clean_body(codegen.extract_code(reply), lang)
-            continue
-        bad = codegen.forbidden_calls(lang, body)
-        if sec.get("keep") and sec["keep"] not in body:
-            problem = ("Keep LASDA's tested library line exactly as it was:\n" + sec["keep"] +
-                       "\nThen add or change only what was asked, after it.")
-            log_text = ""
-        elif bad:
-            problem = ("The code uses calls a LASDA analysis may not use: " + ", ".join(bad) +
-                       ". Remove them; the analysis only reads the loaded data and writes outputs.")
-            log_text = ""
-        elif codegen.swallowed_errors(lang, body) and not sec.get("robust_only"):
+        return _with_dataset_guard(b, lang) if sec.get("kind") == "prepare" else b
+
+    def check(b):   # LASDA's own rules, before anything runs
+        bad = codegen.forbidden_calls(lang, b)
+        if sec.get("kind") in ("prepare", "eda", "eda_extra") and re.search(r"\b(record_result|record_robustness|lasda_result)\b", b):
+            return ("Do not record results (record_result, record_robustness) in the data preparation or the exploratory "
+                    "analysis: those are only for hypothesis tests. Save tables with save_table and figures instead.")
+        if sec.get("keep") and sec["keep"] not in b:
+            return ("Keep LASDA's tested library line exactly as it was:\n" + sec["keep"] +
+                    "\nThen add or change only what was asked, after it.")
+        if bad:
+            return ("The code uses calls a LASDA analysis may not use: " + ", ".join(bad) +
+                    ". Remove them; the analysis only reads the loaded data and writes outputs.")
+        if codegen.swallowed_errors(lang, b) and not sec.get("robust_only"):
             # (allowed in robustness checks: a check that errors records nothing, so it cannot fake a result)
-            problem = ("The code catches errors (try/except or tryCatch), which hides failures. Remove the error "
-                       "handling and write code that works directly.")
-            log_text = ""
-        else:
-            banner = _banner(lang, sec["title"])
-            script.write_text(head + prior + banner + body, encoding="utf-8")
-            shutil.copy2(script, ctx["log_dir"] / f"{key}_attempt_{attempt}.{ext}")
-            shutil.rmtree(work / "output", ignore_errors=True)
-            job.step(step, detail=f"running the {'robustness checks' if sec.get('robust_only') else 'code'} (attempt {attempt} of {n_max})")
-            ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
-            (ctx["log_dir"] / f"{key}_attempt_{attempt}_log.txt").write_text(log_text, encoding="utf-8")
-            if ran:
-                problems = _section_problems(work, sec)
-                if not problems:
-                    job.step(step, "done", f"{attempt} attempt{'s' if attempt > 1 else ''}")
-                    return banner + _with_summary(body, sec, lang), True, "", attempt
-                problem = "The section ran but: " + " ".join(problems)
-            else:
-                offset = len((head + prior + banner).splitlines())
-                problem = "The script stopped with an error." + _locate_error(log_text, offset, body, lang)
-        job.say(f"{sec['title']}, attempt {attempt}: {problem.splitlines()[0]}")
-        if attempt == n_max:
-            break
-        if attempt == n_max - 1 and sec.get("hyp"):
-            # Last chance: a working test matters more than a chart, so drop figures from this section
-            problem += ("\nTHIS IS THE LAST ATTEMPT: rewrite the section WITHOUT any figures or plots. Only prepare the "
-                        "data, run the test, call record_result and save the model table.")
-        user = prompts.section_repair_prompt(lang, head, prior, plan, sec, body, problem, _tail(log_text, 40), alpha, robust)
-        reply = chat(ctx["cfg"], prompts.REPAIR_SYSTEM, user, seed=ctx["seed"] + attempt, job=job,   # new seed: no identical retry
-                     on_progress=progress(f"fixing the code (attempt {attempt + 1})"))
-        ctx["convo"].add(f"{key}_repair_{attempt}", prompts.REPAIR_SYSTEM, user, reply)
-        body = _clean_body(codegen.extract_code(reply), lang)
-    job.step(step, "failed", f"not analysed after {n_max} attempts")
-    return body, False, problem, n_max
+            return ("The code catches errors (try/except or tryCatch), which hides failures. Remove the error "
+                    "handling and write code that works directly.")
+        return ""
+
+    def run(b, n):
+        script.write_text(head + prior + banner + b, encoding="utf-8")
+        shutil.copy2(script, ctx["log_dir"] / f"{key}_attempt_{n}.{ext}")
+        shutil.rmtree(work / "output", ignore_errors=True)
+        ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
+        (ctx["log_dir"] / f"{key}_attempt_{n}_log.txt").write_text(log_text, encoding="utf-8")
+        return ran, log_text, _section_problems(work, sec) if ran else [], len((head + prior + banner).splitlines())
+
+    body, ok, problem, runs = _until_it_runs(
+        ctx, body, run, step=step, key=key, script=script.name, check=check, tidy=tidy, before=prior,
+        full=lambda b, why, log: prompts.section_repair_prompt(lang, head, prior, plan, sec, b, why, _tail(log, 40), alpha, robust),
+        clean=lambda reply: _clean_body(codegen.extract_code(reply), lang), task=prompts.section_task(sec, alpha, robust),
+        last_note=("\nTHIS IS THE LAST TRY: rewrite the section WITHOUT any figures or plots. Only prepare the data, run "
+                   "the test, call record_result and save the model table.") if sec.get("hyp") else "")
+    if not ok:
+        job.step(step, "failed", "stopped by an error")
+        return body, False, problem, runs
+    job.step(step, "done", f"{runs} run{'s' if runs > 1 else ''}")
+    return banner + _with_summary(body, sec, lang), True, "", runs
 
 
 GUARDS = {

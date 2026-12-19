@@ -116,14 +116,15 @@ class LLMConfig:
 
 
 def chat(cfg: LLMConfig, system: str, user: str, want_json=False, seed=None, timeout=1800, job=None, on_progress=None,
-         schema=None):
-    """Send one system + user prompt; return the reply text.
+         schema=None, temperature=0.2):
+    """Send one system + user prompt; return the reply text. temperature: local models only (at 0.2 a retry of the same
+    prompt repeats the same answer, whatever the seed; repairs raise it).
 
     Local and Claude replies stream: on_progress(tokens_so_far) is called as text arrives, and a stopped job ends the
     call at once instead of waiting for the model to finish."""
     if cfg.provider == "ollama":
         try:
-            return _ollama(cfg, system, user, schema or want_json, seed, timeout, job, on_progress)
+            return _ollama(cfg, system, user, schema or want_json, seed, timeout, job, on_progress, temperature)
         except LoopDetected:
             if job:
                 job.say(f"{cfg.model} started repeating itself; asking again with a different seed")
@@ -180,13 +181,53 @@ def _estimate_ctx(*texts):
     return max(8192, min(32768, 1 << (need - 1).bit_length()))
 
 
+_WINDOW = {}                # model -> the context window it is loaded with
+FIRST_ANSWER_LIMIT = 900    # seconds without any answer before LASDA says that Ollama is stuck
+
+
+def window(model, *texts):
+    """One context window per model for every call. Ollama unloads and reloads a model whenever the window changes: slow at
+    best, and it can hang for good. So LASDA starts with the window its code prompts need, and it never shrinks."""
+    floor = 16384 if (memory_gb() or 16) >= 12 else 8192
+    _WINDOW[model] = max(floor, _WINDOW.get(model, 0), _estimate_ctx(*texts))
+    return _WINDOW[model]
+
+
+def _post(url, body, timeout, job):
+    """requests.post that the Stop button can interrupt while the model has not answered yet."""
+    box = {}
+
+    def send():
+        try:
+            box["r"] = requests.post(url, json=body, stream=True, timeout=(10, timeout))
+            if box.get("left"):
+                box["r"].close()
+        except Exception as e:
+            box["error"] = e
+    t = threading.Thread(target=send, daemon=True)
+    t.start()
+    waited = 0.0
+    while t.is_alive():
+        t.join(0.5)
+        waited += 0.5
+        if job is not None and job.stop_flag and t.is_alive():
+            box["left"] = True
+            raise StopRequested()
+        if waited > FIRST_ANSWER_LIMIT:
+            box["left"] = True
+            raise LLMError("Ollama has not answered for 15 minutes. Quit the Ollama app, open it again, then try once more.")
+    if "error" in box:
+        raise box["error"]
+    return box["r"]
+
+
 # ---------- Ollama ----------
 
 def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=None, temperature=0.2):
     body = {
         "model": cfg.model, "stream": True, "keep_alive": KEEP_ALIVE,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "options": {"temperature": temperature, "num_ctx": cfg.num_ctx or _estimate_ctx(system, user),
+        "options": {"temperature": temperature, "num_ctx": cfg.num_ctx or window(cfg.model, system, user),
                     "num_predict": MAX_REPLY_TOKENS},   # only a safety net: loops are caught by looping() below
     }
     if seed is not None:
@@ -196,7 +237,7 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
     elif want_json:
         body["format"] = "json"
     try:
-        r = requests.post(f"{OLLAMA_URL}/api/chat", json=body, stream=True, timeout=(10, timeout))
+        r = _post(f"{OLLAMA_URL}/api/chat", body, timeout, job)
     except requests.ConnectionError:
         raise LLMError("Ollama is not running. Open the Ollama app and try again.")
     if r.status_code == 404:
@@ -231,7 +272,8 @@ def warm(cfg):
     if cfg.provider != "ollama":
         return
     threading.Thread(target=lambda: requests.post(f"{OLLAMA_URL}/api/generate",
-                                                  json={"model": cfg.model, "keep_alive": KEEP_ALIVE}, timeout=300),
+                                                  json={"model": cfg.model, "keep_alive": KEEP_ALIVE,
+                                                        "options": {"num_ctx": cfg.num_ctx or window(cfg.model)}}, timeout=300),
                      daemon=True).start()
 
 

@@ -368,6 +368,16 @@ def focused_plan(plan, section):
     return {"data_preparation": base["data_preparation"], "hypothesis": h, "figures": figs}
 
 
+def lang_rules(language, section):
+    """The coding rules for one part. Preprocessing is told nothing about recording test results: LASDA rejects that
+    there, so mentioning it only cost an attempt."""
+    rules = LANG_RULES[language]
+    if section.get("kind") not in ("prepare", "eda", "eda_extra"):
+        return rules
+    items = re.split(r"\n(?=- )", rules)
+    return "\n".join(x for x in items if not re.search(r"record_result|record_robustness|lasda_result", x))
+
+
 def section_prompt(language, header_text, prior_code, plan, section, alpha, analysis_prompt="", robustness=()):
     prior = prior_code.strip() or "(nothing yet)"
     return f"""You are writing one section of a {LANG_LABEL[language]} analysis script, step by step.
@@ -392,7 +402,7 @@ def section_prompt(language, header_text, prior_code, plan, section, alpha, anal
 {section_task(section, alpha, robustness)}
 
 ## Rules
-{LANG_RULES[language]}
+{lang_rules(language, section)}
 - The FIRST line of your code must be a comment: {SUMMARY_MARK[language]} Summary: <one plain sentence on what this section does>
 - Datasets and variables created in the header and the earlier sections are available; use their exact names.
 - Do not use try/except (Python) or tryCatch/try (R) in a main section: let errors stop the script so LASDA can see
@@ -439,7 +449,34 @@ section that does not exist. Keep the first-line "Summary:" comment. Reply with 
 section only, in one fenced code block.
 
 ## Rules
-{LANG_RULES[language]}"""
+{lang_rules(language, section)}"""
+
+
+def statement_repair_prompt(language, datasets, before, statement, error, hint="", task="", again=False):
+    """Fix one error: only the statement that failed goes to the model, with the real error and the real column names."""
+    data = "\n".join(f"- {d}: {', '.join(cols)}" for d, cols in datasets) or "(see the code before it)"
+    return f"""One statement of a {LANG_LABEL[language]} script stopped with an error. Everything before it ran. Fix only this statement.
+
+## The data files and their exact column names (earlier lines may have added columns)
+{data}
+{(chr(10) + "## What this part of the script is for" + chr(10) + task + chr(10)) if task else ""}
+## The lines just before it (they work; do not repeat them)
+```
+{before.strip() or "(nothing)"}
+```
+
+## The statement that failed
+```
+{statement}
+```
+
+## The error
+{error}
+{hint}
+
+Reply with only the corrected statement (or the few statements that replace it) in one fenced code block: not the lines
+before it, no explanation, no try/except or tryCatch. Use only column names that exist. If it calls a LASDA function
+(lasda_..., record_..., save_...), keep that call and correct its arguments.{" Your last answer gave the same error again: solve it another way." if again else ""}"""
 
 
 def script_repair_prompt(language, code, problem, purpose):

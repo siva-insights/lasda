@@ -357,6 +357,14 @@
     .corrections ul { margin: 6px 0 0; padding-left: 18px; }
     .corrections li { margin: 5px 0; }
     .corrections .why { display: block; color: var(--text-3); font-size: var(--text-sm); }
+    .fix-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; }
+    .fix-row button { flex: none; }
+    .fix-row .hint { flex: 1 1 260px; }
+    .code-sec .error-box { margin: 0 14px 10px; }
+    .code-sec .error-box pre { margin: 4px 0 0; padding: 0; background: none; color: var(--text-2); border: 0; border-radius: 0; }
+    .tries { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-2); }
+    .tries label { margin: 0; font-weight: 500; }
+    .tries input { width: 64px; min-height: 34px; padding: 4px 8px; }
     .fixed-note { margin: 8px 0 0; font-size: var(--text-sm); color: var(--text-3); }
     /* The exact prompt(s) the code model gets, read-only */
     .prompt-view .row { margin: 8px 0; }
@@ -526,7 +534,7 @@
     .insight-list { display: grid; gap: 2px; margin-top: 6px; }
     .insight-list label { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 5px 2px; font-weight: 400; cursor: pointer; }
     .insight-list input { align-self: center; flex: none; margin: 0; }
-    .insight-list b { flex: none; font-weight: 600; color: var(--text); }
+    .insight-list b { flex: 0 1 auto; font-weight: 600; color: var(--text); }
     .insight-list label > span:not(.tooltip) { color: var(--text-3); font-size: var(--text-sm); }
     .insight-list .tooltip { align-self: center; }
     .insight-list label.is-soon { cursor: default; opacity: 0.55; }
@@ -926,7 +934,7 @@
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">3.6</span>Generate the preprocessing code</h3>
           <p class="hint" id="pgenWait">The code model writes the code here when you approve the plan, and LASDA test-runs it.</p>
-          <div class="row"><button type="button" id="prepGenBtn" hidden>Generate the code again</button><button type="button" class="btn-stop" id="prepGenStopBtn" hidden>Stop</button></div>
+          <div class="row"><span class="tries"><label for="maxAttempts3">Tries per error</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are tries per error?">?<span class="tooltip-text" role="tooltip">When the code stops with an error, the code model fixes only the line that failed and LASDA runs it again. This is how many times it may try each error before LASDA stops and shows it to you. Used in Steps 3 and 4.</span></span><input type="number" id="maxAttempts3" value="4" min="1" max="10" step="1"></span><button type="button" id="prepGenBtn" hidden>Generate the code again</button><button type="button" class="btn-stop" id="prepGenStopBtn" hidden>Stop</button></div>
           <div id="pgenCard" class="status-card" hidden>
             <div class="status-title" id="pgenTitle">Writing the preprocessing code</div>
             <div id="pgenStage" class="hint" style="margin-top:6px"></div>
@@ -1001,12 +1009,11 @@
           <textarea id="analysisInstructions" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan."></textarea>
           <textarea id="template" hidden aria-hidden="true"></textarea>
           <details class="setup-tip more-settings">
-            <summary>More settings (significance level, random seed, repair attempts)</summary>
+            <summary>More settings (significance level, random seed)</summary>
             <div class="settings-row">
               <div><label for="alpha">Significance level <span class="tooltip" tabindex="0" role="button" aria-label="What is the significance level?">?<span class="tooltip-text" role="tooltip">How strong the evidence must be before a result is called significant. 0.05, the usual choice, accepts a 5% chance of calling something significant when there is really no effect.</span></span></label>
                 <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
               <div><label for="seed">Random seed <span class="tooltip" tabindex="0" role="button" aria-label="What is the random seed?">?<span class="tooltip-text" role="tooltip">Fixes the random parts (data splits, resampling) so running the analysis again gives exactly the same numbers. Any whole number works.</span></span></label><input type="number" id="seed" value="42" min="0" step="1"></div>
-              <div><label for="maxAttempts">Repair attempts <span class="tooltip" tabindex="0" role="button" aria-label="What are repair attempts?">?<span class="tooltip-text" role="tooltip">How many times the code model may fix a piece of code that fails its test run before LASDA gives up on that piece.</span></span></label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
             </div>
           </details>
           <div class="actions">
@@ -1079,6 +1086,7 @@
           <p class="hint" id="genWaitHint">The code model writes the code here when you approve the plan, and LASDA test-runs every part.</p>
           <div id="runSummary" class="note"></div>
           <div class="row">
+            <span class="tries"><label for="maxAttempts">Tries per error</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are tries per error?">?<span class="tooltip-text" role="tooltip">When the code stops with an error, the code model fixes only the line that failed and LASDA runs it again. This is how many times it may try each error before LASDA stops and shows it to you. Used in Steps 3 and 4.</span></span><input type="number" id="maxAttempts" value="4" min="1" max="10" step="1"></span>
             <button type="button" id="genBtn" hidden>Generate the code again</button>
             <button type="button" class="btn-stop" id="genStopBtn" hidden>Stop</button>
           </div>
@@ -1407,7 +1415,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 36;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 37;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1799,6 +1807,9 @@
   // The analysis plan and code use the preprocessed dataset (Step 3); the preparation itself uses the raw files
   const insightKeys = () => [...document.querySelectorAll('input[name="insight"]:checked')].map((i) => i.value);
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
+  const triesPerError = () => Math.min(10, Math.max(1, parseInt($("#maxAttempts").value, 10) || 4));
+  ["maxAttempts", "maxAttempts3"].forEach((id, i, both) => document.getElementById(id).addEventListener("input", (e) => {
+    document.getElementById(both[1 - i]).value = e.target.value; persist(); }));   // one setting, shown in 3.6 and 4.6
   function settings(profileId) {
     return {
       llm: llmConfig(), writer: writerConfig(), planner: plannerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
@@ -2375,7 +2386,7 @@
     $("#pgenWait").hidden = true;
     startJob("pgen", "/prep/generate", Object.assign(settings(S.profile.profile_id), { prep_language: lang, stata_path: prepStata(), prep, reuse_dir: reuse,
       prompt_override: S.prepOverrides.prepare || null,   // 3.5: the full prompt as you edited it
-      analysis_name: $("#analysisName").value.trim(), info: collectInfo(), max_attempts: parseInt($("#maxAttempts").value || "4", 10) }));
+      analysis_name: $("#analysisName").value.trim(), info: collectInfo(), max_attempts: triesPerError() }));
   }
   function resetPrepared() {   // a new preparation: Steps 4 and 5 start again from it
     done(3, false); done(4, false); done(5, false); done(6, false);
@@ -2386,11 +2397,12 @@
   }
   function renderPrepCode(r) {
     S.prepGen = r; localStorage.setItem("lasda_last_run", r.run_dir);
-    $("#pgenCard").className = "status-card is-success";
-    $("#pgenTitle").textContent = r.tested ? "Preprocessing code ready" : "SPSS syntax written (not tested)";
+    $("#pgenCard").className = "status-card " + (r.failed ? "is-error" : "is-success");
+    $("#pgenTitle").textContent = r.failed ? "The preprocessing code stops with an error" : r.tested ? "Preprocessing code ready" : "SPSS syntax written (not tested)";
     $("#pgenStage").textContent = `${LANG_NAME[r.language]} · ${r.attempts} attempt(s) · saved in ${r.run_dir}`;
     $("#pgenProgress").firstElementChild.style.width = "100%";
     $("#pgenResult").innerHTML = `<div class="result-actions"><button type="button" class="btn-download" data-download="${esc(r.script)}">Download the preprocessing code</button></div>` + (r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 4 (A cleaned file I already have).</div>');
+    if (r.failed) { $("#pgenResult").innerHTML = errorBox(r.failed); fixButton($("#pgenResult"), "pgfix", "prep"); }
     if (r.prep && $("#prepPlanEditor").hidden) renderPrepPlan(r.prep);
     $("#prepCode").value = r.code; $("#prepCodeBox").hidden = false;
     $("#prepApplyBtn").disabled = false; $("#pgenWait").hidden = true; $("#prepGenBtn").hidden = false;
@@ -2436,6 +2448,7 @@
   const bullets = (items) => items.length ? `<ul style="margin:6px 0 0;padding-left:20px">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   function renderPrepared(r) {
     S.prep = r; localStorage.setItem("lasda_last_run", r.run_dir);
+    if (!r.skipped && S.prepGen && S.prepGen.failed) renderPrepCode({ ...S.prepGen, failed: "", code: $("#prepCode").value });   // fixed by hand: it runs now
     if (r.skipped) r.source = r.source || S.pendingSource; else S.cleaned = r;
     if (r.skipped && S.pendingOwn) S.own = r;
     refreshDataChoices(S.pendingOwn ? "own" : r.skipped ? "file:" + r.source : "prep");
@@ -2466,21 +2479,29 @@
     done(3, true); unlock(4); checkLanguage("language", "analysis");
     warm(plannerConfig());   // the local model drafts the analysis plan next
   }
-  // A failed apply: show the error and offer "Fix it with the model" (it repairs the code in the editor)
-  function offerFix(kind, d) {
-    const stage = kind === "prep" ? "prep" : "analysis";
-    const editor = stage === "prep" ? "#prepCode" : "#analysisCode";
-    if (!$(editor).value || (stage === "prep" && S.prepGen && S.prepGen.skipped)) return;
-    const box = $(`#${kind}Result`);
-    box.insertAdjacentHTML("beforeend", `<div class="result-actions"><button type="button" class="btn-primary" data-fixit>Fix it with the model</button></div>`);
-    box.querySelector("[data-fixit]").onclick = () => startJob(stage === "prep" ? "pfix" : "afix", "/code/repair", {
-      llm: llmConfig(), run_dir: (stage === "prep" ? S.prepGen : S.gen).run_dir, stage, code: $(editor).value, problem: d.error || "",
-      max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+  // "Fix this error" (3.6, 3.7, 4.7): LASDA runs the code in the editor and the code model fixes only the line that fails
+  const FIX_HINT = "Only the line that failed goes to the code model; the rest of the code stays as it is.";
+  const errorBox = (text) => `<div class="note is-error error-box" role="alert"><b>What went wrong</b><pre>${esc(text)}</pre></div>`;
+  function fixButton(box, kind, stage) {
+    box.insertAdjacentHTML("beforeend", `<div class="fix-row"><button type="button" class="btn-primary" data-fixit>Fix this error</button>
+      <span class="hint" style="margin:0">${FIX_HINT} You can also edit the code yourself and apply it.</span></div>`);
+    box.querySelector("[data-fixit]").onclick = async () => {
+      if (!(await ready({ llm: true }))) return;
+      startJob(kind, "/code/repair", { llm: llmConfig(), run_dir: (stage === "prep" ? S.prepGen : S.gen).run_dir, stage,
+        code: $(stage === "prep" ? "#prepCode" : "#analysisCode").value, max_attempts: triesPerError() });
+    };
   }
-  function renderFixed(kind, r) {   // the repaired code goes into the editor and is applied at once
-    const prep = kind === "pfix";
+  function offerFix(kind) {   // a failed apply
+    const stage = kind === "prep" ? "prep" : "analysis";
+    if (!$(stage === "prep" ? "#prepCode" : "#analysisCode").value || (stage === "prep" && S.prepGen && S.prepGen.skipped)) return;
+    fixButton($(`#${kind}Result`), stage === "prep" ? "pfix" : "afix", stage);
+  }
+  function renderFixed(kind, r) {   // fixed: the code goes into the editor and is applied at once; not fixed: what did work is kept
+    const prep = kind === "pfix", c = prep ? "prep" : "apply";
     $(prep ? "#prepCode" : "#analysisCode").value = r.code;
-    if (prep) applyPrep(); else applyAnalysis();
+    if (!r.failed) return prep ? applyPrep() : applyAnalysis();
+    $(`#${c}Card`).className = "status-card is-error"; $(`#${c}Title`).textContent = JOB_UI[kind].failedTitle;
+    $(`#${c}Result`).innerHTML = errorBox(r.failed); fixButton($(`#${c}Result`), kind, prep ? "prep" : "analysis");
   }
 
   // ---------- Step 4 ----------
@@ -2497,11 +2518,12 @@
   const JOB_UI = {
     pgen: { card: "pgen", step: 3, title: "Writing the preprocessing code", stopped: "Stopped", failedTitle: "The preprocessing code could not be written", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
     prep: { card: "prep", step: 3, title: "Preprocessing the data", stopped: "Preprocessing stopped", failedTitle: "The data could not be preprocessed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
-    pfix: { card: "prep", step: 3, title: "Fixing the preprocessing code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
-    gfix: { card: "gen", step: 4, title: "Fixing one part of the code", stopped: "Stopped", failedTitle: "That part could not be fixed", btn: "#genBtn", stop: "#genStopBtn" },
+    pfix: { card: "prep", step: 3, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
+    pgfix: { card: "pgen", step: 3, title: "Fixing the error", stopped: "Stopped", failedTitle: "The error could not be fixed", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
+    gfix: { card: "gen", step: 4, title: "Fixing the error", stopped: "Stopped", failedTitle: "That part could not be fixed", btn: "#genBtn", stop: "#genStopBtn" },
     gen: { card: "gen", step: 4, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
     apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
-    afix: { card: "apply", step: 4, title: "Fixing the analysis code", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
+    afix: { card: "apply", step: 4, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
     run: { card: "run", step: 5, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
     dbuild: { card: "dash", step: 6, title: "Building the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not be built", btn: "#dashBuildBtn", stop: "#dashStopBtn" },
   };
@@ -2538,13 +2560,19 @@
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
       ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dbuild: renderDashBuilt,
-         pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r), gfix: renderSectionFixed })[kind](d.result);
-    } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind, d);
+         pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r), gfix: renderSectionFixed,
+         pgfix: (r) => renderPrepCode({ ...(S.prepGen || {}), ...r }) })[kind](d.result);
+    } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind);
+    else if (d && kind === "pgfix" && S.prepGen) {   // stopped or no model: the code and its error stay as they were
+      const edited = $("#prepCode").value;
+      renderPrepCode(S.prepGen); $("#prepCode").value = edited;
+      $("#pgenResult").insertAdjacentHTML("afterbegin", `<div class="note is-error">${esc(d.error || "Stopped.")}</div>`);
+    }
     else if (d && kind === "gfix" && S.gen) {   // the fix did not work: keep the list and the code as they were
       const edited = $("#analysisCode").value;
       renderGenerated(S.gen); $("#analysisCode").value = edited;
-      $("#genCard").className = "status-card is-error"; $("#genTitle").textContent = JOB_UI.gfix.failedTitle;
-      $("#genResult").insertAdjacentHTML("afterbegin", `<div class="note is-error">${esc(d.error || "Stopped.")}</div>`);
+      $("#genCard").className = "status-card is-error"; $("#genTitle").textContent = d.status === "stopped" ? "Stopped" : JOB_UI.gfix.failedTitle;
+      $("#genResult").insertAdjacentHTML("afterbegin", d.status === "stopped" ? '<div class="note">Stopped by you.</div>' : errorBox(d.error || "Unknown error"));
     }
     if (kind === "gen" && !S.gen) $("#applyBtn").disabled = true;
     return d;
@@ -2569,7 +2597,7 @@
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true; $("#applyCard").hidden = true;
     $("#viewResultsBtn").disabled = true; $("#downloadResultsBtn").disabled = true; $("#resultsView").hidden = true;
     done(4, false); done(6, false);
-    startJob("gen", "/analysis/generate", Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
+    startJob("gen", "/analysis/generate", Object.assign(settings(), { plan: S.plan, max_attempts: triesPerError(),
       run_dir: S.prep.run_dir, approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: $("#instructions").value,
       instruction: $("#refinedText").value,   // the approved refined instruction: what the code model follows
       prompt_overrides: S.codeOverrides,   // 4.5: full prompts you edited, part by part
@@ -2578,8 +2606,9 @@
   }
   function renderGenerated(r) {
     S.gen = r; localStorage.setItem("lasda_last_code", r.run_dir);
-    $("#genCard").className = "status-card is-success";
-    $("#genTitle").textContent = "Analysis code ready";
+    const bad = r.sections.filter((x) => x.status !== "ok");
+    $("#genCard").className = "status-card " + (bad.length ? "is-error" : "is-success");
+    $("#genTitle").textContent = bad.length ? `Code written; still to fix: ${bad.map((x) => x.key).join(", ")}` : "Analysis code ready";
     $("#genStage").textContent = `${LANG_NAME[r.language]} · ${r.attempts} code attempt(s) · saved in ${r.run_dir}`;
     $("#genProgress").firstElementChild.style.width = "100%";
     const secs = r.sections.map((x) => {
@@ -2588,11 +2617,11 @@
       const robust = x.robustness_failed ? ' <span class="badge no">robustness checks could not run</span>' : "";
       const fixable = x.key && !String(x.key).endsWith("_robust");
       return `<div class="code-sec-wrap"><details class="code-sec" ${x.status !== "ok" ? "open" : ""}><summary><span style="flex:1"><span class="sec-title">${esc(x.title)}</span>
-        <span class="sec-sum">${esc(x.summary || (x.status === "ok" ? "" : "The code could not be made to work: " + (x.problem || "").split("\n")[0]))}</span>
+        <span class="sec-sum">${esc(x.summary || (x.status === "ok" ? "" : "This part stops with an error"))}</span>
         ${pc && pc.matches === false ? `<span class="sec-sum" style="color:var(--warn)">Plan check: ${esc(pc.issue)}</span>` : ""}</span>${badge}${robust}</summary>
-        ${x.code ? `<pre>${esc(x.code)}</pre>` : ""}</details>
+        ${x.status !== "ok" && x.problem ? errorBox(x.problem) : ""}${x.code || x.failed_code ? `<pre>${esc(x.code || x.failed_code)}</pre>` : ""}</details>
         ${fixable ? `<button type="button" class="btn-sm sec-fix ${x.status !== "ok" ? "btn-primary" : ""}" data-fix-section="${esc(x.key)}" data-failed="${x.status !== "ok" ? "1" : ""}"
-          title="${x.status !== "ok" ? "The code model rewrites only this part and test-runs it; the rest of the code stays as it is." : "Something wrong in this part? Say what, and the code model fixes only this part."}">Fix this part</button>` : ""}</div>`;
+          title="${x.status !== "ok" ? FIX_HINT : "Something wrong in this part? Say what, and the code model fixes only this part."}">${x.status !== "ok" ? "Fix this error" : "Fix this part"}</button>` : ""}</div>`;
     }).join("");
     $("#genResult").innerHTML = `${secs}
       <div class="result-actions">
@@ -2611,7 +2640,7 @@
       if (!(await ready({ llm: true }))) return;
       S.fixing = b.dataset.fixSection;
       startJob("gfix", "/analysis/fix-section", { llm: llmConfig(), run_dir: S.gen.run_dir, key: b.dataset.fixSection,
-        code: $("#analysisCode").value, note, max_attempts: parseInt($("#maxAttempts").value || "4", 10) });
+        code: $("#analysisCode").value, note, max_attempts: triesPerError() });
     });
     warm(writerConfig());   // the interpretation model writes the report in Step 5
   }
@@ -2883,6 +2912,7 @@
     if (saved.overwrite === false) $("#overwrite").checked = false;
     if (saved.provider) $("#cloudProvider").value = saved.provider;
     ["analysisName", "stataPath", "prepStataPath", "folder", "hypotheses", "instructions", "analysisInstructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
+    $("#maxAttempts3").value = $("#maxAttempts").value;
     if (saved.alpha) $("#alpha").value = saved.alpha;
     if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
     applyMode(); applyLanguage();
@@ -3060,7 +3090,7 @@
       analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model, writing_model: writerConfig().model,
       language: radio("language"), prep_language: radio("prepLanguage"), stata_path: $("#stataPath").value || $("#prepStataPath").value, folder: $("#folder").value.trim(), files,
       include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
-      max_attempts: parseInt($("#maxAttempts").value || "4", 10), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      max_attempts: triesPerError(), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       analysis_instructions: $("#analysisInstructions").value,
       instruction: !$("#planEditor").hidden ? $("#refinedText").value : "",
       plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
@@ -3099,6 +3129,7 @@
     else { setSel("#localModel", c.model); setSel("#localWriter", c.writing_model || c.model); }
     $("#stataPath").value = c.stata_path || ""; $("#prepStataPath").value = c.stata_path || "";
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
+    $("#maxAttempts3").value = $("#maxAttempts").value;
     $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || ""; $("#analysisInstructions").value = c.analysis_instructions || "";
     if (c.template) $("#template").value = c.template;
     $("#prepInstructions").value = c.prep_instructions || "";

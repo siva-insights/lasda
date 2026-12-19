@@ -25,6 +25,19 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
+## Done in the last block (one error at a time, Fix this error in Steps 3 and 4)
+
+- Siva's run "test2" (survey.csv, qwen2.5-coder:7b) failed after 4 attempts / 150 s. Causes: the interpretation model
+  completed a column name that Stata cuts at 32 letters and nothing checked the Step 3 plan's names; the prompt
+  mentioned record_result, which LASDA rejects in Step 3 (one attempt lost); retries at temperature 0.2 were
+  byte-identical; a failed Step 3 kept no code and offered no fix. Same case now: 41-45 s, first run.
+- Now (both steps): names checked when refining and before code; only the failing statement is sent; **Tries per
+  error** box in 3.6 and 4.6 (one setting; was "Repair attempts" in 4.4 More settings); **Fix this error** in 3.6, 3.7,
+  4.6, 4.7; failed code is kept, also when every hypothesis fails. Checked with the real model: 7 s, 13 s, 10 s.
+- Ollama hang (twice, 10 min): reproduced: changing num_ctx between calls makes Ollama reload the model and hang.
+  Fixed with one window per model (16384 from 12 GB memory up); Stop works while Ollama has not answered; a message after 15 min.
+- Stata and SPSS logs do not name the statement safely: there the whole part is rewritten. API_LEVEL = 37. 113 tests.
+
 ## What the user can change in the prompt the code model gets (state on 2026-12-19)
 
 - CAN change (editable): Box 1 instruction (3.4 / 4.4) and the choices (2.2 hypotheses, 2.3 kinds, 3.3 cleaning,

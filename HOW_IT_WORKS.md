@@ -60,7 +60,16 @@ failed test run) are saved in `lasda_log/prompts_and_replies.jsonl`. A test chec
 LASDA's prompt** restores it. Edits are sent exactly as left (`prompt_override` for 3.5, `prompt_overrides` per part for
 4.5, used by `_section` and `_untested_section`); repairs keep LASDA's repair prompt; a new Refine clears the edits.
 
-Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
+**Repairs, the same in Steps 3 and 4** (`_until_it_runs` in `engine.py`, pure helpers in `repair.py`): the code runs; if it
+stops, only the top-level statement that failed (Python, R) goes to the code model with the real error line and the exact
+column names, and the answer is spliced back in. Only if that does not help, or the log does not name the statement
+(Stata, SPSS), is the whole part rewritten. **Tries per error** (3.6 = 4.6, one setting) counts per error: getting further
+than before starts a new count. A repeated answer is not run again but asked for differently, at a higher temperature.
+Column names that are clearly meant (other letter case, a name the file cuts off at 32 letters, a near-identical
+spelling) are put right by LASDA without a model: in the plan when refining (listed in the corrections) and in code that
+fails on them. Code that still fails is kept with its error: **Fix this error** (`repair_code` in 3.6, 3.7, 4.7;
+`fix_section` in 4.6) goes on from there. Local models are always loaded with one context window (`llm.window`):
+changing it makes Ollama reload the model, which is slow and can hang. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
 
 ## Where things are (code)
@@ -127,7 +136,7 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 - **Validate setup shows a red check**: the check says what is missing. Ollama or R: install them in the LASDA
   Helper (Components). A model: install it in the LASDA Helper (LLM Models). A cloud model: paste the API key again
   (keys are never saved) and click Load models.
-- **A step fails while writing code**: open the failed part in 4.6 and click **Fix this part**, or edit the code and
+- **A step fails while writing code**: click **Fix this error** (3.6, 3.7, 4.6, 4.7), or edit the code and
   click Apply. Small local models fail more often; a larger model (or a cloud model) fixes most of it.
 - **The plan uses wrong variables or misses what you asked**: edit the plan in 3.5 or 4.5 before approving, or make
   the instruction (3.4, 4.4) more specific and draft again.
