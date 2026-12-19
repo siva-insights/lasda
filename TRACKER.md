@@ -31,7 +31,7 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   arrow keys, Escape, outside click). A "X views · X users" pill like SEDG's sits beside it (hidden under 1240 px).
 - Counts come from GoatCounter (Siva does not use Supabase; the Supabase version was replaced): views = the public
   counter for /lasda/ (visits); users = the "lasda-new-user" event, sent once per browser (localStorage flag; not on
-  localhost). The pill stays hidden until the counter answers. **Siva to do (free, ~2 min):** sign up at
+  localhost). The pill shows as soon as GoatCounter answers (0 before the first visit), on windows wider than 1205 px. Siva signed up and enabled the counter (2026-12-19; TOTAL.json answers, CORS *). Done: sign up at
   https://www.goatcounter.com/signup with site code `lasda`, then Settings: tick "Allow adding visitor counts on your
   website" (and, for page views instead of visits, Settings → Data collection → untick Sessions). Counts are cached
   up to 4 hours. The dashboard also shows countries, referrers and browsers.
