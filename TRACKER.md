@@ -27,6 +27,10 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 ## Done in the last block (Your brief and What LASDA will do, Steps 3 and 4)
 
+- Follow-up: Minimise / Show on both briefs (remembered per browser; minimised = title + "N lines · all filled in" or
+  "k need an input"), and a Minimise button at the end of 4.4 Advanced. Open question to Siva: the brief shows the
+  researcher's words verbatim (by design); offer a "Tidy my wording" model pass or rely on 4.5 as the model's reading.
+
 - Siva: the inputs were spread out and the 4.4 template's `{{GENERAL_INSTRUCTIONS}}` confused users. Now:
   - 3.4 and 4.4 show **Your brief: what the model receives**: every input in plain words with where it came from
     (2.1, 2.2, 2.3, 3.2-3.4 / 4.1-4.4, More settings) and an Edit button that jumps there, plus "Always done by LASDA".

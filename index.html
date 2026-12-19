@@ -348,6 +348,13 @@
     .brief, .will-do { margin-top: 14px; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
     .will-do { background: var(--surface); }
     .brief-title { margin: 0; font-size: var(--text-base); font-weight: 650; color: var(--text); }
+    .brief-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .brief-head .brief-min { flex: none; min-height: 30px; padding: 3px 12px; font-size: var(--text-sm); }
+    .brief-count { margin: 3px 0 0; font-size: var(--text-sm); color: var(--text-3); }
+    .brief-count.is-missing { color: var(--warn); font-weight: 600; }
+    .brief.is-min .brief-sub, .brief.is-min .brief-list { display: none; }
+    .brief:not(.is-min) .brief-count { display: none; }
+    .adv-min { display: flex; justify-content: flex-end; margin-top: 8px; }
     .brief-sub { margin: 3px 0 0; font-size: var(--text-sm); color: var(--text-3); }
     .brief-list { margin: 10px 0 0; }
     .brief-row { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }
@@ -1024,6 +1031,7 @@
             <button type="button" class="btn-sm btn-ghost" id="resetPromptBtn">Reset to default</button>
           </div>
           <pre id="promptPreview" class="log" style="background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)"></pre>
+          <div class="adv-min"><button type="button" class="btn-ghost btn-sm" id="promptBoxMin">Minimise</button></div>
           </details>
           <details class="setup-tip more-settings">
             <summary>More settings (significance level, random seed, repair attempts)</summary>
@@ -2032,12 +2040,31 @@
   const seesText = () => $("#includeSamples").checked ? "Variable names, types and summaries, and five example rows per file. Never the full data."
     : "Variable names, types and summaries. Never the data itself.";
   const rulesHtml = (rules) => "<ul>" + rules.map((r) => `<li>${esc(r)}</li>`).join("") + "</ul>";
+  // Minimise / Show: the brief folds to its title and a one-line count (remembered in this browser)
+  function briefHead(box, title) {
+    const min = localStorage.getItem("lasda_min_" + box.id) === "1";
+    box.classList.toggle("is-min", min);
+    return `<div class="brief-head">${title}<button type="button" class="btn-ghost btn-sm brief-min" aria-expanded="${!min}"
+      aria-controls="${box.id}">${min ? "Show" : "Minimise"}</button></div>`;
+  }
+  function briefCount(box) {   // shown while minimised: how many lines, and any that still need an input
+    const rows = box.querySelectorAll(".brief-row").length, missing = box.querySelectorAll(".bd.is-missing").length;
+    box.insertAdjacentHTML("beforeend", `<p class="brief-count${missing ? " is-missing" : ""}">${rows} lines${missing ? ` · ${missing} need${missing > 1 ? "" : "s"} an input: click Show` : " · all filled in"}</p>`);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".brief-min");
+    if (!b) return;
+    const box = b.closest(".brief"), min = !box.classList.contains("is-min");
+    localStorage.setItem("lasda_min_" + box.id, min ? "1" : "");
+    renderBriefsNow();
+    box.querySelector(".brief-min").focus();
+  });
   function renderPrepBrief() {
     const box = $("#prepBrief");
     if (!box || $("#prepFlow").hidden) return;
     const ds = S.profile ? S.profile.datasets.filter((x) => !x.error) : [];
     const files = ds.map((x) => `${x.file} (${Number(x.rows).toLocaleString("en-US")} rows, ${(x.columns || []).length} variables)`);
-    box.innerHTML = `<p class="brief-title">Your brief: what the model receives</p>
+    box.innerHTML = briefHead(box, `<p class="brief-title">Your brief: what the model receives</p>`) + `
       <p class="brief-sub">Collected from your inputs. Check it, change any line with Edit, then draft the plan.</p><div class="brief-list">
       ${briefRow("Files", "2.1, Use for preprocessing", files, "filesBox", "", "No file yet: tick Use in 2.1")}
       ${briefRow("Hypotheses and questions", "2.2, so the variables they need are kept", textLines($("#hypotheses").value), "hypotheses", "None given")}
@@ -2046,13 +2073,14 @@
       ${briefRow("Code language", "3.2", LANG_NAME[radio("prepLanguage")] || "Python", "prepLanguage")}
       ${briefRow("What the model sees of the data", "2.1", seesText(), "includeSamples")}
       ${briefRow("Always done by LASDA", "", "", null, "", "", rulesHtml(PREP_RULES))}</div>`;
+    briefCount(box);
   }
   function renderAnalysisBrief() {
     const box = $("#analysisBrief");
     if (!box) return;
     const sel = $("#planData"), data = sel.value && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "";
     const edited = DEFAULT_TEMPLATE && $("#template").value.trim() && $("#template").value !== DEFAULT_TEMPLATE;
-    box.innerHTML = `<p class="brief-title">Your brief: what the model receives</p>
+    box.innerHTML = briefHead(box, `<p class="brief-title">Your brief: what the model receives</p>`) + `
       <p class="brief-sub">Collected from your inputs in Steps 2 and 4. Check it, change any line with Edit, then draft the plan.</p><div class="brief-list">
       ${briefRow("Data", "4.1", data, "planData", "", "No data chosen yet: choose it in 4.1")}
       ${briefRow("Hypotheses and questions", "2.2", textLines($("#hypotheses").value), "hypotheses", "None: the model proposes 2 to 4 questions from the data")}
@@ -2064,13 +2092,17 @@
       ${briefRow("What the model sees of the data", "2.1", seesText(), "includeSamples")}
       ${edited ? briefRow("The model's instruction", "Advanced", "You edited it: your version is used.", "promptBox") : ""}
       ${briefRow("Always done by LASDA", "", "", null, "", "", rulesHtml(ANALYSIS_RULES))}</div>`;
+    briefCount(box);
   }
   var briefTick = false;   // var: renderBriefs may run while the page restores, before this line
   function renderBriefs() {
     if (briefTick) return;
     briefTick = true;
-    requestAnimationFrame(() => { briefTick = false; renderPrepBrief(); renderAnalysisBrief();
-      if (!$("#planEditor").hidden) renderPlanList(); if (!$("#prepPlanEditor").hidden) renderPrepWillDo(); });
+    requestAnimationFrame(() => { briefTick = false; renderBriefsNow(); });
+  }
+  function renderBriefsNow() {
+    renderPrepBrief(); renderAnalysisBrief();
+    if (!$("#planEditor").hidden) renderPlanList(); if (!$("#prepPlanEditor").hidden) renderPrepWillDo();
   }
   ["input", "change"].forEach((t) => document.addEventListener(t, (e) => { if (!e.target.closest || !e.target.closest("#chatPanel, #community")) renderBriefs(); }));
   // Edit: go to the input the line came from (opening a folded part first)
@@ -2959,6 +2991,7 @@
     } catch (e) { $("#promptPreview").textContent = e.message; }
   }
   $("#previewPromptBtn").onclick = previewPrompt;
+  $("#promptBoxMin").onclick = () => { $("#promptBox").open = false; $("#promptBox summary").focus(); };
   $("#resetPromptBtn").onclick = () => { $("#template").value = DEFAULT_TEMPLATE; persist(); };
 
   // ---------- Analysis name, Download Analysis Info, Load Analysis Config ----------
