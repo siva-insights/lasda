@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-18 (Bunny, the help chat on the page)
+Last updated: 2026-12-19 (refine → check → approve in Steps 3 and 4; exact code prompts shown)
 
 ## Where things stand
 
@@ -24,6 +24,21 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
+
+## What the user can change in the prompt the code model gets (state on 2026-12-19)
+
+- CAN change (editable): Box 1 instruction (3.4 / 4.4) and the choices (2.2 hypotheses, 2.3 kinds, 3.3 cleaning,
+  4.3 checks, language, significance, seed); **the refined instruction (3.5 / 4.5 Box 2)**: this text is put word for
+  word into every code prompt ("Your task" in Step 3, "The approved instruction" in Step 4), so editing it changes
+  what the code model is told; the detail cards (4.5 Advanced); suggestions (tick boxes).
+- CANNOT change (read-only, shown under "See the exact prompt(s) sent to the code model"): the system message, LASDA's
+  script header (data loading), the per-part task text, the coding rules (record_result, save_table, no try/except,
+  allowed libraries) and LASDA's fixed analysis rules. Reason: they are what lets LASDA run, check and collect the
+  results; a changed rule can silently break results, the report and the checks.
+- Parts written by LASDA's tested library (most hypotheses in Python/R, descriptive/explore/predictive/prescriptive
+  items) get no prompt at all: they change only through the plan (method, variables, controls).
+- Open question to Siva: should the full prompt be editable (an "Edit the full prompt" option with a warning and
+  "Reset to LASDA's prompt"), or stay read-only with the refined instruction as the one place to change it?
 
 ## Done in the last block (Refine → check → approve, Steps 3 and 4)
 
@@ -359,7 +374,8 @@ the researcher approves; every module validated on simulated data with known ans
 ## Waiting on Siva (not code)
 
 - [x] SPSS: Siva asked for SPSS as a language; built as option (2): Python runs it, LASDA adds analysis.sps.
-- [ ] GoatCounter: sign up at goatcounter.com with site code `lasda` (visitor counts; script already on the page).
+- [x] GoatCounter: signed up with code `lasda`, visitor counts on (2026-12-19).
+- [ ] Decide: editable full code prompt, or read-only with the refined instruction as the place to change it.
 - [ ] Community "Join the conversation": turn on Discussions, create category "Join the conversation", install the
       giscus app, send the `data-category-id` from giscus.app -> put it in `GISCUS.categoryId` in index.html.
 - [ ] Open the Windows helper on a real Windows PC (WebView2 window or the Tk fallback).
