@@ -20,12 +20,10 @@ ANALYSIS_PYTHON_VERSION = "3.12"
 ANALYSIS_PACKAGES = [
     "pandas", "numpy", "scipy", "statsmodels", "matplotlib", "openpyxl", "pyreadstat",
 ]
-# Installed only when a Parquet file is used (it alone is about 125 MB)
-PARQUET_PACKAGE = "pyarrow"
 # Installed only when a predictive analysis is included (about 45 MB)
 # What the helper can do, as one number: the page asks for at least this much and offers an update when the helper is
 # older (raise it whenever the page starts using a new helper endpoint)
-API_LEVEL = 37
+API_LEVEL = 38
 PREDICT_PACKAGE = "scikit-learn"
 DASHBOARD_PACKAGE = "plotly"   # Step 6 dashboards: its plotly.js goes inside each dashboard.html (installed on first use)
 # R packages LASDA installs (base R covers the statistics; these read Excel/SPSS/Stata files)
@@ -41,15 +39,6 @@ ALLOWED_ORIGINS = {
 }
 if os.environ.get("LASDA_EXTRA_ORIGIN"):
     ALLOWED_ORIGINS.add(os.environ["LASDA_EXTRA_ORIGIN"])
-
-# Data files LASDA can read, by analysis language
-SUPPORTED_EXTENSIONS = {
-    "python": {".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav", ".parquet"},
-    "r": {".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav"},
-    "stata": {".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav"},
-}
-ALL_EXTENSIONS = set().union(*SUPPORTED_EXTENSIONS.values())
-
 
 def resource_path(name: str) -> Path:
     """A file bundled next to app.py (or inside the PyInstaller bundle)."""

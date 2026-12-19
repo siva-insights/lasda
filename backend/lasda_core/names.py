@@ -40,7 +40,8 @@ def clean_names(names):
 
 def dataset_name(filename, taken):
     """A short identifier for a data file (used as a variable / frame name)."""
-    stem = filename.rsplit(".", 1)[0]
+    stem = re.sub(r"(\.[A-Za-z0-9]{1,8})?\.gz(ip)?$", "", filename, flags=re.I)   # survey.csv.gz -> survey
+    stem = filename.rsplit(".", 1)[0] if stem == filename else stem
     s = re.sub(r"[^0-9a-z]+", "_", stem.lower()).strip("_") or "data"
     if s[0].isdigit():
         s = "d_" + s

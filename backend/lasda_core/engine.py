@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, prompts, repair, selection
+from . import analysis_info, codegen, formats, prompts, repair, selection
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -586,6 +586,10 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     """Step 3a: the interpretation model plans the preparation from the researcher's words; the code model writes the
     preparation code, and LASDA test-runs and repairs it until it builds the cleaned dataset. Nothing is analysed."""
     info_config = info_config or {}
+    closed = [d["file"] for d in prof["datasets"] if not d.get("error") and language not in formats.languages(d["file"])]
+    if closed:
+        raise RuntimeError(f"{codegen.LANG_LABEL[language]} cannot open {', '.join(closed)} directly. Choose Python in 3.2: the "
+                           "preprocessed data is a CSV file, so Step 4 can still use any language.")
     tool = codegen.spss_python() if language == "spss" else _tool(language, stata_user_path)   # SPSS: None = untested
     names = analysis_info.file_names(info_config.get("analysis_name"))
     if reuse_dir and (Path(reuse_dir) / PREP_DIR / "lasda_log" / "prepare.json").exists():
@@ -2314,8 +2318,9 @@ def _write_readme(run_dir, language, meta, decisions):
 
 def _write_requirements(rep, py):
     script = next((p.read_text(encoding="utf-8", errors="ignore") for p in rep.glob("analysis.py")), "")
+    raw = _load_state(rep.parent / PREP_DIR / "data_profile_raw.json").get("datasets", [])   # what Step 3 has to read
     pkgs = ANALYSIS_PACKAGES + (["scikit-learn"] if "lasda_predict(" in script else []) + \
-        (["pyarrow"] if "read_parquet" in script else [])
+        sorted({formats.PACKAGES[d["ext"]][1] for d in raw if d.get("ext") in formats.PACKAGES})
     code = ("import importlib.metadata as m\n"
             f"for p in {pkgs!r}:\n"
             "    try: print(f'{p}=={m.version(p)}')\n"

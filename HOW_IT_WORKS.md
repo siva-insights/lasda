@@ -80,6 +80,7 @@ changing it makes Ollama reload the model, which is slow and can hang. After a p
 | `helper.html` | The helper's own window |
 | `backend/app.py` | Every endpoint the page calls (`/prep/generate`, `/analysis/apply`, `/dashboard/build`, `/assistant/ask`, ...) and the app window |
 | `lasda_core/engine.py` | The steps above: generate, apply, repair, results, report, resume |
+| `lasda_core/formats.py` | Every data format LASDA reads, which language can load it, files inside .zip/.tar/.gz (`data.zip/survey.csv`), and the reading helpers put into the scripts. The original archive is read; nothing is unpacked into the data folder |
 | `lasda_core/codegen.py` | The fixed script parts LASDA writes itself (data loading, `save_table`, `record_result`), running scripts in each language |
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |
@@ -130,6 +131,11 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 - **The Mac download says "LASDA Helper is damaged and can't be opened"**: the file is fine; macOS says this about
   apps without a paid Apple developer signature. Click Cancel (not Move to Trash), then run in Terminal
   `xattr -dr com.apple.quarantine ~/Downloads/LASDA\ Helper.app` and open it again (the opening tip in Step 1.1).
+- **Which data files can LASDA read? My file is not in the list**: CSV, TSV, text, Excel (.xlsx, .xls, .xlsm), .ods, Stata
+  .dta, SPSS .sav/.zsav/.por, SAS .sas7bdat/.xpt, R .rds/.RData, JSON, Parquet, Feather, also inside .zip, .tar, .tar.gz and
+  .gz. Not .rar, .7z or password-protected archives: unpack those first (the list says which and why). Of an Excel
+  workbook only the first sheet is read. Python reads every format, R most; Stata and SPSS code cannot look inside
+  archives: choose Python in 3.2, Step 4 can still use any language.
 - **"Cannot reach the LASDA Helper"**: the app is not running. Open the LASDA Helper (Step 1.1). On a Mac, the
   first time it may need the Terminal command in the opening tip. If the browser blocks the page from talking to it
   (Safari can), open http://localhost:8765 instead: the same page, served by the helper.

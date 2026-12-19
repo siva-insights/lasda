@@ -32,7 +32,9 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
    and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
    never changes approved code, it only flags problems). Click Validate setup.
-2. **Data & hypotheses.** 2.1 *Select data*: name the analysis, point LASDA at a folder; each file has a **Data view**
+2. **Data & hypotheses.** 2.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
+   CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; first sheet), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
+   (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**
    (the first 500 rows, header fixed while scrolling) and a **Variable view** (types, missing values, summaries). The
    model sees only the variable description and, if you allow it, five example rows; never the data files.
    2.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the

@@ -8,8 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .config import ALL_EXTENSIONS
-from .env_manager import analysis_python
+from . import formats
+from .env_manager import analysis_python, ensure_format_support
 from .jobs import _no_window
 from .names import clean_names, dataset_name
 
@@ -17,9 +17,10 @@ MAX_PROFILE_ROWS = 200_000  # very large files are profiled from their first row
 
 PROFILE_SCRIPT = r'''
 import csv, json, math, sys, warnings
+from pathlib import Path
 import pandas as pd
 warnings.filterwarnings("ignore")
-args = json.load(open(sys.argv[1], encoding="utf-8"))
+''' + formats.UNPACK_PY + formats.JSON_PY + formats.RDATA_PY + r'''args = json.load(open(sys.argv[1], encoding="utf-8"))
 MAX_ROWS = args["max_rows"]
 
 def sniff(path):
@@ -33,16 +34,16 @@ def sniff(path):
     try:
         delim = csv.Sniffer().sniff(head.split("\n", 1)[0] + "\n", delimiters=",\t;|").delimiter
     except Exception:
-        delim = "\t" if path.lower().endswith(".tsv") else ","
+        delim = "\t" if path.lower().endswith((".tsv", ".tab")) else ","
     return enc, delim
 
 def load(path, ext):
     meta = {"labels": {}}
-    if ext in (".csv", ".tsv", ".txt"):
+    if ext in (".csv", ".tsv", ".tab", ".txt"):
         enc, delim = sniff(path)
         meta.update(encoding="latin1" if enc == "latin-1" else "utf-8", delimiter=delim)
         df = pd.read_csv(path, sep=delim, encoding=enc, nrows=MAX_ROWS + 1, low_memory=False)
-    elif ext == ".xlsx":
+    elif ext in (".xlsx", ".xlsm", ".xls", ".ods"):
         xl = pd.ExcelFile(path)
         meta["sheets"] = xl.sheet_names
         df = xl.parse(xl.sheet_names[0], nrows=MAX_ROWS + 1)
@@ -50,13 +51,20 @@ def load(path, ext):
         with pd.io.stata.StataReader(path) as r:
             meta["labels"] = r.variable_labels()
         df = pd.read_stata(path, convert_categoricals=False)
-    elif ext == ".sav":
+    elif ext in (".sav", ".zsav", ".por", ".sas7bdat", ".xpt"):
         import pyreadstat
-        df, m = pyreadstat.read_sav(path, row_limit=MAX_ROWS + 1)
+        read = {".por": "read_por", ".sas7bdat": "read_sas7bdat", ".xpt": "read_xport"}.get(ext, "read_sav")
+        df, m = getattr(pyreadstat, read)(path, row_limit=MAX_ROWS + 1)
         meta["labels"] = m.column_names_to_labels or {}
         meta["value_labels"] = {k: {str(a): b for a, b in v.items()} for k, v in (m.variable_value_labels or {}).items()}
     elif ext == ".parquet":
         df = pd.read_parquet(path)
+    elif ext == ".feather":
+        df = pd.read_feather(path)
+    elif ext in (".json", ".jsonl", ".ndjson"):
+        df = read_json_table(path)
+    elif ext in (".rds", ".rdata", ".rda"):
+        df = read_r_table(path, ext == ".rds")
     else:
         raise ValueError("unsupported file type " + ext)
     truncated = len(df) > MAX_ROWS
@@ -91,8 +99,9 @@ def kind(s):
 
 out = []
 for spec in args["files"]:
-    path, ext = spec["path"], spec["ext"]
+    ext = spec["ext"]
     try:
+        path = str(unpack(spec["path"], spec["member"])) if spec["packed"] else spec["path"]
         df, meta, truncated = load(path, ext)
     except Exception as e:
         out.append({"file": spec["file"], "error": f"{type(e).__name__}: {e}"})
@@ -128,7 +137,7 @@ json.dump(out, open(sys.argv[2], "w", encoding="utf-8"))
 
 ROWS_SCRIPT = PROFILE_SCRIPT.split("def num(x):")[0] + r'''
 spec = args["files"][0]
-df, meta, truncated = load(spec["path"], spec["ext"])
+df, meta, truncated = load(str(unpack(spec["path"], spec["member"])) if spec["packed"] else spec["path"], spec["ext"])
 df = df.head(MAX_ROWS)
 rows = [[None if v is None else str(v)[:80] for v in r] for r in df.astype(object).where(df.notna(), None).values.tolist()]
 json.dump({"rows": rows}, open(sys.argv[2], "w", encoding="utf-8"))
@@ -141,13 +150,12 @@ def rows(folder, file, n=500):
     if not py:
         raise RuntimeError("LASDA's Python environment is not installed. Finish Step 1 first.")
     folder = Path(folder).expanduser().resolve()
-    f = folder / file
-    if not f.is_file() or f.parent != folder:
-        raise ValueError(f"Not a file in the chosen folder: {file}")
+    spec = formats.check(folder, file)
+    ensure_format_support([spec["ext"]])
     with tempfile.TemporaryDirectory() as tmp:
         script, args_f, out_f = Path(tmp) / "rows.py", Path(tmp) / "args.json", Path(tmp) / "out.json"
         script.write_text(ROWS_SCRIPT, encoding="utf-8")
-        args_f.write_text(json.dumps({"files": [{"file": file, "path": str(f), "ext": f.suffix.lower()}], "max_rows": int(n)}),
+        args_f.write_text(json.dumps({"files": [spec], "max_rows": int(n)}),
                           encoding="utf-8")
         r = subprocess.run([py, "-I", str(script), str(args_f), str(out_f)], capture_output=True, text=True,
                            timeout=600, **_no_window())
@@ -160,11 +168,8 @@ def scan_folder(folder):
     p = Path(folder).expanduser()
     if not p.is_dir():
         raise ValueError(f"Folder not found: {folder}")
-    files = []
-    for f in sorted(p.iterdir()):
-        if f.is_file() and f.suffix.lower() in ALL_EXTENSIONS and not f.name.startswith(("~$", ".")):
-            files.append({"file": f.name, "ext": f.suffix.lower(), "size_bytes": f.stat().st_size})
-    return {"folder": str(p.resolve()), "files": files}
+    files, notes = formats.scan(p)
+    return {"folder": str(p.resolve()), "files": files, "notes": notes}
 
 
 def profile(folder, files):
@@ -172,15 +177,8 @@ def profile(folder, files):
     if not py:
         raise RuntimeError("LASDA's Python environment is not installed. Finish Step 1 first.")
     folder = Path(folder).expanduser().resolve()
-    if any(n.lower().endswith(".parquet") for n in files):
-        from .env_manager import ensure_parquet_support
-        ensure_parquet_support()
-    specs = []
-    for name in files:
-        f = folder / name
-        if not f.is_file() or f.parent != folder:
-            raise ValueError(f"Not a file in the chosen folder: {name}")
-        specs.append({"file": name, "path": str(f), "ext": f.suffix.lower()})
+    specs = [formats.check(folder, name) for name in files]
+    ensure_format_support([x["ext"] for x in specs])
     with tempfile.TemporaryDirectory() as tmp:
         script, args_f, out_f = Path(tmp) / "profile.py", Path(tmp) / "args.json", Path(tmp) / "out.json"
         script.write_text(PROFILE_SCRIPT, encoding="utf-8")
@@ -192,7 +190,8 @@ def profile(folder, files):
         result = json.loads(out_f.read_text(encoding="utf-8"))
     taken = set()
     for d in result:
-        d["dataset"] = dataset_name(d["file"], taken)
+        d["dataset"] = dataset_name(d["file"].rsplit("/", 1)[-1], taken)   # data.zip/survey.csv -> survey
+        d["languages"] = formats.languages(d["file"])
         if "columns" in d:
             for c, clean in zip(d["columns"], clean_names([c["original"] for c in d["columns"]])):
                 c["name"] = clean

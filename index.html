@@ -804,7 +804,7 @@
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
           <h2 id="step2Title">Data &amp; hypotheses</h2>
-          <p class="panel-desc">Choose your data (CSV, TSV, Excel, Stata .dta, SPSS .sav, Parquet) and look at it, then say what you want to know.</p>
+          <p class="panel-desc">Choose your data (CSV, Excel, Stata, SPSS, SAS, R, JSON, Parquet and more, also inside .zip or .gz files) and look at it, then say what you want to know.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Analysis Config</button>
@@ -840,7 +840,7 @@
             <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples"> Show the model five example rows per file</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is showing example rows?">?<span class="tooltip-text" role="tooltip">Lets the model see the first five rows of each file, which helps it understand codes and formats. Off: it sees only variable names, types and summaries. With a cloud model these rows are sent to the provider.</span></span>
           </div>
         </div>
-        <div id="dataNote" class="note"></div>
+        <div id="dataNote" class="note" style="white-space:pre-line"></div>
         <div id="profileBox"></div>
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.2</span>Hypotheses and questions</h3>
@@ -1415,7 +1415,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 37;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 38;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1674,7 +1674,6 @@
   }
 
   // ---------- Step 2 ----------
-  const SUPPORTED = { python: [".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav", ".parquet"], r: [".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav"], stata: [".csv", ".tsv", ".txt", ".xlsx", ".dta", ".sav"] };
   const size = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
   async function browse() {
     try {
@@ -1689,12 +1688,11 @@
     try {
       const d = await api("/data/scan", { folder });
       $("#folder").value = d.folder; persist();
-      if (!d.files.length) { $("#filesBox").hidden = true; setNote($("#dataNote"), "No data files LASDA can read were found in this folder.", "warn"); return; }
-      const ok = SUPPORTED.python;
+      const notes = (d.notes || []).join("\n");   // files LASDA sees but cannot use, and why
+      if (!d.files.length) { $("#filesBox").hidden = true; setNote($("#dataNote"), "No data files LASDA can read were found in this folder." + (notes ? "\n" + notes : ""), "warn"); return; }
       $("#filesBody").innerHTML = d.files.map((f) => {
-        const supported = ok.includes(f.ext);
-        const dis = supported ? "" : "disabled";
-        return `<tr><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" ${dis} aria-label="Preview ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${supported ? "" : ' <span class="badge warn">not readable</span>'}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" ${dis} aria-label="Use ${esc(f.file)} for preprocessing and analysis"></td></tr>`;
+        const top = f.file.split("/")[0], where = !f.packed ? "" : f.file.includes("/") ? ` in ${esc(top.split(".").pop().toUpperCase())}` : " (GZ)";
+        return `<tr><td class="col-select"><input type="checkbox" data-col="preview" value="${esc(f.file)}" aria-label="Preview ${esc(f.file)}"></td><td>${esc(f.file)}</td><td>${esc(f.ext.slice(1).toUpperCase())}${where}</td><td>${size(f.size_bytes)}</td><td class="col-select"><input type="checkbox" data-col="use" value="${esc(f.file)}" aria-label="Use ${esc(f.file)} for preprocessing and analysis"></td></tr>`;
       }).join("");
       $("#filesBox").hidden = false;
       // Both columns start empty: the user decides what to work with and what to look at
@@ -1706,7 +1704,7 @@
       }));
       $("#allPreview").checked = false; $("#allUse").checked = false; $("#allPreview").indeterminate = false; $("#allUse").indeterminate = false;
       S.profile = null; S.previewProfile = null; $("#profileBox").innerHTML = ""; fillAsIsFiles(); refreshDataChoices();
-      setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with, and \"Preview\" to look at a file.", "progress");
+      setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with, and \"Preview\" to look at a file." + (notes ? "\nNot listed:\n" + notes : ""), notes ? "warn" : "progress");
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
   }
   async function loadProfile() {
@@ -1757,6 +1755,7 @@
     $("#profileBox").innerHTML = d.datasets.filter((x) => !x.error).map((x) => `
       <details class="dataset-card" open>
         <summary><span class="token">${esc(x.dataset)}</span> ${esc(x.file)} <span class="muted" style="font-weight:400">· ${x.rows.toLocaleString()} rows · ${x.columns.length} columns${x.truncated ? " · previewed from the first 200,000 rows" : ""}</span></summary>
+        ${(x.sheets || []).length > 1 ? `<div class="note is-warn">This workbook has ${x.sheets.length} sheets. LASDA reads the first one, “${esc(x.sheets[0])}”. To use another sheet, save it as its own file.</div>` : ""}
         <div class="preview-tools"><input type="search" class="var-search" placeholder="Find a variable" aria-label="Find a variable in ${esc(x.file)}">
         <div class="view-switch" role="group" aria-label="View of ${esc(x.file)}">
           <button type="button" class="btn-sm" data-view="data" data-file="${esc(x.file)}" aria-pressed="false">Data view</button>
@@ -2379,8 +2378,8 @@
     prep = prep && prep.combine !== undefined ? prep : S.prepApproved || readPrep();
     S.prepApproved = prep;
     const lang = radio("prepLanguage");
-    const parquet = S.profile.datasets.filter((x) => !x.error && x.ext === ".parquet");
-    if (lang !== "python" && parquet.length) { alert(`${LANG_NAME[lang]} cannot read Parquet files (${parquet.map((x) => x.file).join(", ")}). Choose Python for the preprocessing.`); return; }
+    const closed = S.profile.datasets.filter((x) => !x.error && x.languages && !x.languages.includes(lang)).map((x) => x.file);
+    if (closed.length) { alert(`${LANG_NAME[lang]} cannot open ${closed.join(", ")} directly. Choose Python in 3.2: the preprocessed data is a CSV file, so Step 4 can still use any language.`); return; }
     const reuse = $("#overwrite").checked && S.prepGen && !S.prepGen.skipped ? S.prepGen.run_dir : "";   // overwrite: same folder
     S.prepGen = null; S.prep = null; resetPrepared();
     $("#pgenWait").hidden = true;

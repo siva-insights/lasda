@@ -13,6 +13,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from . import formats
 from .config import IS_MAC, IS_WINDOWS, LASDA_VERSION
 from .jobs import run_streamed
 
@@ -229,24 +230,33 @@ def _py_header(prof, model, seed, alpha, stamp):
         "    return pd.DataFrame(rows)",
         "# The LASDA test library (lasda_tests.py, next to this script): tested functions for the common models",
         LIBRARY_LOAD,
+        *formats.python_helpers(_datasets(prof)).splitlines(),
         "",
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
     for d in _datasets(prof):
-        path = f'DATA_DIR / {_q(d["file"])}'
+        top, member, _, packed = formats.source(d["file"])
+        path = f"DATA_DIR / {_q(top)}"
+        if packed:
+            path = f"unpack({path}{', ' + _q(member) if member else ''})"
         name, ext = d["dataset"], d["ext"]
-        if ext in (".csv", ".tsv", ".txt"):
+        if ext in formats.TEXT:
             enc = "utf-8-sig" if d.get("encoding", "utf-8") == "utf-8" else "latin-1"
             L.append(f"{name} = pd.read_csv({path}, sep={_q(d.get('delimiter', ','))}, encoding={_q(enc)}, low_memory=False)")
-        elif ext == ".xlsx":
+        elif ext in formats.EXCEL + (".ods",):
             L.append(f"{name} = pd.read_excel({path}, sheet_name=0)")
         elif ext == ".dta":
             L.append(f"{name} = pd.read_stata({path}, convert_categoricals=False)")
-        elif ext == ".sav":
+        elif ext in formats.SPSS + (".por", ".sas7bdat", ".xpt"):
+            read = {".por": "read_por", ".sas7bdat": "read_sas7bdat", ".xpt": "read_xport"}.get(ext, "read_sav")
             L.append("import pyreadstat")
-            L.append(f"{name}, _meta_{name} = pyreadstat.read_sav(str({path}))")
-        elif ext == ".parquet":
-            L.append(f"{name} = pd.read_parquet({path})")
+            L.append(f"{name}, _meta_{name} = pyreadstat.{read}(str({path}))")
+        elif ext in formats.ARROW:
+            L.append(f"{name} = pd.read_{ext[1:]}({path})")
+        elif ext in formats.JSON:
+            L.append(f"{name} = read_json_table({path})")
+        elif ext in formats.R_DATA:
+            L.append(f"{name} = read_r_table({path}, {ext == '.rds'})")
         L.append(f"{name}.columns = {[c['name'] for c in d['columns']]!r}")
         for c in _date_columns(d):
             L.append(f'{name}["{c}"] = pd.to_datetime({name}["{c}"], errors="coerce")')
@@ -338,22 +348,29 @@ def _r_header(prof, model, seed, alpha, stamp):
         "}",
         "# The LASDA test library (lasda_tests.R, next to this script): tested functions for the common models",
         'source("lasda_tests.R")',
+        *"\n".join(formats.r_helpers(_datasets(prof))).splitlines(),
         "",
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
     for d in _datasets(prof):
-        path = f'file.path(DATA_DIR, {_q(d["file"])})'
+        top, member, _, packed = formats.source(d["file"])
+        path = f"file.path(DATA_DIR, {_q(top)})"
+        if packed:
+            path = f"unpack({path}{', ' + _q(member) if member else ''})"
         name, ext = d["dataset"], d["ext"]
-        if ext in (".csv", ".tsv", ".txt"):
+        if ext in formats.TEXT:
             enc = "UTF-8-BOM" if d.get("encoding", "utf-8") == "utf-8" else "latin1"
             L.append(f"{name} <- read.csv({path}, sep = {_q(d.get('delimiter', ','))}, fileEncoding = {_q(enc)}, "
                      "check.names = FALSE, stringsAsFactors = FALSE)")
-        elif ext == ".xlsx":
+        elif ext in formats.EXCEL:
             L.append(f"{name} <- as.data.frame(readxl::read_excel({path}, sheet = 1))")
         elif ext == ".dta":
             L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::read_dta({path})))")
-        elif ext == ".sav":
-            L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::read_sav({path})))")
+        elif ext in formats.SPSS + (".por", ".sas7bdat", ".xpt"):
+            read = {".por": "read_por", ".sas7bdat": "read_sas", ".xpt": "read_xpt"}.get(ext, "read_sav")
+            L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::{read}({path})))")
+        elif ext in formats.R_DATA:
+            L.append(f"{name} <- read_r_table({path})")
         cols = ", ".join(_q(c["name"]) for c in d["columns"])
         L.append(f"names({name}) <- c({cols})")
         for c in _date_columns(d):
@@ -406,12 +423,12 @@ def _stata_header(prof, model, seed, alpha, stamp):
     for i, d in enumerate(ds):
         path = f'"$DATA_DIR/{d["file"]}"'
         ext = d["ext"]
-        if ext in (".csv", ".tsv", ".txt"):
+        if ext in formats.TEXT:
             delim = "tab" if d.get("delimiter") == "\t" else f'"{d.get("delimiter", ",")}"'
             enc = "utf-8" if d.get("encoding", "utf-8") == "utf-8" else "latin1"
             load = (f"import delimited using {path}, delimiters({delim}) varnames(nonames) rowrange(2) "
                     f"encoding(\"{enc}\") clear")
-        elif ext == ".xlsx":
+        elif ext in (".xlsx", ".xls"):
             load = f"import excel using {path}, cellrange(A2) clear"
         elif ext == ".dta":
             load = f"use {path}, clear"
@@ -445,7 +462,7 @@ def _spss_header(prof, model, seed, alpha, stamp):
         path = _spss_q("data_dir/" + d["file"])
         ext, name = d["ext"], d["dataset"]
         cols = d["columns"]
-        if ext in (".csv", ".tsv", ".txt"):
+        if ext in formats.TEXT:
             delim = "\\t" if d.get("delimiter") == "\t" else d.get("delimiter", ",")
             enc = "UTF8" if d.get("encoding", "utf-8") == "utf-8" else "Locale"
             fmt = lambda c: "F12.4" if c.get("mean") is not None or c.get("kind") in ("numeric", "integer (few values)") else "A255"   # noqa: E731
@@ -514,9 +531,9 @@ def _excel_letters(n):
 def _stata_old_names(d):
     """The names Stata gives the columns right after import, in file order."""
     n = len(d["columns"])
-    if d["ext"] in (".csv", ".tsv", ".txt"):
+    if d["ext"] in formats.TEXT:
         return [f"v{i}" for i in range(1, n + 1)]
-    if d["ext"] == ".xlsx":
+    if d["ext"] in (".xlsx", ".xls"):
         return _excel_letters(n)
     return [c["original"] for c in d["columns"]]
 

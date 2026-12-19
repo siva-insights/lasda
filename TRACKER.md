@@ -25,7 +25,18 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (one error at a time, Fix this error in Steps 3 and 4)
+## Done in the last block (zip, gz and more data formats)
+
+- Siva: .zip / .gz were not read. Now files inside .zip, .tar, .tar.gz and .gz(ip) are listed as `data.zip/survey.csv` and read from
+  the original archive (temporary folder; the data folder is not touched), in preview, Python and R code. New formats:
+  .xls .xlsm .ods .sas7bdat .xpt .por .zsav .rds .RData .json .jsonl .feather .tab. xlrd, odfpy, rdata (MIT; not pyreadr, AGPL)
+  and pyarrow install on first use. One table in `formats.py`; the page gets each file's languages from the helper.
+- Files LASDA cannot use are named with the reason (.rar, .7z, password, broken, nothing inside).
+- The preview says when a workbook has more sheets (only the first is read). requirements.txt now also lists what the
+  preprocessing script needs. API_LEVEL = 38. 139 tests.
+- Offered: choose the Excel sheet (each sheet as its own row in the Step 2 list).
+
+## Block before (one error at a time, Fix this error in Steps 3 and 4)
 
 - Siva's run "test2" (survey.csv, qwen2.5-coder:7b) failed after 4 attempts / 150 s. Causes: the interpretation model
   completed a column name that Stata cuts at 32 letters and nothing checked the Step 3 plan's names; the prompt

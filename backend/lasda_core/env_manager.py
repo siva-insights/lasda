@@ -11,7 +11,8 @@ from pathlib import Path
 
 import requests
 
-from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, DASHBOARD_PACKAGE, IS_MAC, IS_WINDOWS, PARQUET_PACKAGE, PREDICT_PACKAGE,
+from . import formats
+from .config import (ANALYSIS_PACKAGES, ANALYSIS_PYTHON_VERSION, APP_DIR, DASHBOARD_PACKAGE, IS_MAC, IS_WINDOWS, PREDICT_PACKAGE,
                      PYTHON_ENV_DIR, R_PACKAGES, TOOLS_DIR)
 from .jobs import _no_window, run_streamed
 
@@ -145,9 +146,10 @@ def _ensure_package(module, package, what):
         raise RuntimeError(f"Could not install {what} support:\n" + out[-800:])
 
 
-def ensure_parquet_support():
-    """Install pyarrow into the analysis Python the first time a Parquet file is used."""
-    _ensure_package("pyarrow", PARQUET_PACKAGE, "Parquet")
+def ensure_format_support(exts):
+    """Install what a file format needs the first time it is used (Parquet's pyarrow alone is about 125 MB)."""
+    for module, package, what in sorted({formats.PACKAGES[e] for e in exts if e in formats.PACKAGES}):
+        _ensure_package(module, package, what)
 
 
 def ensure_predict_support():

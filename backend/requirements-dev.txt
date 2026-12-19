@@ -9,3 +9,9 @@ matplotlib
 scikit-learn
 openpyxl
 plotly
+# the data formats (tests/test_formats.py)
+pyreadstat
+pyarrow
+odfpy
+rdata
+xlrd

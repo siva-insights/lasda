@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, assistant, codegen, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, assistant, codegen, components, dashboard, engine, env_manager, formats, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -365,7 +365,7 @@ def browse_folder():
 @app.post("/browse-file", dependencies=guard)
 def browse_file():
     """Pick one data file (Step 4: a cleaned file the researcher already has)."""
-    exts = ["csv", "tsv", "txt", "xlsx", "dta", "sav", "parquet"]
+    exts = sorted({e[1:] for e in formats.ALL} | {"gz", "gzip", "tgz", "zip", "tar"})
     try:
         if IS_MAC:
             types = ", ".join(f'"{e}"' for e in exts)
@@ -386,9 +386,18 @@ def browse_file():
     if not path:
         return {"path": None}
     f = Path(path)
-    if f.suffix.lower().lstrip(".") not in exts:
-        _fail("LASDA reads CSV, TSV, TXT, Excel (.xlsx), Stata (.dta), SPSS (.sav) and Parquet files.")
-    return {"path": str(f), "folder": str(f.parent), "file": f.name}
+    name = f.name
+    if name.lower().endswith(formats.ARCHIVES):   # one data file inside: that one; several: the Step 2 list shows them all
+        try:
+            inside = [n for n, _ in formats.members(f)]
+        except ValueError as e:
+            _fail(f"{name}: {e}.")
+        if len(inside) > 1:
+            _fail(f"{name} holds {len(inside)} data files. Choose its folder in Step 2 and tick the file you need.")
+        name = f"{name}/{inside[0]}"
+    elif formats.source(name)[2] not in formats.ALL:
+        _fail(f"LASDA reads {formats.IN_WORDS}.")
+    return {"path": str(f), "folder": str(f.parent), "file": name}
 
 
 class ScanRequest(BaseModel):
