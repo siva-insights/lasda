@@ -27,6 +27,14 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 ## Done in the last block (LASDA Helper chat)
 
+- Follow-up 3: Bunny redrawn higher in its circle, ears popping out above it (the SVG is taller than the button; a
+  clip keeps the body inside the circle). Nine moods, set by `data-mood` on #chatButton (CSS shows each mood's parts):
+  hello, cool (sunglasses), think (thought cloud), carrot (munching), wink (sparkle), analyse (glasses + magnifier
+  with bars; also while answering), party (hat + confetti; answer ready while minimised), oops (sweat drop; when an
+  error box is showing), sleep (droopy ears, Zzz; after 2 idle minutes, wakes on any input). One mood + greeting
+  every 4.5 s while minimised; each mood's animation is short; reduced motion = still poses. The chat header's
+  avatar wears the analyse glasses while Bunny answers.
+
 - Follow-up 2: opening Bunny no longer shifts the page (the chat floats over the right corner; layout checked equal
   at 800-1440 px). The close button is now Minimise (the chat is kept); an answer that arrives while minimised shows
   "Your answer is ready!" in the bubble, a red dot and a matching button name. Search: each numbered part of a step

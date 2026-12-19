@@ -453,30 +453,68 @@
     .list-title { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 2px; font-weight: 650; }
     .footer { margin-top: 32px; font-size: var(--text-sm); color: var(--text-4); text-align: center; }
     /* ---------- Chat: answers questions about LASDA from LASDA's own documentation and code ---------- */
-    #chatLauncher { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    #chatLauncher { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 24px; }
     #chatLauncher[hidden] { display: none; }
     #chatBubble { position: relative; padding: 6px 12px; background: var(--surface); color: var(--text-2); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 20px -8px rgba(16, 24, 40, 0.25); font-size: var(--text-sm); font-weight: 600; cursor: pointer; user-select: none; }
     #chatBubble::after { content: ""; position: absolute; right: 24px; bottom: -6px; width: 10px; height: 10px; background: var(--surface); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg); }
     /* The greeting changes every few seconds: it dims briefly rather than blanking, so the bubble is never empty */
     #chatBubbleText { display: inline-block; min-width: 9.5em; text-align: center; transition: opacity 200ms var(--ease-out); }
     #chatBubbleText.fading { opacity: 0.3; transition-duration: 140ms; }
-    #chatButton { width: 66px; height: 66px; min-height: 66px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06); display: flex; align-items: center; justify-content: center; overflow: hidden; transition: transform 140ms var(--ease-out); }
+    #chatButton { position: relative; width: 66px; height: 66px; min-height: 66px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06); overflow: visible; transition: transform 140ms var(--ease-out); }
     #chatButton:active { transform: scale(0.96); }
     @media (hover: hover) and (pointer: fine) { #chatButton:hover { background: var(--accent-soft-2); border-color: #fff; box-shadow: 0 8px 22px -4px rgba(16, 24, 40, 0.34), 0 0 0 1px rgba(16, 24, 40, 0.08); } }
     #chatButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    /* Bunny says hello on arrival: a hop, an ear wave, a blink and a nose twitch, twice, then rests (no endless motion) */
-    .bunny-body { transform-box: fill-box; transform-origin: 50% 100%; animation: bunnyHop 9s var(--ease-out) 1.2s 2 both; }
-    .bunny-ear-left { transform-box: fill-box; transform-origin: 60% 95%; animation: bunnyEarWave 9s ease-in-out 2.4s 2 both; }
-    .bunny-ear-right { transform-box: fill-box; transform-origin: 40% 95%; animation: bunnyEarFlop 9s ease-in-out 4.2s 2 both; }
-    .bunny-eyes { transform-box: fill-box; transform-origin: center; animation: bunnyBlink 6s 1s 3 both; }
-    .bunny-nose { transform-box: fill-box; transform-origin: 50% 30%; animation: bunnyNose 4.5s ease-in-out 0.6s 4 both; }
-    @keyframes bunnyHop { 0%, 16%, 100% { transform: translateY(0) scale(1, 1); } 3% { transform: translateY(1px) scale(1.04, 0.95); } 7% { transform: translateY(-4px) scale(0.98, 1.03); } 11% { transform: translateY(0) scale(1.03, 0.97); } 13.5% { transform: translateY(0) scale(1, 1); } }
-    @keyframes bunnyEarWave { 0%, 20%, 100% { transform: rotate(0deg); } 5% { transform: rotate(-14deg); } 10% { transform: rotate(6deg); } 15% { transform: rotate(-8deg); } }
-    @keyframes bunnyEarFlop { 0%, 22%, 100% { transform: rotate(0deg); } 6% { transform: rotate(28deg); } 16% { transform: rotate(28deg); } }
-    @keyframes bunnyBlink { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(0.1); } }
-    @keyframes bunnyNose { 0%, 70%, 100% { transform: translateY(0) scale(1); } 75% { transform: translateY(-0.6px) scale(1.06); } 80% { transform: translateY(0) scale(1); } 85% { transform: translateY(-0.6px) scale(1.06); } 90% { transform: translateY(0) scale(1); } }
-    @media (prefers-reduced-motion: reduce) { .bunny-body, .bunny-ear-left, .bunny-ear-right, .bunny-eyes, .bunny-nose { animation: none; } #chatBubbleText { transition: none; } }
+    /* Bunny sits in the circle with its ears (and hats, thoughts, Zzz) above it */
+    #chatButton svg.bunny { position: absolute; left: -3px; bottom: -3px; width: 66px; height: 88px; overflow: visible; pointer-events: none; }
+    /* Moods: data-mood on the button (or the chat header's avatar) shows that mood's parts */
+    .bunny .acc { display: none; }
+    [data-mood="sleep"] .bunny .b-eyes, [data-mood="cool"] .bunny .b-eyes, [data-mood="wink"] .bunny .eye-r { display: none; }
+    [data-mood="sleep"] .bunny .acc-sleep, [data-mood="sleep"] .bunny .acc-zzz, [data-mood="wink"] .bunny .acc-wink, [data-mood="oops"] .bunny .acc-oops,
+    [data-mood="cool"] .bunny .acc-cool, [data-mood="analyse"] .bunny .acc-analyse, [data-mood="analyse"] .bunny .acc-glass,
+    [data-mood="carrot"] .bunny .acc-carrot, [data-mood="party"] .bunny .acc-party, [data-mood="think"] .bunny .acc-think { display: inline; }
+    #chatButton .bunny g, #chatButton .bunny text, #chatButton .bunny path { transform-box: fill-box; }
+    #chatButton .b-all { transform-origin: 50% 100%; }
+    #chatButton .b-ear-l, #chatButton .b-ear-r { transform-origin: 50% 100%; transition: transform 700ms var(--ease-out); }
+    #chatButton .b-eyes, #chatButton .b-spark, #chatButton .b-confetti { transform-origin: center; }
+    #chatButton[data-mood="sleep"] .b-ear-l { transform: rotate(-30deg); }
+    #chatButton[data-mood="sleep"] .b-ear-r { transform: rotate(32deg); }
+    #chatButton[data-mood="think"] .b-eyes { transform: translate(0.8px, -0.9px); }
+    #chatButton[data-mood="hello"] .b-all { animation: bunnyHop 1.4s var(--ease-out) 0.2s 1 both; }
+    #chatButton[data-mood="hello"] .b-ear-l { animation: bunnyEarWave 1.6s ease-in-out 0.6s 1 both; }
+    #chatButton[data-mood="hello"] .b-eyes, #chatButton[data-mood="carrot"] .b-eyes { animation: bunnyBlink 3s 1.2s 1 both; }
+    #chatButton[data-mood="cool"] .b-all { animation: bunnyGroove 1.1s ease-in-out 3 both; }
+    #chatButton[data-mood="cool"] .b-shine { animation: bunnyShine 1.4s ease-in-out 0.3s 2 both; }
+    #chatButton[data-mood="analyse"] .b-eyes { animation: bunnyScan 2s ease-in-out infinite; }
+    #chatButton[data-mood="analyse"] .b-lens { animation: bunnyLens 2s ease-in-out infinite; }
+    #chatButton[data-mood="think"] .b-cloud { animation: bunnyFloat 1.8s ease-in-out 2 both; }
+    #chatButton[data-mood="carrot"] .b-carrot { animation: bunnyMunch 0.45s ease-in-out 7 both; }
+    #chatButton[data-mood="wink"] .b-spark { animation: bunnyTwinkle 0.9s ease-in-out 3 both; }
+    #chatButton[data-mood="sleep"] .b-all { animation: bunnyBreathe 3s ease-in-out 4 both; }
+    #chatButton[data-mood="sleep"] .b-z1 { animation: bunnyZ 2.4s ease-out 0s 4 both; }
+    #chatButton[data-mood="sleep"] .b-z2 { animation: bunnyZ 2.4s ease-out 0.8s 4 both; }
+    #chatButton[data-mood="sleep"] .b-z3 { animation: bunnyZ 2.4s ease-out 1.6s 4 both; }
+    #chatButton[data-mood="party"] .b-all { animation: bunnyHop 0.9s var(--ease-out) 2 both; }
+    #chatButton[data-mood="party"] .b-confetti { animation: bunnyPop 1.1s ease-out 2 both; }
+    #chatButton[data-mood="oops"] .b-drop { animation: bunnyDrip 1.5s ease-in 3 both; }
+    #chatButton[data-mood="oops"] .b-all { animation: bunnyShake 0.5s ease-in-out 2 both; }
+    @keyframes bunnyHop { 0%, 100% { transform: translateY(0) scale(1, 1); } 20% { transform: translateY(1px) scale(1.04, 0.95); } 50% { transform: translateY(-5px) scale(0.98, 1.03); } 80% { transform: translateY(0) scale(1.03, 0.97); } }
+    @keyframes bunnyEarWave { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-16deg); } 50% { transform: rotate(6deg); } 75% { transform: rotate(-9deg); } }
+    @keyframes bunnyBlink { 0%, 90%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+    @keyframes bunnyGroove { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+    @keyframes bunnyShine { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+    @keyframes bunnyScan { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+    @keyframes bunnyLens { 0%, 100% { transform: translate(-1.5px, 0.5px); } 50% { transform: translate(1px, -1px); } }
+    @keyframes bunnyFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+    @keyframes bunnyMunch { 0%, 100% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-0.6px, -1px) rotate(4deg); } }
+    @keyframes bunnyTwinkle { 0%, 100% { transform: scale(0.5) rotate(0deg); opacity: 0.6; } 50% { transform: scale(1.25) rotate(45deg); opacity: 1; } }
+    @keyframes bunnyBreathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.015, 1.03); } }
+    @keyframes bunnyZ { 0% { opacity: 0; transform: translate(-1px, 3px); } 35%, 100% { opacity: 1; transform: translate(0, 0); } }
+    @keyframes bunnyPop { 0% { transform: scale(0.3); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+    @keyframes bunnyDrip { 0% { transform: translateY(-1px); opacity: 0.4; } 60%, 100% { transform: translateY(1.5px); opacity: 1; } }
+    @keyframes bunnyShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-1px); } 75% { transform: translateX(1px); } }
+    @media (prefers-reduced-motion: reduce) { #chatButton .bunny * { animation: none !important; transition: none !important; } #chatBubbleText { transition: none; } }
     .chat-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--accent-soft-2); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+    .chat-avatar svg { width: 34px; height: 34px; }
     #chatPanel header .chat-head { display: flex; align-items: center; gap: 10px; }
     #chatPanel { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 901; width: min(390px, calc(100vw - 24px)); height: min(600px, calc(100dvh - 40px)); display: flex; flex-direction: column; overflow: hidden; font-size: var(--text-md); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: 0 20px 48px -12px rgba(16, 24, 40, 0.35), 0 0 0 1px rgba(16, 24, 40, 0.05); }
     #chatPanel[hidden] { display: none; }
@@ -504,10 +542,10 @@
     @media (hover: hover) and (pointer: fine) { #chatForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     #chatFooter { flex: none; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.45; color: var(--text-3); }
     /* The chat floats over the page's right corner: the page keeps its layout underneath */
-    #chatDot { position: absolute; right: 2px; bottom: 52px; width: 14px; height: 14px; border-radius: 50%; background: #e8456b; border: 2px solid #fff; pointer-events: none; }
+    #chatDot { position: absolute; right: 0; bottom: 50px; z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: #e8456b; border: 2px solid #fff; pointer-events: none; }
     #chatDot[hidden] { display: none; }
     @media (max-width: 600px) { #chatDot { bottom: 44px; } }
-    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 58px; height: 58px; min-height: 58px; } #chatButton svg { width: 56px; height: 56px; } }
+    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 58px; height: 58px; min-height: 58px; } #chatButton svg.bunny { width: 58px; height: 77px; } }
     @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
     main { padding-bottom: 72px; }
   </style>
@@ -1183,63 +1221,76 @@
   <div id="chatLauncher">
     <div id="chatBubble" aria-hidden="true"><span id="chatBubbleText">Hi, I'm Bunny!</span></div>
     <span id="chatDot" hidden></span>
-    <button type="button" id="chatButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel" aria-label="Ask Bunny, LASDA's help chat" title="Ask Bunny, LASDA's help chat">
-    <svg width="64" height="64" aria-hidden="true" focusable="false" viewBox="10 8 40 42">
-      <g class="bunny-body">
-        <g class="bunny-ear-left">
-          <ellipse cx="22.5" cy="17" rx="5.8" ry="13.5" transform="rotate(-14 22.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
-          <ellipse cx="22.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(-14 22.5 30)" fill="#f6b3c3"/>
-        </g>
-        <g class="bunny-ear-right">
-          <ellipse cx="37.5" cy="17" rx="5.8" ry="13.5" transform="rotate(16 37.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
-          <ellipse cx="37.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(16 37.5 30)" fill="#f6b3c3"/>
-        </g>
-        <ellipse cx="30" cy="39" rx="15.5" ry="13.5" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
-        <circle cx="20.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
-        <circle cx="39.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
-        <g class="bunny-eyes">
-          <circle cx="24" cy="37" r="2.9" fill="#1e293b"/>
-          <circle cx="36" cy="37" r="2.9" fill="#1e293b"/>
-          <circle cx="25" cy="36" r="1" fill="#fff"/>
-          <circle cx="37" cy="36" r="1" fill="#fff"/>
-        </g>
-        <g class="bunny-nose">
-          <path d="M27.8 41.3 Q30 40.4 32.2 41.3 Q31.4 43.1 30 43.4 Q28.6 43.1 27.8 41.3 Z" fill="#e8718b"/>
-          <path d="M30 43.4 V45 M30 45 Q28.3 46.8 26.6 45.6 M30 45 Q31.7 46.8 33.4 45.6" fill="none" stroke="#8a5560" stroke-width="1.1" stroke-linecap="round"/>
-          <path d="M18 40.5 L11.5 39.2 M18 42.2 L11.8 42.6 M42 40.5 L48.5 39.2 M42 42.2 L48.2 42.6" stroke="#b9aca2" stroke-width="0.8" stroke-linecap="round"/>
-        </g>
-      </g>
-    </svg>
+    <button type="button" id="chatButton" data-mood="hello" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel" aria-label="Ask Bunny, LASDA's help chat" title="Ask Bunny, LASDA's help chat">
+      <svg class="bunny" viewBox="0 0 60 80" aria-hidden="true" focusable="false">
+        <defs><clipPath id="bunnyClip"><circle cx="30" cy="50" r="27.4"/><rect x="-20" y="-30" width="100" height="80"/></clipPath></defs>
+        <g clip-path="url(#bunnyClip)"><g class="b-all">
+          <ellipse cx="30" cy="81" rx="19" ry="15" fill="#f3eee9" stroke="#cfc4bb"/>
+          <ellipse cx="30" cy="80" rx="10" ry="8" fill="#fbf8f5"/>
+          <g class="b-ear-l"><ellipse cx="22.5" cy="25" rx="6" ry="15.5" transform="rotate(-12 22.5 40)" fill="#f3eee9" stroke="#cfc4bb"/>
+            <ellipse cx="22.5" cy="26.5" rx="2.8" ry="11" transform="rotate(-12 22.5 40)" fill="#f6b3c3"/></g>
+          <g class="b-ear-r"><ellipse cx="37.5" cy="25" rx="6" ry="15.5" transform="rotate(14 37.5 40)" fill="#f3eee9" stroke="#cfc4bb"/>
+            <ellipse cx="37.5" cy="26.5" rx="2.8" ry="11" transform="rotate(14 37.5 40)" fill="#f6b3c3"/></g>
+          <ellipse cx="30" cy="50" rx="17" ry="15" fill="#f3eee9" stroke="#cfc4bb"/>
+          <circle cx="20.3" cy="55.5" r="3" fill="#f59eb0" opacity="0.55"/><circle cx="39.7" cy="55.5" r="3" fill="#f59eb0" opacity="0.55"/>
+          <g class="b-eyes">
+            <g class="eye-l"><circle cx="23.5" cy="49" r="3.1" fill="#1e293b"/><circle cx="24.6" cy="47.9" r="1.05" fill="#fff"/></g>
+            <g class="eye-r"><circle cx="36.5" cy="49" r="3.1" fill="#1e293b"/><circle cx="37.6" cy="47.9" r="1.05" fill="#fff"/></g>
+          </g>
+          <g class="acc acc-sleep"><path d="M20.3 49.2 Q23.5 51.8 26.7 49.2 M33.3 49.2 Q36.5 51.8 39.7 49.2" fill="none" stroke="#1e293b" stroke-width="1.3" stroke-linecap="round"/></g>
+          <g class="acc acc-wink"><path d="M33.4 49.6 Q36.5 46.6 39.6 49.6" fill="none" stroke="#1e293b" stroke-width="1.4" stroke-linecap="round"/>
+            <path class="b-spark" d="M46 40 l1 2.4 2.4 1 -2.4 1 -1 2.4 -1 -2.4 -2.4 -1 2.4 -1 z" fill="#fbbf24"/></g>
+          <g class="acc acc-oops"><path d="M19.6 45.4 L25.8 43.4 M40.4 45.4 L34.2 43.4" stroke="#8a7c72" stroke-width="1.2" stroke-linecap="round"/>
+            <path class="b-drop" d="M45.5 38 Q48.5 42.5 45.5 44.2 Q42.5 42.5 45.5 38 Z" fill="#7cc4f5" stroke="#4a9fd8" stroke-width="0.6"/></g>
+          <g class="b-nose">
+            <path d="M27.8 53.5 Q30 52.6 32.2 53.5 Q31.4 55.3 30 55.6 Q28.6 55.3 27.8 53.5 Z" fill="#e8718b"/>
+            <path class="b-mouth" d="M30 55.6 V57 M30 57 Q28.3 58.8 26.6 57.6 M30 57 Q31.7 58.8 33.4 57.6" fill="none" stroke="#8a5560" stroke-width="1.1" stroke-linecap="round"/>
+            <path d="M17.5 52.5 L10.5 51.2 M17.5 54.3 L10.8 54.8 M42.5 52.5 L49.5 51.2 M42.5 54.3 L49.2 54.8" stroke="#b9aca2" stroke-width="0.8" stroke-linecap="round"/>
+          </g>
+          <g class="acc acc-cool">
+            <path d="M17.6 45.2 H28.4 Q28.6 52.6 23.2 52.6 Q17.6 52.6 17.6 45.2 Z M31.6 45.2 H42.4 Q42.4 52.6 36.8 52.6 Q31.4 52.6 31.6 45.2 Z" fill="#1e293b"/>
+            <path d="M28.4 46.2 Q30 45.2 31.6 46.2 M17.6 45.4 L15.2 44.6 M42.4 45.4 L44.8 44.6" stroke="#1e293b" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+            <path class="b-shine" d="M19.6 46.6 L22.4 50.6 M33.6 46.6 L36.4 50.6" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity="0.75"/>
+          </g>
+          <g class="acc acc-analyse">
+            <circle cx="23.5" cy="49" r="4.8" fill="#dbeafe" fill-opacity="0.25" stroke="#475569" stroke-width="1.1"/>
+            <circle cx="36.5" cy="49" r="4.8" fill="#dbeafe" fill-opacity="0.25" stroke="#475569" stroke-width="1.1"/>
+            <path d="M28.3 48.6 Q30 47.6 31.7 48.6" stroke="#475569" stroke-width="1.1" fill="none"/>
+          </g>
+          <g class="acc acc-glass"><g class="b-lens">
+            <path d="M45.2 67.2 L49.6 72" stroke="#7c5a3a" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="41" cy="62" r="6.4" fill="#eff6ff" stroke="#64748b" stroke-width="1.8"/>
+            <rect x="37.7" y="62.6" width="1.8" height="3" fill="#2346c4"/><rect x="40.1" y="60.4" width="1.8" height="5.2" fill="#2346c4"/><rect x="42.5" y="58.4" width="1.8" height="7.2" fill="#93a8ee"/>
+          </g></g>
+          <g class="acc acc-carrot"><g class="b-carrot">
+            <path d="M31.6 56.2 L19.6 69.4 Q20.2 73.6 24.6 73 Z" fill="#f59e0b" stroke="#d97706" stroke-width="0.7"/>
+            <path d="M24.4 65.6 l2 1 M22.2 68.6 l2 1 M27 62.4 l1.6 0.9" stroke="#d97706" stroke-width="0.8" stroke-linecap="round"/>
+            <path d="M21.6 72 q-3.8 1 -5.2 3.8 M21.6 72 q-1 3.2 0.4 5.6 M21.6 72 q-4.4 -0.6 -6.8 1.2" stroke="#22a05a" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+          </g></g>
+          <ellipse cx="21.6" cy="67.6" rx="3.8" ry="2.9" fill="#f3eee9" stroke="#cfc4bb"/>
+          <ellipse cx="38.4" cy="67.6" rx="3.8" ry="2.9" fill="#f3eee9" stroke="#cfc4bb"/>
+          <g class="acc acc-party">
+            <path d="M23.8 37.4 L30.6 16.6 L37 37.8 Q30.4 40 23.8 37.4 Z" fill="#7c6cf0"/>
+            <path d="M26 30.6 L34.8 31.4 M28.3 23.6 L32.6 24.1" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="30.6" cy="16" r="2.4" fill="#fbbf24"/>
+            <g class="b-confetti"><rect x="8" y="30" width="2.4" height="1.4" fill="#f472b6" transform="rotate(30 9 31)"/><rect x="49" y="27" width="2.4" height="1.4" fill="#34d399" transform="rotate(-25 50 28)"/>
+              <circle cx="12" cy="20" r="1.1" fill="#60a5fa"/><circle cx="50" cy="16" r="1.1" fill="#fbbf24"/><rect x="45" y="36" width="2" height="1.2" fill="#a78bfa"/><rect x="11" y="40" width="2" height="1.2" fill="#fbbf24"/></g>
+          </g>
+          <g class="acc acc-think">
+            <circle cx="45" cy="36" r="1.3" fill="#fff" stroke="#94a3b8" stroke-width="0.7"/><circle cx="48.4" cy="30.6" r="2" fill="#fff" stroke="#94a3b8" stroke-width="0.7"/>
+            <g class="b-cloud"><ellipse cx="52" cy="20" rx="7" ry="5.6" fill="#fff" stroke="#94a3b8" stroke-width="0.8"/>
+            <text x="52" y="23.3" text-anchor="middle" font-size="9" font-weight="800" fill="#2346c4" font-family="system-ui, sans-serif">?</text></g>
+          </g>
+          <g class="acc acc-zzz" font-family="system-ui, sans-serif" font-weight="800" fill="#2346c4">
+            <text class="b-z1" x="44" y="34" font-size="6">z</text><text class="b-z2" x="49" y="25" font-size="8">z</text><text class="b-z3" x="54" y="14" font-size="10">Z</text>
+          </g>
+        </g></g>
+      </svg>
     </button>
   </div>
   <div id="chatPanel" role="dialog" aria-labelledby="chatTitle" hidden>
     <header>
-      <span class="chat-head"><span class="chat-avatar"><svg width="30" height="30" aria-hidden="true" focusable="false" viewBox="10 8 40 42">
-  <g>
-    <g>
-      <ellipse cx="22.5" cy="17" rx="5.8" ry="13.5" transform="rotate(-14 22.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
-      <ellipse cx="22.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(-14 22.5 30)" fill="#f6b3c3"/>
-    </g>
-    <g>
-      <ellipse cx="37.5" cy="17" rx="5.8" ry="13.5" transform="rotate(16 37.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
-      <ellipse cx="37.5" cy="18.5" rx="2.7" ry="9.5" transform="rotate(16 37.5 30)" fill="#f6b3c3"/>
-    </g>
-    <ellipse cx="30" cy="39" rx="15.5" ry="13.5" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
-    <circle cx="20.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
-    <circle cx="39.5" cy="43" r="2.8" fill="#f59eb0" opacity="0.55"/>
-    <g>
-      <circle cx="24" cy="37" r="2.9" fill="#1e293b"/>
-      <circle cx="36" cy="37" r="2.9" fill="#1e293b"/>
-      <circle cx="25" cy="36" r="1" fill="#fff"/>
-      <circle cx="37" cy="36" r="1" fill="#fff"/>
-    </g>
-    <g>
-      <path d="M27.8 41.3 Q30 40.4 32.2 41.3 Q31.4 43.1 30 43.4 Q28.6 43.1 27.8 41.3 Z" fill="#e8718b"/>
-      <path d="M30 43.4 V45 M30 45 Q28.3 46.8 26.6 45.6 M30 45 Q31.7 46.8 33.4 45.6" fill="none" stroke="#8a5560" stroke-width="1.1" stroke-linecap="round"/>
-      <path d="M18 40.5 L11.5 39.2 M18 42.2 L11.8 42.6 M42 40.5 L48.5 39.2 M42 42.2 L48.2 42.6" stroke="#b9aca2" stroke-width="0.8" stroke-linecap="round"/>
-    </g>
-  </g>
-</svg></span>
+      <span class="chat-head"><span class="chat-avatar" data-mood="hello"><svg class="bunny" viewBox="7 16 46 46" aria-hidden="true" focusable="false">   <defs><clipPath id="bunnyClipA"><circle cx="30" cy="50" r="27.4"/><rect x="-20" y="-30" width="100" height="80"/></clipPath></defs>   <g clip-path="url(#bunnyClipA)"><g class="b-all">     <ellipse cx="30" cy="81" rx="19" ry="15" fill="#f3eee9" stroke="#cfc4bb"/>     <ellipse cx="30" cy="80" rx="10" ry="8" fill="#fbf8f5"/>     <g class="b-ear-l"><ellipse cx="22.5" cy="25" rx="6" ry="15.5" transform="rotate(-12 22.5 40)" fill="#f3eee9" stroke="#cfc4bb"/>       <ellipse cx="22.5" cy="26.5" rx="2.8" ry="11" transform="rotate(-12 22.5 40)" fill="#f6b3c3"/></g>     <g class="b-ear-r"><ellipse cx="37.5" cy="25" rx="6" ry="15.5" transform="rotate(14 37.5 40)" fill="#f3eee9" stroke="#cfc4bb"/>       <ellipse cx="37.5" cy="26.5" rx="2.8" ry="11" transform="rotate(14 37.5 40)" fill="#f6b3c3"/></g>     <ellipse cx="30" cy="50" rx="17" ry="15" fill="#f3eee9" stroke="#cfc4bb"/>     <circle cx="20.3" cy="55.5" r="3" fill="#f59eb0" opacity="0.55"/><circle cx="39.7" cy="55.5" r="3" fill="#f59eb0" opacity="0.55"/>     <g class="b-eyes">       <g class="eye-l"><circle cx="23.5" cy="49" r="3.1" fill="#1e293b"/><circle cx="24.6" cy="47.9" r="1.05" fill="#fff"/></g>       <g class="eye-r"><circle cx="36.5" cy="49" r="3.1" fill="#1e293b"/><circle cx="37.6" cy="47.9" r="1.05" fill="#fff"/></g>     </g>     <g class="acc acc-sleep"><path d="M20.3 49.2 Q23.5 51.8 26.7 49.2 M33.3 49.2 Q36.5 51.8 39.7 49.2" fill="none" stroke="#1e293b" stroke-width="1.3" stroke-linecap="round"/></g>     <g class="acc acc-wink"><path d="M33.4 49.6 Q36.5 46.6 39.6 49.6" fill="none" stroke="#1e293b" stroke-width="1.4" stroke-linecap="round"/>       <path class="b-spark" d="M46 40 l1 2.4 2.4 1 -2.4 1 -1 2.4 -1 -2.4 -2.4 -1 2.4 -1 z" fill="#fbbf24"/></g>     <g class="acc acc-oops"><path d="M19.6 45.4 L25.8 43.4 M40.4 45.4 L34.2 43.4" stroke="#8a7c72" stroke-width="1.2" stroke-linecap="round"/>       <path class="b-drop" d="M45.5 38 Q48.5 42.5 45.5 44.2 Q42.5 42.5 45.5 38 Z" fill="#7cc4f5" stroke="#4a9fd8" stroke-width="0.6"/></g>     <g class="b-nose">       <path d="M27.8 53.5 Q30 52.6 32.2 53.5 Q31.4 55.3 30 55.6 Q28.6 55.3 27.8 53.5 Z" fill="#e8718b"/>       <path class="b-mouth" d="M30 55.6 V57 M30 57 Q28.3 58.8 26.6 57.6 M30 57 Q31.7 58.8 33.4 57.6" fill="none" stroke="#8a5560" stroke-width="1.1" stroke-linecap="round"/>       <path d="M17.5 52.5 L10.5 51.2 M17.5 54.3 L10.8 54.8 M42.5 52.5 L49.5 51.2 M42.5 54.3 L49.2 54.8" stroke="#b9aca2" stroke-width="0.8" stroke-linecap="round"/>     </g>     <g class="acc acc-cool">       <path d="M17.6 45.2 H28.4 Q28.6 52.6 23.2 52.6 Q17.6 52.6 17.6 45.2 Z M31.6 45.2 H42.4 Q42.4 52.6 36.8 52.6 Q31.4 52.6 31.6 45.2 Z" fill="#1e293b"/>       <path d="M28.4 46.2 Q30 45.2 31.6 46.2 M17.6 45.4 L15.2 44.6 M42.4 45.4 L44.8 44.6" stroke="#1e293b" stroke-width="1.2" fill="none" stroke-linecap="round"/>       <path class="b-shine" d="M19.6 46.6 L22.4 50.6 M33.6 46.6 L36.4 50.6" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity="0.75"/>     </g>     <g class="acc acc-analyse">       <circle cx="23.5" cy="49" r="4.8" fill="#dbeafe" fill-opacity="0.25" stroke="#475569" stroke-width="1.1"/>       <circle cx="36.5" cy="49" r="4.8" fill="#dbeafe" fill-opacity="0.25" stroke="#475569" stroke-width="1.1"/>       <path d="M28.3 48.6 Q30 47.6 31.7 48.6" stroke="#475569" stroke-width="1.1" fill="none"/>     </g>     <g class="acc acc-glass"><g class="b-lens">       <path d="M45.2 67.2 L49.6 72" stroke="#7c5a3a" stroke-width="2.6" stroke-linecap="round"/>       <circle cx="41" cy="62" r="6.4" fill="#eff6ff" stroke="#64748b" stroke-width="1.8"/>       <rect x="37.7" y="62.6" width="1.8" height="3" fill="#2346c4"/><rect x="40.1" y="60.4" width="1.8" height="5.2" fill="#2346c4"/><rect x="42.5" y="58.4" width="1.8" height="7.2" fill="#93a8ee"/>     </g></g>     <g class="acc acc-carrot"><g class="b-carrot">       <path d="M31.6 56.2 L19.6 69.4 Q20.2 73.6 24.6 73 Z" fill="#f59e0b" stroke="#d97706" stroke-width="0.7"/>       <path d="M24.4 65.6 l2 1 M22.2 68.6 l2 1 M27 62.4 l1.6 0.9" stroke="#d97706" stroke-width="0.8" stroke-linecap="round"/>       <path d="M21.6 72 q-3.8 1 -5.2 3.8 M21.6 72 q-1 3.2 0.4 5.6 M21.6 72 q-4.4 -0.6 -6.8 1.2" stroke="#22a05a" stroke-width="1.8" fill="none" stroke-linecap="round"/>     </g></g>     <ellipse cx="21.6" cy="67.6" rx="3.8" ry="2.9" fill="#f3eee9" stroke="#cfc4bb"/>     <ellipse cx="38.4" cy="67.6" rx="3.8" ry="2.9" fill="#f3eee9" stroke="#cfc4bb"/>     <g class="acc acc-party">       <path d="M23.8 37.4 L30.6 16.6 L37 37.8 Q30.4 40 23.8 37.4 Z" fill="#7c6cf0"/>       <path d="M26 30.6 L34.8 31.4 M28.3 23.6 L32.6 24.1" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/>       <circle cx="30.6" cy="16" r="2.4" fill="#fbbf24"/>       <g class="b-confetti"><rect x="8" y="30" width="2.4" height="1.4" fill="#f472b6" transform="rotate(30 9 31)"/><rect x="49" y="27" width="2.4" height="1.4" fill="#34d399" transform="rotate(-25 50 28)"/>         <circle cx="12" cy="20" r="1.1" fill="#60a5fa"/><circle cx="50" cy="16" r="1.1" fill="#fbbf24"/><rect x="45" y="36" width="2" height="1.2" fill="#a78bfa"/><rect x="11" y="40" width="2" height="1.2" fill="#fbbf24"/></g>     </g>     <g class="acc acc-think">       <circle cx="45" cy="36" r="1.3" fill="#fff" stroke="#94a3b8" stroke-width="0.7"/><circle cx="48.4" cy="30.6" r="2" fill="#fff" stroke="#94a3b8" stroke-width="0.7"/>       <g class="b-cloud"><ellipse cx="52" cy="20" rx="7" ry="5.6" fill="#fff" stroke="#94a3b8" stroke-width="0.8"/>       <text x="52" y="23.3" text-anchor="middle" font-size="9" font-weight="800" fill="#2346c4" font-family="system-ui, sans-serif">?</text></g>     </g>     <g class="acc acc-zzz" font-family="system-ui, sans-serif" font-weight="800" fill="#2346c4">       <text class="b-z1" x="44" y="34" font-size="6">z</text><text class="b-z2" x="49" y="25" font-size="8">z</text><text class="b-z3" x="54" y="14" font-size="10">Z</text>     </g>   </g></g> </svg></span>
         <h2 id="chatTitle">Bunny<span class="chat-sub">LASDA's help chat</span></h2></span>
       <span>
         <button type="button" id="chatClear" title="Start a new chat" aria-label="Start a new chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3.1-6.3"/><path d="M20 5v5h-5"/></svg></button>
@@ -2893,7 +2944,7 @@
     const writer = writerConfig();
     if (!writer.model) { chatAdd("info is-error", "Choose a model in Step 1 first: Bunny uses your interpretation model."); return; }
     if (writer.provider !== "ollama" && !writer.api_key) { chatAdd("info is-error", "Paste your API key in Step 1 first (it is not saved): Bunny uses your interpretation model."); return; }
-    CHAT.busy = true; $("#chatSend").disabled = true;
+    CHAT.busy = true; $("#chatSend").disabled = true; $(".chat-avatar").dataset.mood = "analyse";
     const wait = chatAdd("info", "Looking it up…");
     try {
       const { job_id } = await api("/assistant/ask", { llm: llmConfig(), writer, question, history: CHAT.history.slice(-6), page_state: chatPageState() });
@@ -2907,7 +2958,7 @@
       const src = (r.sources || []).length ? `<span class="chat-src">From: ${esc(r.sources.join(", "))}</span>` : "";
       chatAdd("bot", chatFormat(r.answer || "(no answer)") + src);
       if ($("#chatPanel").hidden) {   // answered while minimised: Bunny says so
-        CHAT.unread = true; $("#chatDot").hidden = false; $("#chatBubbleText").textContent = "Your answer is ready!";
+        CHAT.unread = true; $("#chatDot").hidden = false; bunnyMood("party", "Your answer is ready!");
         $("#chatButton").setAttribute("aria-label", "Ask Bunny, LASDA's help chat: your answer is ready");
       }
       CHAT.history.push({ role: "user", content: question }, { role: "assistant", content: r.answer || "" });
@@ -2915,7 +2966,7 @@
       wait.remove();
       chatAdd("info is-error", esc(e.message));
     } finally {
-      CHAT.busy = false; $("#chatSend").disabled = false;
+      CHAT.busy = false; $("#chatSend").disabled = false; $(".chat-avatar").dataset.mood = "hello";
     }
   }
   function chatOpen(open) {
@@ -2927,15 +2978,32 @@
   }
   $("#chatButton").onclick = () => chatOpen(true);
   $("#chatBubble").onclick = () => chatOpen(true);
-  // The greeting above Bunny changes every 4.5 seconds while the chat is minimised (not read out: the button has its own name)
-  const BUNNY_GREETINGS = ["Hi, I'm Bunny!", "Need a hand?", "Ask me about any step", "Stuck on an error?", "I know LASDA inside out"];
-  let bunnyGreeting = 0;
-  setInterval(() => {
-    const t = $("#chatBubbleText");
-    if ($("#chatLauncher").hidden || document.hidden || CHAT.unread) return;
+  // Bunny's moods: every 4.5 seconds a new mood and greeting while the chat is minimised; it looks things up while
+  // answering, celebrates an answer that is ready, sweats when an error is showing and naps after 2 idle minutes
+  const BUNNY_MOODS = [["hello", "Hi, I'm Bunny!"], ["cool", "Too cool for errors"], ["think", "Got a question?"],
+    ["carrot", "Snack break! Need a hand?"], ["wink", "Psst… I know LASDA inside out"], ["analyse", "Analyse mode: on"]];
+  const BUNNY = { i: 0, lastInput: Date.now(), asleep: false };
+  function bunnyMood(mood, text) {
+    const btn = $("#chatButton"), t = $("#chatBubbleText");
+    if (btn.dataset.mood === mood && t.textContent === text) return;
     t.classList.add("fading");
-    setTimeout(() => { bunnyGreeting = (bunnyGreeting + 1) % BUNNY_GREETINGS.length; t.textContent = BUNNY_GREETINGS[bunnyGreeting]; t.classList.remove("fading"); }, 300);
-  }, 4500);
+    setTimeout(() => { btn.dataset.mood = mood; t.textContent = text; t.classList.remove("fading"); }, 300);
+  }
+  function bunnyTick() {
+    if ($("#chatLauncher").hidden || document.hidden) return;
+    if (CHAT.unread) return bunnyMood("party", "Your answer is ready!");
+    if (CHAT.busy) return bunnyMood("analyse", "Looking it up…");
+    if (Date.now() - BUNNY.lastInput > 120000) { BUNNY.asleep = true; return bunnyMood("sleep", "Zzz… click to wake me"); }
+    const moods = BUNNY_MOODS.slice();
+    if ([...document.querySelectorAll(".error-box")].some((e) => e.offsetParent !== null)) moods.splice(1, 0, ["oops", "Stuck on an error? Ask me"]);
+    BUNNY.i = (BUNNY.i + 1) % moods.length;
+    bunnyMood(...moods[BUNNY.i]);
+  }
+  setInterval(bunnyTick, 4500);
+  ["pointermove", "pointerdown", "keydown", "scroll"].forEach((ev) => window.addEventListener(ev, () => {
+    BUNNY.lastInput = Date.now();
+    if (BUNNY.asleep) { BUNNY.asleep = false; bunnyMood("hello", "I'm awake!"); }
+  }, { passive: true }));
   $("#chatClose").onclick = () => chatOpen(false);
   $("#chatClear").onclick = () => { if (CHAT.busy) return; CHAT.history = []; chatWelcome(); $("#chatInput").focus(); };
   $("#chatPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); chatOpen(false); } });
