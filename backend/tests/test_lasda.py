@@ -231,6 +231,41 @@ def test_analysis_info_round_trip(tmp_path):
     assert names["report"].startswith("LASDA_Customer_Loyalty_2026_Analysis_") and names["report"].endswith(".docx")
 
 
+def test_config_keeps_everything_entered_and_nothing_else(tmp_path):
+    from docx import Document
+    from lasda_core import analysis_info, engine
+    few = tmp_path / "few.docx"
+    analysis_info.build(few, {"analysis_name": "Early", "hypotheses": "", "folder": "/d", "files": ["a.csv"]})
+    heads = [p.text for p in Document(few).paragraphs if p.style.name.startswith("Heading")]
+    assert heads == ["Analysis", "LLM setup", "Data", "Settings"] and analysis_info.parse(few)["files"] == ["a.csv"]
+
+    plan = engine.normalize_plan({**_plan(), "notes": ["Use age groups."], "explore": [
+        {"id": "E1", "question": "What goes together?", "variables": ["x", "y"], "suggested": True, "data": "customers"}]})
+    plan["hypotheses"][0].update(moderator="plan", cluster_variable="school", data="customers_merged")
+    prompt = "You write one section.\n\n```\nimport pandas as pd\n    indented = 1\n```\n\n## Rules\n- a: b"
+    cfg = {"analysis_name": "All", "hypotheses": "H1: a", "data_ready": "prep", "code_think": False, "writer_think": "high",
+           "prep_instructions": "Merge them.", "prep_instruction": "Combine the files: a with b.\nStandard cleaning: types.",
+           "prep_corrections": [{"asked": "mode", "done": "median", "why": "a number"}],
+           "analysis_instructions": "Bar chart.", "instruction": "H1. Clean line.\nAlso: more.", "corrections": [{"asked": "ANOVA", "done": "logit", "why": ""}],
+           "edited_prompts": {"prepare": {"system": "S0", "prompt": prompt}, "H1_robust": {"system": "S1", "prompt": "P1"}},
+           "instructions": "For managers.", "report_template": {"file": "t.docx", "title": "T", "sections": [
+               {"heading": "Methods: how", "level": 2, "guidance": "Say how."}, {"heading": "End", "level": 1, "guidance": ""}]},
+           "dash_instruction": "Sales by region", "dash_plan": {"title": "D", "description": "d", "data": "customers", "filters": ["region"],
+               "kpis": [{"label": "Mean spend", "agg": "mean", "column": "spend"}, {"label": "Rows", "agg": "count", "column": ""}],
+               "charts": [{"title": "C", "type": "bar", "x": "region", "y": "spend", "color": "", "agg": "sum", "description": ""}]},
+           "plan": plan}
+    full = tmp_path / "full.docx"
+    analysis_info.build(full, cfg)
+    got = analysis_info.parse(full)
+    for k in cfg:
+        if k != "plan":
+            assert got[k] == cfg[k], k
+    back = engine.normalize_plan(got["plan"])
+    h, e = back["hypotheses"][0], back["explore"][0]
+    assert (h["moderator"], h["cluster_variable"], h["data"]) == ("plan", "school", "customers_merged")
+    assert e["suggested"] and not e["enabled"] and e["data"] == "customers" and back["notes"] == ["Use age groups."]
+
+
 def test_fill_template():
     from lasda_core import prompts
     filled = prompts.fill_template(None, "H1: x raises y", "Audience: managers.", ["robust_se"], 0.01, "r")

@@ -74,11 +74,11 @@ fails on them. Code that still fails is kept with its error: **Fix this error** 
 changing it makes Ollama reload the model, which is slow and can hang.
 
 **Several data files (Step 4).** `combine.py`, no model: `arrange` finds the one file each analysis needs. Where one needs
-variables from more than one file, it looks for the linking column, checks it on the data, and *offers* the merge
-(`plan["merges"]`, a tick box in 4.5); the analysis waits (`waiting`) and is left out until the researcher ticks it or has asked for
-the merge in their own words (`asked_for`). An approved merge keeps the rows of the file with the outcome (left join, checked
+variables from more than one file, the researcher's own text decides (`asked_for`: their words, or the refined text once they edited
+it). If it asks for a merge, LASDA finds the linking column, checks it on the data and makes the merged table; if not, the analysis is
+left out (`waiting`) and a warning gives the sentence to add (`how_to_ask`). A merge keeps the rows of the file with the outcome (left join, checked
 `many_to_one`); a file with several rows per case is summarised (`amount_mean`, `amount_sum`, `n_purchases`); files with the same
-variables can be put under each other (`source_file`). `/analysis/check-plan` redoes this after each tick. The tables are in
+variables can be put under each other (`source_file`). `/analysis/check-plan` redoes this on approval. The tables are in
 `data_preparation/output/`, one CSV each.
 
 **Thinking (Step 1).** `llm.thinking` asks which settings a model offers (Ollama: `/api/show`; Claude: its effort levels); the
@@ -106,7 +106,7 @@ Test and warm-up calls use the least. After a page reload, the page offers
 | `lasda_core/spss.py` | SPSS syntax written by rules from the approved plan |
 | `lasda_core/llm.py` | Talking to Ollama and the cloud APIs |
 | `lasda_core/env_manager.py`, `components.py` | Installing LASDA's Python and packages on demand; detecting R, Stata, SPSS, Ollama |
-| `lasda_core/analysis_info.py` | Download Analysis Info / Load Analysis Config (a Word file with every input) |
+| `lasda_core/analysis_info.py` | Download Config / Load Config (a Word file with every input) |
 | `lasda_core/updater.py` | The helper updating itself |
 | `lasda_core/assistant.py` | Bunny, the help chat on the page (the rabbit at the bottom right): finds the relevant parts of these docs, the page and the code, and answers with the interpretation model |
 | `backend/tests/` | Tests (pytest); the pipeline tests use a stand-in model, so no LLM is needed |
@@ -153,9 +153,11 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
   archives: choose Python in 3.2, Step 4 can still use any language.
 - **My zip has several CSV files**: each file inside is its own row in 2.1, by name (`data.zip/survey.csv`). Tick the ones
   to use. All ticked files go to Step 4, each as its own file.
-- **Does LASDA merge my files?** Never by itself. If an analysis needs variables from several files, 4.5 shows a tick box that
-  says how they would be merged; tick it and LASDA merges them, leave it and that analysis is left out. You can also ask
-  for it in your instruction (4.4), or merge and clean files in Step 3. With Stata, merge in Step 3.
+- **Does LASDA merge my files?** Only if your instruction says so (4.4), e.g. "Merge purchases.csv into customers.csv by
+  customer_id". Without that, an analysis that needs both files is left out and 4.5 tells you what to write. You can also
+  merge and clean files in Step 3. With Stata, merge in Step 3.
+- **How do I save my inputs and go on later?** Click Download Config (top right in Steps 3 to 6): a Word file with everything you
+  entered, the refined instructions and edited prompts included. Load Config in Step 2 fills it all in again.
 - **Can I trust the results?** Language models can make mistakes. You are responsible for testing the code and checking
   the results and the report before you share or rely on them.
 - **"Cannot reach the LASDA Helper"**: the app is not running. Open the LASDA Helper (Step 1.1). On a Mac, the

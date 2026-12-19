@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-19 (several files in Step 4, merging only when the user ticks it; sheets in the preview; Step 6 uses Step 2 data)
+Last updated: 2026-12-19 (steps open one at a time; Download Config in Steps 3-6; merging only when the instruction says so)
 
 ## Where things stand
 
@@ -25,7 +25,17 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (several files in Step 4, sheets, Step 6 data)
+## Done in the last block (steps that open and close, Download Config, no merge tick box)
+
+- Siva: no tick box for merging: the instruction decides. Not asked for = not merged; 4.5 says what is left out and the sentence to
+  add. The model's own suggestions that would need a merge are dropped. (Replaces the tick box of the block below.)
+- Siva: **Download Config** top right in Steps 3 to 6 (Word), **Load Config** in Step 2. Holds only what was entered or generated:
+  also thinking, 3.1, refined preprocessing text, edited full prompts, corrections, report template, dashboard instruction and plan.
+  Replaces Download Analysis Info in 4.5; the report package still has its Analysis Info (same format). Older files still load.
+- Siva: Steps 1 to 6 are closed on arrival and open one at a time with an arrow (`openStep`); running work goes on when closed.
+- Fixed: loading a config lost the levers, scenarios and costs of what-if analyses. API_LEVEL = 42. 162 tests.
+
+## Block before (several files in Step 4, sheets, Step 6 data)
 
 - **Rule from Siva: never merge files automatically; it is the user's decision.** A tick box in 4.5 (unticked) says what the merge
   does; ticked, LASDA does it. Asking for it in the instruction counts as ticking. Not ticked: the analysis is left out.

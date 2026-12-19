@@ -440,7 +440,6 @@ class AnalysisSettings(BaseModel):
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
     charts: str = ""                 # 4.4: the charts the researcher wants, one per line
     data_dir: str = ""               # the analysis folder with the prepared data (several files: Step 4 works in it)
-    merges: list[str] = []           # 4.5: the merges of data files the researcher ticked (LASDA never merges by itself)
 
     def run_language(self):
         """SPSS: the analysis runs in LASDA's Python library and LASDA adds an SPSS syntax file (analysis.sps)."""
@@ -674,7 +673,7 @@ def analysis_plan(req: AnalysisSettings):
         return _tables(engine.make_plan(job, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                                         req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
                                         req.charts, authoritative=final, own_hypotheses=bool(req.hypotheses.strip()), own_words=own,
-                                        run_dir=run_dir, merges=req.merges, merge_words=req.instruction if final else own))
+                                        run_dir=run_dir, merge_words=req.instruction if final else own))
 
     return {"job_id": start_job("plan", run).id}
 
@@ -692,7 +691,7 @@ class PlanCheckRequest(BaseModel):
     profile_id: str
     plan: dict
     data_dir: str = ""
-    merges: list[str] = []
+    words: str = ""                  # the researcher's instruction: files are merged only if it says so
 
 
 @app.post("/analysis/check-plan", dependencies=guard)
@@ -701,7 +700,7 @@ def check_plan(req: PlanCheckRequest):
     prof = _profile(req.profile_id)
     if req.data_dir and combine.several(prof):   # several files: the tables are made again, which takes a few seconds
         run_dir = _lasda_dir(req.data_dir)
-        return {"job_id": start_job("plan", lambda job: _tables(engine.check_tables(job, run_dir, plan, prof, req.merges))).id}
+        return {"job_id": start_job("plan", lambda job: _tables(engine.check_tables(job, run_dir, plan, prof, req.words))).id}
     warnings = engine.plan_warnings(plan, prof)
     selection.apply(plan, prof)
     return {"plan": plan, "warnings": warnings, "models": selection.MODELS}
@@ -942,12 +941,14 @@ def job_stop(job_id: str):
     return {"stopping": bool(job)}
 
 
-# ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
+# ---------- The config file (Download Config / Load Config) ----------
 
-INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "insights",
-             "prep_language", "report_instructions", "analysis_instructions", "instruction", "charts",
-             "prep_instructions", "cleaning", "prep", "stata_path", "folder", "files", "include_samples",
-             "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
+INFO_KEYS = {"alpha", "analysis_instructions", "analysis_name", "approved_at", "charts", "cleaning", "code_think",
+             "corrections", "dash_instruction", "dash_plan", "data_ready", "edited_prompts", "files",
+             "folder", "hypotheses", "include_samples", "insights", "instruction", "instructions", "language",
+             "max_attempts", "mode", "model", "plan", "prep", "prep_corrections", "prep_instruction",
+             "prep_instructions", "prep_language", "provider", "report_instructions", "report_template",
+             "robustness", "seed", "stata_path", "template", "writer_think", "writing_model"}
 
 
 def _clean_info(d):
@@ -962,7 +963,7 @@ class InfoRequest(BaseModel):
 def analysis_info_build(req: InfoRequest):
     import tempfile
     cfg = _clean_info(req.config)
-    name = analysis_info.file_names(cfg.get("analysis_name"))["info"]
+    name = analysis_info.file_names(cfg.get("analysis_name"))["config"]
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / name
         analysis_info.build(path, cfg)
@@ -984,9 +985,12 @@ def analysis_info_parse(req: ParseRequest):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "info.docx"
             path.write_bytes(base64.b64decode(req.content_base64))
-            return analysis_info.parse(path)
+            cfg = analysis_info.parse(path)
+            if cfg.get("plan"):   # in the shape the page works with (scenarios, costs and levers are plain text in the file)
+                cfg["plan"] = engine.normalize_plan(cfg["plan"])
+            return cfg
     except Exception as e:
-        _fail(f"Could not read this file ({e}). Choose a LASDA Analysis Info .docx file.")
+        _fail(f"Could not read this file ({e}). Choose a .docx file made with Download Config.")
 
 
 # ---------- Outputs ----------

@@ -162,7 +162,7 @@ FILES_WORDS = re.compile(r"\b(files|datasets|data sets|tables|sheets)\b", re.I)
 
 
 def asked_for(text, files):
-    """Does the researcher's own text ask to merge these files? Only then, or when they tick it, are files merged.
+    """Does the researcher's own text ask to merge these files? Only then are files merged.
     files: descriptions of the files; the sentence must name them all, or speak of "the files" in general."""
     def names(d, sentence):
         short = re.sub(r"\.[A-Za-z0-9]{1,8}(\.gz)?$", "", d["file"].rsplit("/", 1)[-1])
@@ -175,11 +175,10 @@ def asked_for(text, files):
     return False
 
 
-def arrange(plan, prof, folder, approved=(), words=""):
-    """Give every analysis its table ("data"). Files are never merged on LASDA's own account: an analysis that needs
-    variables from several files waits ("waiting") until the researcher ticks the merge it needs (its id in `approved`)
-    or has asked for it in their own text (`words`). plan["merges"] lists what is asked or offered, plan["combined"] the
-    tables to make. Returns (combined, warnings)."""
+def arrange(plan, prof, folder, words=""):
+    """Give every analysis its table ("data"). Files are never merged on LASDA's own account, only where the
+    researcher's instruction (`words`) says so. Without that, an analysis that needs variables from several files is left
+    out ("waiting") and a warning says what to write. plan["combined"] holds the tables to make. Returns (combined, warnings)."""
     ts = tables(prof)
     cols = {t: _cols(d) for t, d in ts.items()}
     names = {c for x in cols.values() for c in x} | extra_names(prof)
@@ -201,7 +200,7 @@ def arrange(plan, prof, folder, approved=(), words=""):
 
     def allowed(key, files, x):
         m = merges.setdefault(key, {"id": key, "files": [ts[t]["file"] for t in files], "needed_by": [], "summaries": [],
-                                    "approved": key in approved or asked_for(words, [ts[t] for t in files])})
+                                    "approved": asked_for(words, [ts[t] for t in files])})
         if x["id"] not in m["needed_by"]:
             m["needed_by"].append(x["id"])
         return m["approved"]
@@ -295,21 +294,28 @@ def arrange(plan, prof, folder, approved=(), words=""):
     combined = list(joined.values()) + list(stacked.values())
     for s in combined:
         s["text"] = in_words(s, ts)
+    plan["combined"] = combined
+    for k in LISTS_OF_ITEMS:   # the model's own ideas that would need a merge nobody asked for are dropped
+        plan[k] = [x for x in plan.get(k) or [] if not (x["waiting"] and x.get("suggested") and not x.get("enabled"))]
+    left = {x["id"] for x in every_item(plan) if x["waiting"]}
     for m in merges.values():
-        m["text"] = offer(m)
-    plan["combined"], plan["merges"] = combined, list(merges.values())
+        ids = [i for i in m["needed_by"] if i in left]
+        if ids and not m["approved"]:
+            warnings.append(how_to_ask(m, ids))
     return combined, list(dict.fromkeys(warnings))
 
 
-def offer(m):
-    """What merging would do, in one or two plain sentences, for the researcher to decide (4.5)."""
-    f = m.pop("link", None)
+def how_to_ask(m, ids):
+    """Why an analysis is left out and the sentence that would bring it in: merging is the researcher's decision."""
+    f, start = m.get("link"), f"{' and '.join(ids)} {'is' if len(ids) == 1 else 'are'} left out: "
     if not f:
-        return f"Put the rows of {' and '.join(m['files'])} under each other; {SOURCE} says which file a row came from."
+        return (f"{start}this compares {' and '.join(m['files'])}, and LASDA puts files together only if you say so. To include it, add to your "
+                f"instruction: Stack the files {' and '.join(m['files'])}.")
     key = " and ".join(l if l == r else f"{l} = {r}" for l, r in f["on"])
     a, b = m["files"]
-    return (f"Merge {b} into {a} by {key}: {f['matched']:,} of {f['rows']:,} rows of {a} have a match."
-            + (f" {b} has several rows per {key}, so it is summarised: {', '.join(m['summaries'])}." if f["many"] and m["summaries"] else ""))
+    return (f"{start}the variables are in {a} and {b}, and LASDA merges files only if you say so. To include it, add to your "
+            f"instruction: Merge {b} into {a} by {key}. ({f['matched']:,} of {f['rows']:,} rows of {a} have a match"
+            + (f"; {b} has several rows per {key}, so LASDA would use {', '.join(m['summaries'])}" if f["many"] and m["summaries"] else "") + ".)")
 
 
 def _grouped(x, v, base, link, ts, plan, warnings):
@@ -399,7 +405,7 @@ def resolve(plan, prof):
 
 PROMPT = """## Several data files
 - Each analysis uses variables of one file where possible. If the researcher's request needs variables from different
-  files, use their exact names; LASDA then asks the researcher whether to merge the files. Never write a merge yourself,
+  files, use their exact names; LASDA then checks whether the researcher wants the files merged. Never write a merge yourself,
   and never swap a variable for another one to avoid it.
 - If the other file has several rows per case (e.g. purchases of a customer), name the summary per case by adding _sum,
   _mean, _min or _max to the variable (amount_sum), or n_<dataset> for the number of rows.

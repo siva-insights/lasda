@@ -1,5 +1,5 @@
-"""Several data files in Step 4: each analysis uses its own file, and files are merged only when the researcher
-ticks it or asks for it. Also: the sheets of a workbook as files of their own."""
+"""Several data files in Step 4: each analysis uses its own file, and files are merged only when the researcher's
+instruction says so. Also: the sheets of a workbook as files of their own."""
 import copy
 import sys
 import zipfile
@@ -54,8 +54,12 @@ def start(folder, files, monkeypatch, plan, **k):
     return Path(r["run_dir"]), out
 
 
-def tick(run_dir, out, *merges):
-    return engine.check_tables(Job("t"), run_dir, engine.normalize_plan(out["plan"]), out["prepared"], merges)
+def say(run_dir, out, words=""):
+    """The plan checked again with this instruction (4.5 and Approve)."""
+    return engine.check_tables(Job("t"), run_dir, engine.normalize_plan(out["plan"]), out["prepared"], words)
+
+
+BUY = "Merge customers.csv and purchases.csv by customer_id."
 
 
 PLAN = {"hypotheses": [H("H1", "satisfaction", "income"), H("H2", "satisfaction", "amount")]}
@@ -66,14 +70,14 @@ def test_nothing_is_merged_unless_the_researcher_says_so(folder, monkeypatch):
     h1, h2 = out["plan"]["hypotheses"]
     assert h1["data"] == "customers" and not h1["waiting"] and h1["model"] == "ols"
     assert h2["waiting"] == ["customers+purchases"] and not out["plan"]["combined"]
-    offer, = out["plan"]["merges"]
-    assert not offer["approved"] and offer["needed_by"] == ["H2"]
-    assert "by customer_id: 180 of 200 rows" in offer["text"] and "amount_mean" in offer["text"]
-    assert not out["warnings"]
+    note, = out["warnings"]   # what is left out, and the sentence that brings it in
+    assert note.startswith("H2 is left out") and "Merge purchases.csv into customers.csv by customer_id." in note
+    assert "180 of 200 rows" in note and "amount_mean" in note
+    assert combine.asked_for("Merge purchases.csv into customers.csv by customer_id.", out["prepared"]["datasets"])
     assert "merge" not in (run_dir / "data_preparation" / "prepare_data.py").read_text().split("# ---- Data preparation ----")[1]
     assert sorted(f.name for f in (run_dir / "data_preparation" / "output").glob("*.csv")) == ["customers.csv", "purchases.csv"]
 
-    # approved without ticking: the analysis that needs the merge is left out, the other one runs
+    # approved as it is: the analysis that needs the merge is left out, the other one runs
     plan = engine.without_waiting(engine.normalize_plan(out["plan"]))
     gen = engine.generate_code(Job("t"), CFG, CFG, plan, "python", 0.05, 42, {}, "", [], run_dir=run_dir)
     assert "Hypothesis H1" in gen["code"] and "Hypothesis H2" not in gen["code"] and ".merge(" not in gen["code"].split("# ---- Load data")[1]
@@ -82,9 +86,9 @@ def test_nothing_is_merged_unless_the_researcher_says_so(folder, monkeypatch):
 
 
 @pytest.mark.parametrize("language", ["python"] + (["r"] if rscript_path() else []))
-def test_a_ticked_merge_is_made_and_unticking_takes_it_back(folder, monkeypatch, language):
+def test_a_merge_the_researcher_asks_for_is_made_and_can_be_taken_back(folder, monkeypatch, language):
     run_dir, out = start(folder, ["customers.csv", "purchases.csv"], monkeypatch, PLAN)
-    done = tick(run_dir, out, "customers+purchases")
+    done = say(run_dir, out, BUY)
     h2 = done["plan"]["hypotheses"][1]
     assert h2["data"] == "customers_merged" and h2["independent_variables"] == ["amount_mean"] and not h2["waiting"]
     assert any(c["done"] == "amount_mean" for c in done["plan"]["corrections"])
@@ -106,13 +110,13 @@ def test_a_ticked_merge_is_made_and_unticking_takes_it_back(folder, monkeypatch,
         assert not [n for n in z.namelist() if n.endswith(".csv")]
     assert engine.resume(run_dir)["prep"]["prepared"]["datasets"][2]["dataset"] == "customers_merged"
 
-    back = tick(run_dir, done)
+    back = say(run_dir, done)
     assert back["plan"]["hypotheses"][1]["waiting"] and not (run_dir / "data_preparation" / "output" / "customers_merged.csv").exists()
 
 
 def test_own_words_count_as_the_decision(folder, monkeypatch):
-    _, out = start(folder, ["customers.csv", "purchases.csv"], monkeypatch, PLAN, merge_words="Merge customers.csv and purchases.csv on customer_id.")
-    assert out["plan"]["merges"][0]["approved"] and out["plan"]["hypotheses"][1]["data"] == "customers_merged"
+    _, out = start(folder, ["customers.csv", "purchases.csv"], monkeypatch, PLAN, merge_words=BUY)
+    assert not out["warnings"] and out["plan"]["hypotheses"][1]["data"] == "customers_merged"
 
 
 @pytest.mark.parametrize("text,yes", [
@@ -128,11 +132,11 @@ def test_what_counts_as_asking(text, yes):
 def test_one_row_per_group_total_and_count(folder, monkeypatch):
     plan = {"hypotheses": [H("H1", "satisfaction", "support_hours"), H("H2", "amount_sum", "income"), H("H3", "n_purchases", "plan")]}
     run_dir, out = start(folder, ["customers.csv", "purchases.csv", "plans.csv"], monkeypatch, plan)
-    assert {m["id"] for m in out["plan"]["merges"]} == {"customers+plans", "customers+purchases"}
-    one = tick(run_dir, out, "customers+plans")   # each merge is its own decision
+    assert len(out["warnings"]) == 2
+    one = say(run_dir, out, "Join customers.csv with plans.csv")   # each merge is its own decision
     assert [bool(h["waiting"]) for h in one["plan"]["hypotheses"]] == [False, True, True]
     assert any("only 2 different plan" in w for w in one["warnings"])
-    both = tick(run_dir, one, "customers+plans", "customers+purchases")
+    both = say(run_dir, one, "Merge the files.")
     d = pd.read_csv(run_dir / "data_preparation" / "output" / "customers_merged.csv")
     total = pd.read_csv(folder / "purchases.csv")
     assert len(d) == 200 and d["amount_sum"].sum() == pytest.approx(total["amount"].sum()) and d["n_purchases"].sum() == len(total)
@@ -144,13 +148,19 @@ def test_one_row_per_group_total_and_count(folder, monkeypatch):
 
 def test_rows_of_one_customer_are_not_independent(folder, monkeypatch):
     run_dir, out = start(folder, ["purchases.csv", "customers.csv"], monkeypatch, {"hypotheses": [H("H1", "amount", "income")]})
-    h = tick(run_dir, out, "purchases+customers")["plan"]["hypotheses"][0]
+    h = say(run_dir, out, BUY)["plan"]["hypotheses"][0]
     assert h["data"] == "purchases_merged" and h["cluster_variable"] == "customer_id" and h["model"] == "mixed"
+
+
+def test_the_models_own_ideas_never_bring_up_a_merge(folder, monkeypatch):
+    idea = {"id": "E1", "question": "q", "kind": "associations", "variables": ["income", "amount"], "suggested": True}
+    _, out = start(folder, ["customers.csv", "purchases.csv"], monkeypatch, {"hypotheses": [H("H1", "satisfaction", "income")], "explore": [idea]})
+    assert not out["warnings"] and not out["plan"]["explore"]
 
 
 def test_files_without_a_link_are_said_and_left_out(folder, monkeypatch):
     _, out = start(folder, ["customers.csv", "other.csv"], monkeypatch, {"hypotheses": [H("H1", "satisfaction", "score")]}, merge_words="merge the files")
-    assert out["plan"]["hypotheses"][0]["waiting"] and not out["plan"]["merges"]
+    assert out["plan"]["hypotheses"][0]["waiting"]
     assert any("share no column" in w for w in out["warnings"])
 
 
@@ -159,9 +169,8 @@ def test_two_waves_under_each_other(tmp_path, monkeypatch):
         rng = np.random.default_rng(shift)
         pd.DataFrame({"id": range(40), "trust": rng.normal(5 + shift, 1, 40).round(2)}).to_csv(tmp_path / f"{w}.csv", index=False)
     run_dir, out = start(tmp_path, ["wave_1.csv", "wave_2.csv"], monkeypatch, {"hypotheses": [H("H1", "trust", "source_file")]})
-    key = out["plan"]["merges"][0]["id"]
-    assert key == "stack:wave_1+wave_2" and not out["plan"]["merges"][0]["approved"]
-    done = tick(run_dir, out, key)
+    assert out["plan"]["hypotheses"][0]["waiting"] and "Stack the files wave_1.csv and wave_2.csv." in out["warnings"][0]
+    done = say(run_dir, out, "Stack the files wave_1.csv and wave_2.csv.")
     assert done["plan"]["hypotheses"][0]["model"] == "ttest" and not done["warnings"]
     engine.generate_code(Job("t"), CFG, CFG, engine.normalize_plan(done["plan"]), "python", 0.05, 42, {}, "", [], run_dir=run_dir)
     d, = engine.apply_analysis(Job("t"), run_dir)["decisions"]
@@ -172,7 +181,7 @@ def test_keys_as_text_in_one_file(tmp_path, monkeypatch):
     pd.DataFrame({"code_id": ["1", "2", "x3"], "y": [1.5, 2.5, 9.5]}).to_csv(tmp_path / "a.csv", index=False)
     pd.DataFrame({"code_id": [1, 2, 3], "z": [4.5, 5.5, 6.5]}).to_csv(tmp_path / "b.csv", index=False)
     run_dir, out = start(tmp_path, ["a.csv", "b.csv"], monkeypatch, {"hypotheses": [H("H1", "y", "z")]})
-    tick(run_dir, out, "a+b")
+    say(run_dir, out, "Merge the two files")
     d = pd.read_csv(run_dir / "data_preparation" / "output" / "a_merged.csv")
     assert d["z"].tolist()[:2] == [4.5, 5.5] and d["z"].isna().sum() == 1
 

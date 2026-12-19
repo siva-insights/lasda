@@ -51,10 +51,10 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; when code stops with an error, **Fix this error** sends only the line
    that failed to the code model (with the real error and the exact column names) and puts the answer back in place.
-4. **Analyse.** **Several files:** write what you want with the variables of any of them. LASDA never merges files by
-   itself: if an analysis needs variables from more than one, 4.5 shows a tick box saying how the files would be merged (the
-   linking column, how many rows match, what is averaged). Tick it and LASDA does the merge, with the code in the script;
-   leave it and that analysis is left out. Writing "merge a.csv and b.csv by id" in your instruction counts as ticking it.
+4. **Analyse.** **Several files:** write what you want with the variables of any of them. LASDA merges files only if your
+   instruction says so, e.g. "Merge purchases.csv into customers.csv by customer_id": it then does the merge, with the code in
+   the script. If an analysis needs variables from two files and you did not ask for a merge, it is left out and 4.5 tells you
+   the sentence to add, with how many rows would match.
    4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
    names it. Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included
@@ -99,9 +99,10 @@ Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the prep
 
 Give each analysis a name in Step 2. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,
 `LASDA_ABC_Analysis_Info_2026-12-18_0930.docx` and `LASDA_ABC_Replication_2026-12-18_0930.zip`.
-**Download Analysis Info** (Step 4, and saved with every run) writes every input to a Word file: the LLM setup
-(never the API key), data folder and files, settings, the hypotheses and instructions verbatim, and the approved
-plan. **Load Analysis Config** (Step 2) restores all of it, also after you edit the file in Word.
+**Download Config** (top right in Steps 3 to 6) writes everything you entered so far to a Word file: models, data, hypotheses, all
+instructions, the refined instructions (3.5, 4.5), prompts you edited, the analysis plan, the report template and the dashboard
+plan; empty boxes are left out, and API keys are never in it. **Load Config** (Step 2) fills all of it in again, also after you edit
+the file in Word. Every report comes with such a file too (Analysis Info).
 
 ### Safeguards
 

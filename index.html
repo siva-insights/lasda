@@ -202,7 +202,7 @@
     .lang-cards .option-card { padding: 10px 14px; }
     textarea.code-editor { min-height: 320px; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 4; line-height: 1.45; }
     .data-preview td, .data-preview th { white-space: nowrap; }
-    #loadConfigBtn { min-width: 178px; }
+    #loadConfigBtn { min-width: 124px; }
     /* "?" help bubbles (as in SEDG): hover or focus shows the text, a click pins it, Esc or a click elsewhere closes it */
     .tooltip {
       position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -278,8 +278,19 @@
     .panel-head h2 { font-size: var(--text-lg); line-height: 1.35; font-weight: 650; letter-spacing: -0.012em; }
     .panel-desc { margin: 3px 0 0; font-size: var(--text-md); color: var(--text-3); max-width: 72ch; }
     .panel-body { padding: 20px 24px 24px; }
-    .panel-head-actions { flex: none; display: flex; align-items: center; gap: 6px; align-self: center; }
-    @media (max-width: 680px) { .panel-head { flex-wrap: wrap; } .panel-head-actions { width: 100%; } }
+    /* Steps 1 to 6 open one at a time; closed, a step is one line with its arrow */
+    .panel[id^=step] > .panel-head { cursor: pointer; }
+    .panel.is-closed > .panel-head { border-bottom: 0; padding: 15px 24px; align-items: center; border-radius: var(--r-xl); }
+    .panel.is-closed > .panel-head .step-num { margin-top: 0; }
+    .panel.is-closed .panel-toggle { align-self: center; }
+    .panel.is-closed > .panel-body, .panel.is-closed .panel-desc, .panel.is-closed .panel-head-actions { display: none; }
+    .panel-toggle { flex: none; display: grid; place-items: center; width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--text-3); align-self: flex-start; }
+    .panel-toggle .chev { width: 18px; height: 18px; transition: transform 0.18s var(--ease-out); }
+    .panel:not(.is-closed) > .panel-head .panel-toggle .chev { transform: rotate(180deg); }
+    @media (hover: hover) and (pointer: fine) { .panel.is-closed > .panel-head:hover { background: var(--surface-2); } .panel-toggle:hover:not(:disabled) { background: var(--surface-3); color: var(--text); } }
+    @media (prefers-reduced-motion: reduce) { .panel-toggle .chev { transition: none; } }
+    .panel-head-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; align-self: flex-start; }
+    @media (max-width: 680px) { .panel-head { flex-wrap: wrap; } .panel-head-actions { width: 100%; order: 3; } .panel-head-text { flex-basis: calc(100% - 110px); } }
     .step-num { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent-border); font-size: var(--text-md); font-weight: 650; }
     .panel.is-done .step-num { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
     .panel.is-locked .panel-body > :not(.lock-note) { opacity: 0.45; pointer-events: none; user-select: none; }
@@ -341,9 +352,6 @@
     .plan-list .pl-how { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--text-sm); }
     .plan-list li.is-off .pl-head { color: var(--text-2); }   /* a suggestion not taken: muted, not struck out */
     .plan-list li.is-off .pl-id { text-decoration: none; }
-    /* 4.5: merging data files is the researcher's decision, offered as tick boxes */
-    .merge-box { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--accent-border, var(--border)); border-radius: var(--r-lg); background: var(--accent-soft, var(--surface-2)); }
-    .merge-box .plan-list { margin-top: 8px; }
     .dataset-card > .preview-tools, .dataset-card .data-view > .hint { padding: 0 14px; }
     .sheet-row { justify-content: flex-start; gap: 8px 18px; }
     .sheet-row label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; }
@@ -727,15 +735,16 @@
     <div id="resumeBox" class="resume-box" role="region" aria-label="Continue your last analysis" hidden></div>
 
     <!-- ============ Step 1: Setup ============ -->
-    <section class="panel" id="step1" aria-labelledby="step1Title">
+    <section class="panel is-closed" id="step1" aria-labelledby="step1Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">1</span>
         <div class="panel-head-text">
           <h2 id="step1Title">LLM Setup</h2>
           <p class="panel-desc">Install the helper app and choose where the models run (on this computer or in the cloud). One-time setup; LASDA remembers your choices and checks them when a step first needs a model.</p>
         </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step1Body" aria-labelledby="step1Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body">
+      <div class="panel-body" id="step1Body">
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">1.1</span><span id="helperTitle">Install the LASDA Helper</span></h3>
           <p class="hint">A small app on your computer that reads your data, talks to the model, runs the code and writes the report. It also manages your local models.</p>
@@ -833,7 +842,7 @@
     </section>
 
     <!-- ============ Step 2: Data ============ -->
-    <section class="panel" id="step2" aria-labelledby="step2Title">
+    <section class="panel is-closed" id="step2" aria-labelledby="step2Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
@@ -841,16 +850,17 @@
           <p class="panel-desc">Choose your data (CSV, Excel, Stata, SPSS, SAS, R, JSON, Parquet and more, also inside .zip or .gz files) and look at it, then say what you want to know.</p>
         </div>
         <div class="panel-head-actions">
-          <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Analysis Config</button>
-          <span class="tooltip" tabindex="0" role="button" aria-label="About Load Analysis Config">?
+          <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Config</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Load Config">?
             <span class="tooltip-text" role="tooltip">
-              Upload a <strong>Download Analysis Info</strong> file (.docx, made by LASDA in Step 4 or 5) to restore every input: the analysis name, LLM setup, languages, folder, files, insights, hypotheses, instructions and analysis list. API keys are never in it, so paste yours again. Accepts only LASDA's Analysis Info .docx.
+              Choose a Word file made with <strong>Download Config</strong> (Steps 3 to 6) and LASDA fills in everything that was in it: the name, models, languages, data folder and files, hypotheses, all instructions, the refined instructions and edited prompts, the analysis plan, the report template and the dashboard plan. API keys are never in it, so paste yours again.
             </span>
           </span>
           <input type="file" id="configFile" accept=".docx" hidden>
         </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body">
+      <div class="panel-body" id="step2Body">
         <h3 class="sub-title"><span class="sub-tag">2.1</span>Select data</h3>
         <div style="margin-bottom:16px">
           <label for="analysisName">Analysis name</label>
@@ -901,16 +911,21 @@
     </section>
 
     <!-- ============ Step 3: Preprocess the data (optional) ============ -->
-    <section class="panel" id="step3" aria-labelledby="step3Title">
+    <section class="panel is-closed" id="step3" aria-labelledby="step3Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">3</span>
         <div class="panel-head-text">
           <h2 id="step3Title">Preprocess the data</h2>
           <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Leave 3.1 on Ready to analyse and go to Step 4.</p>
         </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
+        </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step3Body" aria-labelledby="step3Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body">
-        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 uses the files you ticked in Step 2 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if you say so in Step 4. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
+      <div class="panel-body" id="step3Body">
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 uses the files you ticked in Step 2 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if your instruction in Step 4 says so. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
         <select id="dataReady" class="lang-select"><option value="ready">Ready to analyse</option><option value="prep">Needs preprocessing</option></select></div>
         <div id="asIsState" class="hint" role="status" style="margin:8px 0 0"></div>
 
@@ -1008,15 +1023,20 @@
     </section>
 
     <!-- ============ Step 4: Analysis ============ -->
-    <section class="panel" id="step4" aria-labelledby="step4Title">
+    <section class="panel is-closed" id="step4" aria-labelledby="step4Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
           <h2 id="step4Title">Analyse</h2>
           <p class="panel-desc">LASDA analyses the data from Step 2, or from Step 3 if you preprocessed it. Choose the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
         </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
+        </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body">
+      <div class="panel-body" id="step4Body">
         <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Qualitative: texts such as interviews or open answers; LASDA does not offer this yet.</span></span></h3>
         <select id="analysisType" class="lang-select"><option value="quantitative">Quantitative</option><option value="qualitative" disabled>Qualitative (coming later)</option></select></div>
         <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
@@ -1068,12 +1088,6 @@
           <div class="sub" style="margin-top:20px">
             <h3 class="sub-title"><span class="sub-tag">4.5</span><label for="refinedText" style="margin:0">Check the refined instruction</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the refined instruction?">?<span class="tooltip-text" role="tooltip">The model's clear version of everything you asked, checked against your data: one line per analysis, with the method LASDA's rules chose. What it had to change is listed separately above it. Approve it and the code is written from exactly this text.</span></span></h3>
             <div id="planCorrections" class="corrections" role="status"></div>
-            <div id="mergeBox" class="merge-box" hidden>
-              <p class="brief-title">Merge your data files? You decide</p>
-              <p class="brief-sub">LASDA never merges files by itself. Tick a merge and LASDA does it for you; without it, the analyses that need it are left out.</p>
-              <ul id="mergeList" class="plan-list is-plain"></ul>
-              <div id="mergeNote" class="hint" role="status" style="margin:6px 0 0"></div>
-            </div>
             <p class="refined-warn"><b>This is exactly what the code is written from.</b> You can edit it; LASDA then turns your text into the plan again and shows what it changed before any code is written.</p>
             <textarea id="refinedText" class="refined" spellcheck="true"></textarea>
             <div id="suggestBox" hidden>
@@ -1115,7 +1129,6 @@
             <div id="refineNote" class="note"></div>
             <div class="step-footer">
               <div class="row">
-                <button type="button" id="downloadInfoBtn" title="Save every input of this analysis as a Word file you can load again">Download Analysis Info</button>
                 <button type="button" id="recheckBtn" disabled title="Checks the variable names and re-applies LASDA's model rules after your edits">Update Analysis Plan</button>
               </div>
               <button type="button" class="btn-primary btn-lg" id="approveBtn" disabled>Approve &amp; generate code</button>
@@ -1169,7 +1182,7 @@
     </section>
 
     <!-- ============ Step 5: Report ============ -->
-    <section class="panel" id="step5" aria-labelledby="step5Title">
+    <section class="panel is-closed" id="step5" aria-labelledby="step5Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">5</span>
         <div class="panel-head-text">
@@ -1183,9 +1196,12 @@
               Write the report from results made earlier, or by code you ran yourself. Choose the <strong>folder</strong> LASDA made in LASDA_outputs, or the one you unzipped the LASDA code package into (it holds <strong>data_preparation</strong> and <strong>analysis</strong>; after a run, <strong>analysis/output</strong> has the tables and figures). LASDA reads the results without running anything and writes the Word report.
             </span>
           </span>
+          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
         </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step5Body" aria-labelledby="step5Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body">
+      <div class="panel-body" id="step5Body">
         <div class="title-row" style="margin-bottom:10px">
           <span class="sub-title" style="margin:0">Report template (optional) <span class="tooltip" tabindex="0" role="button" aria-label="What is a report template?">?<span class="tooltip-text" role="tooltip">A Word file (.docx) or a text outline (.md or .txt). LASDA follows its structure: its headings in order, and the kind of content and sentences under each, written about your results; figures and tables go where they fit. Its look (fonts, colours) is not used.</span></span></span>
           <span class="row" style="margin:0"><button type="button" class="btn-sm btn-upload" id="templateBtn">Choose a template</button>
@@ -1212,15 +1228,20 @@
     </section>
 
     <!-- ============ Step 6: Interactive dashboard ============ -->
-    <section class="panel" id="step6" aria-labelledby="step6Title">
+    <section class="panel is-closed" id="step6" aria-labelledby="step6Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">6</span>
         <div class="panel-head-text">
           <h2 id="step6Title">Interactive dashboard</h2>
           <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. It uses the data from Step 2 (or Step 3).</p>
         </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn-sm btn-download" data-config>Download Config</button>
+          <span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span>
+        </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step6Body" aria-labelledby="step6Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body">
+      <div class="panel-body" id="step6Body">
         <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The dashboard shows the same data as Step 4: what you ticked in Step 2, or the preprocessed data from Step 3. With several files, choose the one to show; files you merged in Step 4 are listed too.</span></span></h3>
         <select id="dashTable" aria-labelledby="dashDataTitle" hidden></select></div>
         <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
@@ -1457,7 +1478,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 41;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 42;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1582,14 +1603,38 @@
     const p = $("#step" + n);
     p.classList.remove("is-locked");
     applyLocks();
-    document.querySelectorAll(".nav-links a").forEach((a) => a.classList.toggle("is-current", a.dataset.step === String(n)));
   }
   function done(n, yes = true) {
     $("#step" + n).classList.toggle("is-done", yes);
     document.querySelector(`.nav-links a[data-step="${n}"]`).classList.toggle("is-done", yes);
   }
   const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
-  function go(n) { unlock(n); $("#step" + n).scrollIntoView({ behavior: smooth(), block: "start" }); }
+  // One step is open at a time. Work that is running goes on in a closed step.
+  function openStep(n, keepPlace) {
+    const panel = n ? $("#step" + n) : null, head = panel && panel.querySelector(".panel-head"), before = head && head.getBoundingClientRect().top;
+    document.querySelectorAll(".panel[id^=step]").forEach((p) => {
+      p.classList.toggle("is-closed", p !== panel);
+      p.querySelector(".panel-toggle").setAttribute("aria-expanded", String(p === panel));
+    });
+    if (keepPlace && panel) {   // the step you clicked stays where it is although a longer one above it closed
+      scrollBy({ top: head.getBoundingClientRect().top - before, behavior: "instant" });
+      if (head.getBoundingClientRect().top < 76) panel.scrollIntoView({ behavior: smooth(), block: "start" });
+    }
+    if (panel) document.querySelectorAll("textarea.refined").forEach((t) => panel.contains(t) && fitBox(t));
+    markCurrentStep();
+  }
+  const isOpen = (n) => !$("#step" + n).classList.contains("is-closed");
+  function go(n) { unlock(n); openStep(n); $("#step" + n).scrollIntoView({ behavior: smooth(), block: "start" }); }
+  function showIn(el, block) {   // scroll to a result, unless you moved on to another step meanwhile
+    const p = el.closest(".panel[id^=step]");
+    if (!p || !p.classList.contains("is-closed")) el.scrollIntoView({ behavior: smooth(), block: block || "start" });
+  }
+  document.querySelectorAll(".panel[id^=step] > .panel-head").forEach((head) => head.addEventListener("click", (e) => {
+    if (e.target.closest(".panel-head-actions")) return;
+    const n = head.parentElement.id.slice(4);
+    openStep(isOpen(n) ? 0 : n, true);
+  }));
+  document.querySelectorAll(".nav-links a[data-step]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); go(Number(a.dataset.step)); }));
 
   // ---------- Step 1 ----------
   // Thinking: shown under a model that offers a choice (the helper asks Ollama; Claude has five levels). Two stops are off and on.
@@ -1792,7 +1837,7 @@
     setNote($("#dataNote"), "Reading the data…", "progress");
     try {
       const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
-      S.profile = d; S.merges = []; setTimeout(renderBriefs);
+      S.profile = d; setTimeout(renderBriefs);
       const errors = d.datasets.filter((x) => x.error);
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
@@ -1928,7 +1973,7 @@
     const m = e.key === "Escape" && e.target.closest && e.target.closest(".multi[open]");
     if (m) { m.open = false; m.querySelector("summary").focus(); }
   });
-  function openChoices(box) { const m = $(box).closest(".multi"); m.open = true; m.scrollIntoView({ behavior: smooth(), block: "center" }); }
+  function openChoices(box) { const m = $(box).closest(".multi"); openStep(m.closest(".panel").id.slice(4)); m.open = true; m.scrollIntoView({ behavior: smooth(), block: "center" }); }
   const insightKeys = () => [...document.querySelectorAll('input[name="insight"]:checked')].map((i) => i.value);
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
   const triesPerError = () => Math.min(10, Math.max(1, parseInt($("#maxAttempts").value, 10) || 4));
@@ -1943,7 +1988,7 @@
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
       template: $("#template").value || null, robustness: robustnessKeys(), charts: "",
-      data_dir: severalTables() ? S.prep.run_dir : "", merges: S.merges || [],
+      data_dir: severalTables() ? S.prep.run_dir : "",
     };
   }
   async function draftPlan() {
@@ -1971,14 +2016,14 @@
         S.brief = { hypotheses: req.hypotheses, instructions: req.instructions };
         usePlanTables(d.result); S.plan = d.result.plan; checkBriefChanged(); S.codeOverrides = {}; $("#codePromptEdited").hidden = true; $("#codePromptBox").open = false;   // a new Refine: LASDA's prompts again
         renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Refined: check it in 4.5.";
-        setNote($("#refineNote"), ""); $("#planEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
+        setNote($("#refineNote"), ""); showIn($("#planEditor")); }
       else { $("#planState").textContent = ""; setNote($("#planNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
     S.planJob = null; $("#planStopBtn").hidden = true;
     $("#planBtn").disabled = false;
   }
   const DIRS = [["positive", "Positive (increases)"], ["negative", "Negative (decreases)"], ["difference", "A difference / association, no sign"], ["none", "Exploratory, no prediction"]];
-  // Several files: the table an analysis uses, and the merges it waits for (decided by LASDA's rules and by you)
+  // Several files: the table an analysis uses, and whether it is left out because your instruction does not merge the files it needs
   function tableOf(div, x) { div.dataset.table = x.data || ""; div.dataset.waiting = (x.waiting || []).join(","); }
   const readTable = (c) => ({ data: c.dataset.table, waiting: c.dataset.waiting ? c.dataset.waiting.split(",") : [] });
   function usePlanTables(r) {   // the merged tables are part of the data from now on
@@ -2100,48 +2145,18 @@
     $("#chartCards").innerHTML = ""; (plan.charts || []).forEach((x) => $("#chartCards").appendChild(itemCard(x, "charts")));
     S.figures = plan.figures || [];
     S.notes = plan.notes || [];
-    S.corrections = plan.corrections || []; S.combined = plan.combined || []; S.mergeOffers = plan.merges || [];
-    S.merges = S.mergeOffers.filter((m) => m.approved).map((m) => m.id);
-    renderCorrections($("#planCorrections"), S.corrections); renderMerges();
+    S.corrections = plan.corrections || []; S.combined = plan.combined || [];
+    renderCorrections($("#planCorrections"), S.corrections);
     if (opts && opts.keepText != null) { S.refinedMode = "own"; setRefinedText(opts.keepText); renderPlanList(); }
     else { S.refinedMode = "plan"; renderPlanList(true); }
     showWarnings(warnings);
     $("#approveBtn").disabled = false; $("#recheckBtn").disabled = false;
   }
-  // Merging files is your decision: each possible merge is a tick box, with what it does and which analyses need it
-  function renderMerges() {
-    const offers = S.mergeOffers || [], ul = $("#mergeList");
-    $("#mergeBox").hidden = !offers.length; $("#mergeNote").textContent = ""; ul.innerHTML = "";
-    offers.forEach((m) => {
-      const li = document.createElement("li");
-      li.innerHTML = `<label><input type="checkbox" ${m.approved ? "checked" : ""}><span class="pl-main"><span class="pl-head">${esc(m.text)}</span>
-        <span class="pl-how">${mergeUse(m)}</span></span></label>`;
-      li.querySelector("input").addEventListener("change", (e) => decideMerge(m.id, e.target));
-      ul.appendChild(li);
-    });
-  }
-  function mergeUse(m) {   // which analyses need it; the model's own suggestions are named apart
-    const own = planItems().filter((r) => m.needed_by.includes(r.id) && !r.suggested).map((r) => r.id), rest = m.needed_by.filter((i) => !own.includes(i));
-    const also = rest.length ? `${own.length ? " Also" : "Only"} needed for the model's suggestion${rest.length > 1 ? "s" : ""} ${rest.join(", ")}.` : "";
-    return esc((own.length ? (m.approved ? `Used by ${own.join(", ")}.` : `Needed for ${own.join(", ")}, left out until you tick this.`) : "") + also);
-  }
-  async function decideMerge(id, box) {
-    if ((refinedDirty() || S.refinedMode === "own") && !confirm("You edited the refined instruction. Changing a merge writes it again from the plan, and your edits are lost. Go on?")) { box.checked = !box.checked; return; }
-    const before = S.merges || [];
-    S.merges = box.checked ? [...before, id] : before.filter((x) => x !== id);
-    $("#mergeList").querySelectorAll("input").forEach((i) => { i.disabled = true; }); $("#approveBtn").disabled = true;
-    $("#mergeNote").textContent = box.checked ? "Merging the files and checking the result…" : "Taking the merge back…";
-    try {
-      const d = await checkPlan();
-      unapprove(); S.plan = d.plan; renderPlan(d.plan, d.warnings);
-      const again = [...$("#mergeList").querySelectorAll("input")][S.mergeOffers.findIndex((m) => m.id === id)]; if (again) again.focus();
-      $("#mergeNote").textContent = S.merges.includes(id) ? "Merged. Check the refined instruction below." : "Not merged. The analyses that need it are left out.";
-    } catch (e) { S.merges = before; renderMerges(); $("#mergeNote").textContent = e.message; }
-    $("#approveBtn").disabled = false;
-  }
   // LASDA's rules on the plan as it is now (variable names, models; with several files also their tables, which takes a few seconds)
+  // Files are merged only if your instruction says so: your own words, or the refined text once you edited it
+  const yourWords = () => S.refinedMode === "own" ? $("#refinedText").value : $("#hypotheses").value + "\n" + $("#analysisInstructions").value;
   async function checkPlan() {
-    const d = await api("/analysis/check-plan", { profile_id: analysisProfileId(), plan: readPlan(), data_dir: severalTables() ? S.prep.run_dir : "", merges: S.merges || [] });
+    const d = await api("/analysis/check-plan", { profile_id: analysisProfileId(), plan: readPlan(), data_dir: severalTables() ? S.prep.run_dir : "", words: yourWords() });
     if (!d.job_id) return d;
     const j = await pollJob(d.job_id, () => {});
     if (j.status !== "done") throw new Error(j.error || "Stopped.");
@@ -2202,7 +2217,7 @@
     sug.forEach((r) => {
       const li = document.createElement("li");
       li.innerHTML = `<label><input type="checkbox" ${r.inc.checked ? "checked" : ""}><span class="pl-id">${esc(r.id)}</span>
-        <span class="pl-main"><span class="pl-head">${esc(r.head)}</span> <span class="badge warn">Suggested</span>${r.waiting ? '<span class="pl-how">Needs the files merged (above).</span>' : ""}${r.how ? `<span class="pl-how">${esc(r.how)}</span>` : ""}</span></label>
+        <span class="pl-main"><span class="pl-head">${esc(r.head)}</span> <span class="badge warn">Suggested</span>${r.how ? `<span class="pl-how">${esc(r.how)}</span>` : ""}</span></label>
         <button type="button" class="btn-ghost btn-sm" aria-label="Change ${esc(r.id)}">Change</button>`;
       li.classList.toggle("is-off", !r.inc.checked);
       li.querySelector("input").addEventListener("change", (e) => {
@@ -2280,7 +2295,7 @@
           cluster_variable: f("cluster_variable").trim(), paired_with: f("paired_with").trim(), model: f("model"),
           model_locked: !!f("model_locked"), enabled: f("enabled"), suggested: !!c.querySelector(".badge.warn"), ...readTable(c) };
       }),
-      merges: S.mergeOffers || [], combined: S.combined || [], corrections: S.corrections || [], notes: S.notes || [],
+      combined: S.combined || [], corrections: S.corrections || [], notes: S.notes || [],
     };
   }
   function checkBriefChanged() {
@@ -2323,7 +2338,7 @@
       if (d.status === "done") {
         usePlanTables(d.result); S.plan = d.result.plan; renderPlan(d.result.plan, d.result.warnings, { keepText: $("#refinedText").value });
         setNote($("#refineNote"), "Your edited instruction is now the plan. Check what the model changed (the box above the instruction), then click Approve & generate code.", "success");
-        $("#planCorrections").scrollIntoView({ behavior: smooth(), block: "center" });
+        showIn($("#planCorrections"), "center");
       } else setNote($("#refineNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error");
     } catch (e) { setNote($("#refineNote"), e.message, "error"); }
     $("#approveBtn").disabled = false;
@@ -2333,6 +2348,8 @@
     try {
       if (!S.prep && planChoice()) await dataFor(planChoice());   // a loaded config: the data is made ready now
       const d = await recheck();
+      if (![...document.querySelectorAll("#planDetails [data-f=enabled]")].some((i) => i.checked && !i.closest(".hyp-card, .item-card").dataset.waiting)) {
+        alert("Nothing is left to analyse." + (d.warnings.length ? "\n\n" + d.warnings.join("\n") : " Include at least one analysis.")); return; }
       if (d.warnings.length && !confirm("The plan has warnings:\n\n" + d.warnings.join("\n") + "\n\nApprove anyway?")) return;
       S.plan = d.plan;
       S.approvedAt = new Date().toISOString();
@@ -2340,7 +2357,7 @@
       $("#genBtn").disabled = false;
       setNote($("#planNote"), "The plan is approved. The code model is writing the code (4.2).", "success");
       generateCode();
-      $("#genCard").scrollIntoView({ behavior: smooth(), block: "center" });
+      showIn($("#genCard"), "center");
     } catch (e) { setNote($("#planNote"), e.message, "error"); }
   }
 
@@ -2361,7 +2378,9 @@
     ready.querySelectorAll("[data-run]").forEach((o) => o.remove());
     (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
       ready.insertAdjacentHTML("beforeend", `<option data-run value="${esc("run:" + e.run_dir)}">${esc(`Preprocessed earlier: ${e.name} (${e.date})`)}</option>`));
-    ready.value = [...ready.options].some((o) => o.value === keep) ? keep : "ready";
+    const has = (v) => [...ready.options].some((o) => o.value === v);
+    ready.value = S.wantData && has(S.wantData) ? S.wantData : has(keep) ? keep : "ready";   // wantData: from a loaded config
+    if (ready.value === S.wantData) S.wantData = "";
     showDataUsed();
   }
   // 3.1 decides which data Steps 4 and 6 use: the files from Step 2 as they are, what Step 3 makes of them, or an earlier preprocessing
@@ -2380,7 +2399,7 @@
     const how = $("#dataReady").value, f = fileNames();
     $("#prepFlow").hidden = how !== "prep";
     $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how !== "ready" ? "Step 4 analyses this data."
-      : f.length > 1 ? `Step 4 can use all ${f.length} files: ${f.join(", ")}. They stay separate; if an analysis needs variables from more than one, LASDA asks you in 4.5 whether to merge them.`
+      : f.length > 1 ? `Step 4 can use all ${f.length} files: ${f.join(", ")}. They stay separate. To analyse variables of different files together, say so in 4.4, e.g. Merge the files by customer_id.`
         : `Step 4 analyses ${f[0]} as it is. Nothing more to do here.`;
     $("#planDataState").textContent = planDataText();
     // 6.1: the same data; with several files (or merged ones from Step 4) one is shown
@@ -2388,7 +2407,7 @@
     if (how === "ready" && severalTables() && S.prep.source === f.join(", "))
       S.prep.prepared_profile.datasets.filter((d) => d.combined).forEach((d) => opts.push([d.dataset, `${d.dataset} (merged in Step 4)`]));
     sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
-    if (opts.some(([v]) => v === keep)) sel.value = keep;
+    if (opts.some(([v]) => v === S.wantTable)) { sel.value = S.wantTable; S.wantTable = ""; } else if (opts.some(([v]) => v === keep)) sel.value = keep;
     sel.hidden = opts.length < 2;
     $("#dashDataState").textContent = opts.length > 1 ? "Choose the file the dashboard shows. To show variables from several files together, merge them in Step 4 or Step 3 first." : planDataText();
   }
@@ -2547,7 +2566,7 @@
       const d = await pollJob(job_id, (j) => { $("#prepPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
       if (d.status === "done") { S.prepOverrides = {}; $("#prepPromptEdited").hidden = true; $("#prepPromptBox").open = false;   // a new Refine: LASDA's prompt again
         renderPrepPlan(d.result.prep); $("#prepPlanState").textContent = "Refined: check it in 3.5."; warm(llmConfig());
-        $("#prepPlanEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
+        showIn($("#prepPlanEditor")); }
       else { $("#prepPlanState").textContent = ""; setNote($("#prepPlanNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#prepPlanNote"), e.message, "error"); $("#prepPlanState").textContent = ""; }
     S.prepPlanJob = null; $("#prepPlanStopBtn").hidden = true; $("#prepPlanBtn").disabled = false;
@@ -2940,12 +2959,13 @@
       const t0 = Date.now();
       const d = await pollJob(job_id, (j) => { $("#dashPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
       if (d.status === "done") { renderDashPlan(d.result); $("#dashPlanState").textContent = "Plan drafted: review it in 6.3.";
-        $("#dashPlanEditor").scrollIntoView({ behavior: smooth(), block: "start" }); }
+        showIn($("#dashPlanEditor")); }
       else { $("#dashPlanState").textContent = ""; setNote($("#dashPlanNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#dashPlanNote"), e.message, "error"); $("#dashPlanState").textContent = ""; }
     S.dashPlanJob = null; $("#dashPlanStopBtn").hidden = true; $("#dashPlanBtn").disabled = false;
   }
   async function approveDashPlan() {
+    if (!S.dashRun && planChoice()) S.dashRun = await dataFor(planChoice());   // a loaded config: the data is made ready now
     if (!S.dashRun) { alert("Draft the dashboard plan first (6.2)."); return; }
     try {
       const r = await api("/dashboard/generate", { run_dir: S.dashRun, plan: readDashPlan(), instruction: $("#dashInstruction").value });
@@ -2953,7 +2973,7 @@
       S.dashScript = r.script;
       $("#dashCode").value = r.code; $("#dashCodeBox").hidden = false; $("#dashCodeWait").hidden = true;
       $("#dashBuildBtn").disabled = false;
-      $("#dashCodeBox").scrollIntoView({ behavior: smooth(), block: "start" });
+      showIn($("#dashCodeBox"));
     } catch (e) { setNote($("#dashPlanNote"), e.message, "error"); }
   }
   function buildDashboard() {
@@ -3005,7 +3025,7 @@
       const j = await api(`/jobs/${saved_job.id}`);
       const step = JOB_UI[saved_job.kind].step;
       unlock(step);
-      $("#step" + step).scrollIntoView({ block: "start" });
+      openStep(step); $("#step" + step).scrollIntoView({ block: "start" });
       followJob(saved_job.kind, saved_job.id, Date.now() - j.elapsed * 1000);
     } catch (e) { localStorage.removeItem("lasda_job"); }
   }
@@ -3106,7 +3126,7 @@
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t) return;
-    if (t.dataset.fix === "stata") $("#stataPath").focus();
+    if (t.dataset.fix === "stata") { go(4); $("#stataPath").focus({ preventScroll: true }); }
     if (t.dataset.open) openPath(t.dataset.open, false);
     if (t.dataset.reveal) openPath(t.dataset.reveal, true);
     if (t.dataset.download) window.open(HELPER + "/download?path=" + encodeURIComponent(t.dataset.download), "_blank");
@@ -3227,7 +3247,7 @@
     } catch (e) { /* helper not running yet */ }
   }
 
-  // ---------- Analysis name, Download Analysis Info, Load Analysis Config ----------
+  // ---------- Analysis name, Download Config, Load Config ----------
   const safeName = (n) => (String(n || "").trim().replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40)) || "Untitled";
   function updateNamePreview() {
     const d = new Date(), pad = (x) => String(x).padStart(2, "0");
@@ -3239,7 +3259,13 @@
     const files = S.profile ? S.profile.datasets.filter((x) => !x.error).map((x) => x.file)
       : [...document.querySelectorAll("#filesBody input[data-col=use]:checked")].map((i) => i.value);
     const editorPlan = !$("#planEditor").hidden ? readPlan() : S.plan;
+    const prepText = $("#prepPlanEditor").hidden ? "" : $("#prepRefined").value, local = cfg.provider === "ollama";
+    const think = (id) => saved.think && saved.think[id] && saved.think[id].model === $("#" + id).value ? saved.think[id].at : null;
     return {
+      data_ready: $("#dataReady").value, code_think: think(local ? "localModel" : "cloudModel"), writer_think: think(local ? "localWriter" : "cloudWriter"),
+      prep_instruction: prepText, prep_corrections: prepText && S.prepDraft ? S.prepDraft.corrections || [] : [], corrections: $("#planEditor").hidden ? [] : S.corrections || [],
+      edited_prompts: { ...S.prepOverrides, ...S.codeOverrides }, report_template: S.template || null,
+      dash_instruction: $("#dashInstruction").value, dash_plan: $("#dashPlanEditor").hidden ? null : readDashPlan(),
       analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model, writing_model: writerConfig().model,
       language: radio("language"), prep_language: radio("prepLanguage"), stata_path: $("#stataPath").value || $("#prepStataPath").value, folder: $("#folder").value.trim(), files,
       include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
@@ -3252,14 +3278,14 @@
       insights: insightKeys(),
     };
   }
-  async function downloadInfo() {
+  async function downloadConfig() {
     try {
       const r = await fetch(HELPER + "/analysis-info/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ config: collectInfo() }) });
       if (!r.ok) throw new Error("The helper could not build the file.");
       const blob = await r.blob();
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = r.headers.get("X-Filename") || "LASDA_Analysis_Info.docx";
+      a.download = r.headers.get("X-Filename") || "LASDA_Config.docx";
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     } catch (e) { alert(e.message.includes("fetch") ? "Open the LASDA Helper first (Step 1.1)." : e.message); }
@@ -3270,8 +3296,8 @@
     try {
       const b64 = await new Promise((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = fail; fr.readAsDataURL(file); });
       applyConfig(await api("/analysis-info/parse", { content_base64: b64 }), file.name);
-    } catch (e) { alert("Could not load the analysis config: " + e.message); }
-    btn.disabled = false; btn.textContent = "Load Analysis Config";
+    } catch (e) { alert("Could not load the config: " + e.message); }
+    btn.disabled = false; btn.textContent = "Load Config";
   }
   async function applyConfig(c, fileName) {
     $("#analysisName").value = c.analysis_name || "";
@@ -3290,33 +3316,49 @@
       const add = textLines(c.charts).map((x) => `Chart: ${x}`).filter((x) => !$("#analysisInstructions").value.includes(x));
       $("#analysisInstructions").value = [$("#analysisInstructions").value.trim(), ...add].filter(Boolean).join("\n");
     }
-    if (c.prep && (c.prep.steps || []).length) { renderPrepPlan(c.prep); openPrepFlow(); }
+    const thinks = c.mode === "cloud" ? ["cloudModel", "cloudWriter"] : ["localModel", "localWriter"];
+    [c.code_think, c.writer_think].forEach((v, i) => { if (v != null) { saved.think = { ...saved.think, [thinks[i]]: { model: $("#" + thinks[i]).value, at: v } }; showThinking(thinks[i]); } });
     document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = (c.insights || []).includes(i.value); });
     document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = (c.cleaning || []).includes(i.value); });
     document.querySelectorAll("#robustBox input").forEach((i) => { i.checked = (c.robustness || []).includes(i.value); });
     showChoices();
     $("#folder").value = c.folder || "";
     invalidate(); updateNamePreview(); persist();
+    $("#dashInstruction").value = c.dash_instruction || "";
+    S.template = c.report_template || null; showTemplate();
+    const edited = { ...(c.edited_prompts || {}) };   // the full code prompts you edited (3.5, 4.5)
+    S.prepOverrides = edited.prepare ? { prepare: edited.prepare } : {}; delete edited.prepare; S.codeOverrides = edited;
+    $("#prepPromptEdited").hidden = !S.prepOverrides.prepare; $("#codePromptEdited").hidden = !Object.keys(edited).length;
+    if (["ready", "prep"].includes(c.data_ready)) $("#dataReady").value = c.data_ready; else S.wantData = c.data_ready || "";
     if (c.folder && S.helper) {
       await scan();
       (c.files || []).filter(sheetOf).forEach(addSheetRow);
       document.querySelectorAll("#filesBody input[data-col=use]").forEach((i) => { if (!i.disabled) i.checked = (c.files || []).includes(i.value); });
-      if ((c.files || []).length) loadProfile();
+      if ((c.files || []).length) await loadProfile();
     }
+    if (c.prep_instruction || (c.prep && (c.prep.steps || []).length)) {
+      const p = c.prep_instruction ? parsePrepText(c.prep_instruction) : c.prep;
+      p.steps = p.steps.filter((x) => !/^standard cleaning:/i.test(x)); p.corrections = c.prep_corrections || [];   // the 3.3 boxes say it
+      renderPrepPlan(p); openPrepFlow();
+      if (c.prep_instruction) { $("#prepRefined").value = c.prep_instruction; fitBox($("#prepRefined")); }
+      if (c.data_ready === "ready") $("#dataReady").value = "ready";
+    }
+    if (c.dash_plan) { S.dashTable = S.wantTable = c.dash_plan.data || ""; renderDashPlan({ plan: c.dash_plan }); }
+    showDataUsed();
     $("#includeSamples").checked = !!c.include_samples;
     if (c.plan) {
       S.plan = c.plan; S.approvedAt = null;
       S.brief = { hypotheses: c.hypotheses || "", instructions: c.instructions || "" };
-      renderPlan(c.plan, [], c.instruction ? { keepText: c.instruction } : null);
-      setNote($("#planNote"), `The plan from ${fileName} is loaded below. Load the data preview, review the plan, then approve it again.`, "progress");
+      c.plan.corrections = c.corrections || []; renderPlan(c.plan, [], c.instruction ? { keepText: c.instruction } : null);
+      setNote($("#planNote"), `The plan from ${fileName} is loaded below. Check it, then approve it again.`, "progress");
     }
     const missing = (c.files || []).filter((f) => ![...document.querySelectorAll("#filesBody input[data-col=use]")].some((i) => i.value === f));
-    setNote($("#dataNote"), `Loaded ${fileName}. ${c.mode === "cloud" ? "Paste your API key in Step 1 (keys are never saved), then validate. " : "Validate the LLM setup in Step 1, "}then load the data preview.` +
+    setNote($("#dataNote"), `Loaded ${fileName}: everything in it is filled in again, in all steps. ${c.mode === "cloud" ? "Paste your API key in Step 1 (keys are never saved)." : ""}` +
       (missing.length ? ` Not found in the folder: ${missing.join(", ")}.` : ""), missing.length ? "warn" : "success");
   }
   $("#loadConfigBtn").onclick = () => $("#configFile").click();
   $("#configFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadConfig(f); };
-  $("#downloadInfoBtn").onclick = downloadInfo;
+  document.querySelectorAll("[data-config]").forEach((b) => { b.onclick = downloadConfig; });
 
   // ---------- "?" help bubbles: hover or focus shows, click pins, Esc or a click elsewhere closes ----------
   function placeTip(tip) {
@@ -3374,15 +3416,12 @@
     });
   }
   a11yFix(document);
-  // The nav shows the step on screen: the last step whose top has passed the nav bar
-  let navTick = false;
+  // The nav shows the open step
   function markCurrentStep() {
-    navTick = false;
     const steps = [...document.querySelectorAll(".panel[id^=step]")];
-    const cur = steps.filter((el) => el.getBoundingClientRect().top <= 220).pop() || steps[0];
-    document.querySelectorAll(".nav-links a").forEach((a) => a.classList.toggle("is-current", "step" + a.dataset.step === cur.id));
+    const cur = steps.find((el) => !el.classList.contains("is-closed"));   // the open step; none is marked when all are closed
+    document.querySelectorAll(".nav-links a").forEach((a) => a.classList.toggle("is-current", !!cur && "step" + a.dataset.step === cur.id));
   }
-  window.addEventListener("scroll", () => { if (!navTick) { navTick = true; requestAnimationFrame(markCurrentStep); } }, { passive: true });
   markCurrentStep();
   new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) a11yFix(n.parentElement || n); })))
     .observe(document.body, { childList: true, subtree: true });

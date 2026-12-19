@@ -1,7 +1,8 @@
-"""The "Analysis Info" Word file: every input of an analysis, readable by people and loadable by LASDA.
+"""The config file (Word): every input of an analysis so far, readable by people and loadable by LASDA.
 
-Download Analysis Info writes it; Load Analysis Config reads it back (also after the user edits it in Word).
-The layout is plain headings and "Key: value" lines, so it survives editing. API keys are never written.
+Download Config (Steps 3 to 6) writes it, and every report comes with one (Analysis Info); Load Config (Step 2) reads it
+back, also after the user edits it in Word. Only what the user has entered or generated is in it. The layout is plain
+headings and "Key: value" lines, so it survives editing. API keys are never written.
 """
 import re
 from datetime import datetime
@@ -14,6 +15,9 @@ from .config import LASDA_VERSION
 LANGS = {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}
 PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
              "openrouter": "OpenRouter"}
+HYP_ROLES = (("Moderator", "moderator"), ("Mediator", "mediator"), ("Grouped by", "cluster_variable"), ("Second measure", "paired_with"))
+DASH_CHART = (("Title", "title"), ("Type", "type"), ("Across (x)", "x"), ("Up (y)", "y"), ("Colour by", "color"), ("Summary", "agg"),
+              ("Description", "description"))
 DIRECTIONS = ("positive", "negative", "difference", "none")
 
 
@@ -30,6 +34,7 @@ def stamp(dt=None):
 def file_names(analysis_name, dt=None):
     n, t = safe_name(analysis_name), stamp(dt)
     return {"report": f"LASDA_{n}_Analysis_{t}.docx", "info": f"LASDA_{n}_Analysis_Info_{t}.docx",
+            "config": f"LASDA_{n}_Config_{t}.docx",
             "zip": f"LASDA_{n}_Replication_{t}", "folder": f"{n}_{(dt or datetime.now()).strftime('%Y-%m-%d_%H%M%S')}"}
 
 
@@ -58,9 +63,24 @@ def _lines(doc, text):
 def build(path, cfg):
     doc = Document()
     doc.styles["Normal"].font.name = "Calibri"
-    _h(doc, "LASDA Analysis Info", 0)
+    def section(title, text):   # only what was entered: an empty box gets no heading
+        if str(text or "").strip():
+            _h(doc, title, 1)
+            _lines(doc, text)
+
+    def changes(title, items):
+        section(title, "\n".join(f"{c.get('asked', '')} \u2192 {c.get('done', '')}" + (f" | Why: {c['why']}" if c.get("why") else "") for c in items or []))
+
+    def prompts_of(keys):   # the full code prompts the researcher edited (3.5, 4.5)
+        for k in keys:
+            p = (cfg.get("edited_prompts") or {}).get(k) or {}
+            section(f"Edited system prompt ({k})", p.get("system"))
+            section(f"Edited code prompt ({k})", p.get("prompt"))
+    edited = list(cfg.get("edited_prompts") or {})
+
+    _h(doc, "LASDA Config", 0)
     doc.add_paragraph(f"Saved {datetime.now().strftime('%Y-%m-%d %H:%M')} with LASDA {LASDA_VERSION}. To restore this "
-                      "analysis, use Load Analysis Config in Step 2 of LASDA. You may edit the text in Word first; keep "
+                      "analysis, use Load Config in Step 2 of LASDA. You may edit the text in Word first; keep "
                       "the headings and the words before each colon.").runs[0].italic = True
 
     _h(doc, "Analysis", 1)
@@ -71,6 +91,9 @@ def build(path, cfg):
     _kv(doc, "Model source", PROVIDERS.get(provider, provider))
     _kv(doc, "Code model", cfg.get("model", ""))
     _kv(doc, "Writing model", cfg.get("writing_model") or cfg.get("model", ""))
+    for key, k in (("Code model thinking", "code_think"), ("Writing model thinking", "writer_think")):
+        if cfg.get(k) not in (None, ""):
+            _kv(doc, key, {True: "on", False: "off"}.get(cfg[k], cfg[k]))
     _kv(doc, "Preparation language", LANGS.get(cfg.get("prep_language") or "python", cfg.get("prep_language", "")))
     _kv(doc, "Analysis language", LANGS.get(cfg.get("language", "python"), cfg.get("language", "")))
     if cfg.get("stata_path"):
@@ -81,6 +104,8 @@ def build(path, cfg):
     _kv(doc, "Data folder", cfg.get("folder", ""))
     _kv(doc, "Data files", "; ".join(cfg.get("files") or []))
     _kv(doc, "Example rows shared with the model", "yes" if cfg.get("include_samples") else "no")
+    if cfg.get("data_ready"):
+        _kv(doc, "Ready to analyse", {"ready": "yes", "prep": "no, needs preprocessing"}.get(cfg["data_ready"], cfg["data_ready"]))
 
     _h(doc, "Settings", 1)
     _kv(doc, "Significance level", cfg.get("alpha", 0.05))
@@ -90,22 +115,13 @@ def build(path, cfg):
     _kv(doc, "Insights", "; ".join(cfg.get("insights") or []))
 
     _kv(doc, "Cleaning", "; ".join(cfg.get("cleaning") or []))
-    _h(doc, "Hypotheses", 1)
-    _lines(doc, cfg.get("hypotheses", ""))
-    _h(doc, "Instructions for the analysis", 1)
-    _lines(doc, cfg.get("analysis_instructions", ""))
-    _h(doc, "Report instructions", 1)
-    _lines(doc, cfg.get("instructions", ""))
-    if (cfg.get("charts") or "").strip():   # older pages had a separate chart list
-        _h(doc, "Charts you want", 1)
-        _lines(doc, cfg.get("charts", ""))
-    if (cfg.get("instruction") or "").strip():
-        _h(doc, "Refined analysis instruction", 1)
-        _lines(doc, cfg.get("instruction", ""))
+    section("Hypotheses", cfg.get("hypotheses"))
 
-    _h(doc, "Data preparation instructions", 1)
-    _lines(doc, cfg.get("prep_instructions", ""))
-    prep = cfg.get("prep")
+    section("Data preparation instructions", cfg.get("prep_instructions"))
+    changes("What the model changed (preprocessing)", cfg.get("prep_corrections"))
+    section("Refined preprocessing instruction", cfg.get("prep_instruction"))
+    prompts_of([k for k in edited if k == "prepare"])
+    prep = cfg.get("prep") if not (cfg.get("prep_instruction") or "").strip() else None   # the refined text says it all
     if prep:
         _h(doc, "Approved data preparation plan", 1)
         _kv(doc, "Combine", prep.get("combine", ""))
@@ -113,16 +129,49 @@ def build(path, cfg):
                            ("Exploratory checks", "checks")):
             _h(doc, title, 2)
             _lines(doc, "\n".join(prep.get(key) or []))
-    if cfg.get("template"):
-        _h(doc, "Analysis prompt template", 1)
-        _lines(doc, cfg["template"])
+    section("Instructions for the analysis", cfg.get("analysis_instructions"))
+    section("Charts you want", cfg.get("charts"))   # older pages had a separate chart list
+    changes("What the model changed (analysis)", cfg.get("corrections"))
+    section("Refined analysis instruction", cfg.get("instruction"))
+    prompts_of([k for k in edited if k != "prepare"])
+    section("Analysis prompt template", cfg.get("template"))
+    section("Report instructions", cfg.get("instructions"))
+    outline = cfg.get("report_template") or {}
+    if outline.get("sections"):
+        _h(doc, "Report template", 1)
+        _kv(doc, "File", outline.get("file", ""))
+        _kv(doc, "Title", outline.get("title", ""))
+        for i, x in enumerate(outline["sections"], start=1):
+            _h(doc, f"Template section {i}, level {x.get('level', 1)}: {x.get('heading', '')}", 1)
+            _lines(doc, x.get("guidance", ""))
+    section("Dashboard instruction", cfg.get("dash_instruction"))
+    dash = cfg.get("dash_plan")
+    if dash:
+        _h(doc, "Dashboard plan", 1)
+        for key, k in (("Title", "title"), ("Description", "description"), ("Dataset", "data")):
+            _kv(doc, key, dash.get(k, ""))
+        _kv(doc, "Filters", ", ".join(dash.get("filters") or []))
+        for x in dash.get("kpis") or []:
+            _kv(doc, "Key number", f"{x.get('label', '')} = {x.get('agg', 'count')}" + (f" of {x['column']}" if x.get("column") else ""))
+        for i, x in enumerate(dash.get("charts") or [], start=1):
+            _h(doc, f"Dashboard chart {i}", 1)
+            for key, k in DASH_CHART:
+                _kv(doc, key, x.get(k, ""))
 
     plan = cfg.get("plan")
+    def more(x):
+        if x.get("data"):
+            _kv(doc, "Dataset", x["data"])
+        if x.get("suggested"):
+            _kv(doc, "Suggested by the model", "yes")
     if plan:
         _h(doc, "Approved analysis plan", 1)
         if cfg.get("approved_at"):
             _kv(doc, "Approved at", cfg["approved_at"])
         _kv(doc, "Report title", plan.get("title", ""))
+        if plan.get("notes"):
+            _h(doc, "Other instructions", 2)
+            _lines(doc, "\n".join(plan["notes"]))
         _h(doc, "Data preparation", 2)
         _lines(doc, plan.get("data_preparation", ""))
         _h(doc, "Descriptive statistics", 2)
@@ -136,6 +185,7 @@ def build(path, cfg):
             _kv(doc, "Group by", x.get("group_by", ""))
             _kv(doc, "Time variable", x.get("time_var", ""))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+            more(x)
         for x in plan.get("explore", []):
             _h(doc, f"Explore {x['id']}", 2)
             _kv(doc, "Question", x.get("question", ""))
@@ -143,6 +193,7 @@ def build(path, cfg):
             _kv(doc, "Variables", ", ".join(x.get("variables") or []))
             _kv(doc, "Outcome", x.get("outcome", ""))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+            more(x)
         for x in plan.get("predictive", []):
             _h(doc, f"Predictive {x['id']}", 2)
             _kv(doc, "Question", x.get("question", ""))
@@ -153,6 +204,7 @@ def build(path, cfg):
             _kv(doc, "Horizon", str(x.get("horizon") or ""))
             _kv(doc, "Per period", x.get("agg", "sum"))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+            more(x)
         for x in plan.get("prescriptive", []):
             _h(doc, f"Prescriptive {x['id']}", 2)
             _kv(doc, "Question", x.get("question", ""))
@@ -167,10 +219,12 @@ def build(path, cfg):
             _kv(doc, "Budget", "" if x.get("budget") is None else f"{x['budget']:g}")
             _kv(doc, "Causal assumption accepted", "yes" if x.get("assumption_accepted") else "no")
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+            more(x)
         for x in plan.get("charts", []):
             _h(doc, f"Chart {x['id']}", 2)
             _kv(doc, "Chart", x.get("question", ""))
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
+            more(x)
         for h in plan.get("hypotheses", []):
             _h(doc, f"Hypothesis {h.get('id', '')}", 2)
             _kv(doc, "Included", "yes" if h.get("enabled", True) else "no")
@@ -183,6 +237,10 @@ def build(path, cfg):
             _kv(doc, "Expected direction", h.get("expected_direction", ""))
             _kv(doc, "Key quantity", h.get("key_quantity", ""))
             _kv(doc, "Assumption checks", h.get("assumption_checks", ""))
+            for key, k in HYP_ROLES:
+                if h.get(k):
+                    _kv(doc, key, h[k])
+            more(h)
     doc.save(path)
 
 
@@ -219,6 +277,12 @@ def _text(lines):
     return "\n".join(lines)
 
 
+def _change(line):
+    what, _, why = line.partition(" | Why: ")
+    asked, _, done = what.partition(" \u2192 ")
+    return {"asked": asked.strip(), "done": done.strip(), "why": why.strip()}
+
+
 def _split(v):
     return [x.strip() for x in re.split(r"[;,]", v or "") if x.strip()]
 
@@ -226,8 +290,8 @@ def _split(v):
 def parse(path):
     doc = Document(path)
     secs = _sections(doc)
-    if not any(h.lower() == "hypotheses" for _, h, _ in secs):
-        raise ValueError("This is not a LASDA Analysis Info file (no Hypotheses heading).")
+    if not any(h.lower() == "llm setup" for _, h, _ in secs):
+        raise ValueError("This is not a LASDA config file (no LLM setup heading).")
     cfg = {"plan": None}
     plan = None
     for level, head, lines in secs:
@@ -246,10 +310,15 @@ def parse(path):
             plang = kv.get("preparation language", "Python")
             cfg["prep_language"] = next((k for k, v in LANGS.items() if v.lower() == plang.lower()), "python")
             cfg["stata_path"] = kv.get("stata path", "")
+            for k, name in (("code_think", "code model thinking"), ("writer_think", "writing model thinking")):
+                v = kv.get(name, "").lower()
+                cfg[k] = {"on": True, "off": False, "": None}.get(v, v)
         elif level == 1 and key == "data":
             cfg["folder"] = kv.get("data folder", "")
             cfg["files"] = [f.strip() for f in kv.get("data files", "").split(";") if f.strip()]
             cfg["include_samples"] = kv.get("example rows shared with the model", "no").lower().startswith("y")
+            ready = kv.get("ready to analyse", "")
+            cfg["data_ready"] = "ready" if ready.lower().startswith("y") else "prep" if ready.lower().startswith("no") else ready
         elif level == 1 and key == "settings":
             cfg["alpha"] = _num(kv.get("significance level"), 0.05)
             cfg["seed"] = int(_num(kv.get("random seed"), 42))
@@ -257,8 +326,26 @@ def parse(path):
             cfg["robustness"] = [x.strip() for x in kv.get("robustness checks", "").split(";") if x.strip()]
             cfg["cleaning"] = [x.strip() for x in kv.get("cleaning", "").split(";") if x.strip()]
             cfg["insights"] = [x.strip() for x in kv.get("insights", "").split(";") if x.strip()]
-        elif level == 1 and key == "data":
-            pass
+        elif level == 1 and key in ("what the model changed (preprocessing)", "what the model changed (analysis)"):
+            cfg["prep_corrections" if "pre" in key else "corrections"] = [_change(x) for x in lines if x.strip()]
+        elif level == 1 and key == "refined preprocessing instruction":
+            cfg["prep_instruction"] = _text(lines)
+        elif level == 1 and (m := re.match(r"edited (system|code) prompt \((.+)\)$", head, re.I)):
+            cfg.setdefault("edited_prompts", {}).setdefault(m.group(2), {"system": "", "prompt": ""})[
+                "system" if m.group(1).lower() == "system" else "prompt"] = _text(lines)
+        elif level == 1 and key == "report template":
+            cfg["report_template"] = {"file": kv.get("file", ""), "title": kv.get("title", ""), "sections": []}
+        elif level == 1 and cfg.get("report_template") and (m := re.match(r"template section \d+, level (\d): (.*)$", head, re.I)):
+            cfg["report_template"]["sections"].append({"heading": m.group(2), "level": int(m.group(1)), "guidance": _text(lines).strip()})
+        elif level == 1 and key == "dashboard instruction":
+            cfg["dash_instruction"] = _text(lines)
+        elif level == 1 and key == "dashboard plan":
+            kpis = [re.match(r"key number:\s*(.*?)\s*=\s*(\w+)(?:\s+of\s+(\S+))?\s*$", x, re.I) for x in lines]
+            cfg["dash_plan"] = {"title": kv.get("title", ""), "description": kv.get("description", ""), "data": kv.get("dataset", ""),
+                                "filters": _split(kv.get("filters")), "charts": [],
+                                "kpis": [{"label": m.group(1), "agg": m.group(2).lower(), "column": m.group(3) or ""} for m in kpis if m]}
+        elif level == 1 and cfg.get("dash_plan") and key.startswith("dashboard chart "):
+            cfg["dash_plan"]["charts"].append({k: kv.get(name.lower(), "") for name, k in DASH_CHART})
         elif level == 1 and key == "data preparation instructions":
             cfg["prep_instructions"] = _text(lines)
         elif level == 1 and key == "approved data preparation plan":
@@ -284,7 +371,9 @@ def parse(path):
                     "hypotheses": []}
             cfg["approved_at"] = kv.get("approved at") or None
         elif level == 2 and plan is not None:
-            if key == "data preparation":
+            if key == "other instructions":
+                plan["notes"] = [x for x in lines if x.strip()]
+            elif key == "data preparation":
                 plan["data_preparation"] = _text(lines).strip("\n")
             elif key == "descriptive statistics":
                 plan["descriptives"] = _text(lines).strip("\n")
@@ -326,7 +415,12 @@ def parse(path):
                     "expected_direction": direction if direction in DIRECTIONS else "difference",
                     "key_quantity": kv.get("key quantity", ""), "assumption_checks": kv.get("assumption checks", ""),
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
+                    **{k: kv.get(name.lower(), "") for name, k in HYP_ROLES},
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
+            new = [plan[k][-1] for k in ("charts", "prescriptive", "predictive", "descriptive", "explore", "hypotheses") if plan.get(k)
+                   and plan[k][-1]["id"] == head.split(" ", 1)[-1].strip()]
+            for x in new[:1]:
+                x.update(data=kv.get("dataset", ""), suggested=kv.get("suggested by the model", "").startswith("y"))
     if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore") or plan.get("predictive")
                  or plan.get("prescriptive") or plan.get("charts")):
         cfg["plan"] = plan

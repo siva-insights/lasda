@@ -213,7 +213,7 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
     if state.get("skipped"):
         doc.add_paragraph(prep.get("combine", "The data file was used as it is."))
         for s in state.get("combined") or []:
-            doc.add_paragraph(f"Merged for the analysis, as the researcher approved: {s['text']}", style="List Bullet")
+            doc.add_paragraph(f"Merged for the analysis, as the researcher asked: {s['text']}", style="List Bullet")
     else:
         lang = codegen_label(state.get("language"))
         doc.add_paragraph().add_run(f"Data preprocessing plan (from the researcher's instructions; code in {lang})").bold = True

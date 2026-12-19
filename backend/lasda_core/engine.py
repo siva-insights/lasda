@@ -210,7 +210,6 @@ def normalize_plan(plan, exploratory=False):
         x["data"], x["waiting"] = str(raw.get("data") or "").strip().strip("`"), _as_list(raw.get("waiting"))
     return {
         "combined": combine.clean_wishes(plan.get("combined")),
-        "merges": [m for m in plan.get("merges") or [] if isinstance(m, dict) and m.get("id")],
         "descriptive": descriptive,
         "explore": explore,
         "predictive": predictive,
@@ -491,14 +490,14 @@ def plan_warnings(plan, prof):
         if not item.get("assumption_accepted"):
             warnings.append(f"{item['id']}: the causal assumption is not accepted, so the results will be reported as "
                             "associations. Tick it only if the controls cover the other causes of the outcome.")
-    if not any(x.get("enabled", True) and not x.get("waiting") for x in plan["hypotheses"] + plan_items(plan)):
+    if not any(x.get("enabled", True) or x.get("waiting") for x in plan["hypotheses"] + plan_items(plan)):
         warnings.append("No analysis is included. Tick at least one item before approving.")
     return warnings
 
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
               insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False, own_words="", run_dir=None,
-              merges=(), merge_words=""):
+              merge_words=""):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt.
     With several data files, LASDA then finds the file of each analysis; it merges files only where the researcher said so."""
     several = bool(run_dir) and combine.several(prof)
@@ -527,7 +526,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         job.step("combine", "running")
         combine.resolve(plan, prof)
         plan_warnings(plan, prof)        # puts near-miss names right first; its warnings come from the final tables below
-        links, prepared = combine_files(job, run_dir, plan, prof, merges, merge_words)
+        links, prepared = combine_files(job, run_dir, plan, prof, merge_words)
         prof = prepared
         job.step("combine", "done", "files merged as you asked" if plan["combined"] else "")
     warnings = links + plan_warnings(plan, prof)
@@ -547,14 +546,14 @@ def _main_table(plan, prof):
     return {**prof, "datasets": [best]}
 
 
-def check_tables(job, run_dir, plan, prof, merges=()):
-    """4.5, after the researcher ticked a merge or edited the plan: the tables again, then names and models. No model is asked."""
+def check_tables(job, run_dir, plan, prof, words=""):
+    """4.5, after the researcher edited the plan, and on approval: the tables again, then names and models. No model is asked."""
     job.define_steps([("combine", "Checking the data each analysis needs")])
     job.step("combine", "running")
     prof = {**prof, "datasets": list(combine.tables(prof).values())}
     combine.resolve(plan, prof)
     plan_warnings(plan, prof)
-    warnings, prepared = combine_files(job, run_dir, plan, prof, merges)
+    warnings, prepared = combine_files(job, run_dir, plan, prof, words)
     warnings += plan_warnings(plan, prepared)
     selection.apply(plan, prepared)
     job.step("combine", "done")
@@ -562,20 +561,20 @@ def check_tables(job, run_dir, plan, prof, merges=()):
 
 
 def without_waiting(plan):
-    """Analyses that wait for a merge the researcher has not approved are left out of the code."""
+    """Analyses that need a merge the researcher did not ask for are left out of the code."""
     for x in plan["hypotheses"] + plan_items(plan):
         if x.get("waiting"):
             x["enabled"] = False
     return plan
 
 
-def combine_files(job, run_dir, plan, prof, merges=(), words=""):
-    """Give every analysis its table and make the merged tables the researcher approved (in prepare_data.py, run again).
+def combine_files(job, run_dir, plan, prof, words=""):
+    """Give every analysis its table and make the merged tables the researcher asked for (in prepare_data.py, run again).
     Returns (warnings, the description of all tables)."""
     prep_dir = Path(run_dir) / PREP_DIR
     state = _load_state(prep_dir / "lasda_log" / "prepare.json")
     before = state.get("combined", [])
-    combined, warnings = combine.arrange(plan, prof, prep_dir / "output", merges, words)
+    combined, warnings = combine.arrange(plan, prof, prep_dir / "output", words)
     if json.dumps(combined) != json.dumps(before):   # also when a merge is no longer wanted
         text = _files_script(_load_state(prep_dir / "data_profile_raw.json"), state["tables"], combined, state.get("seed", 42))
         (prep_dir / "prepare_data.py").write_text(text, encoding="utf-8")
@@ -596,7 +595,7 @@ def _files_script(raw, names, combined, seed):
     """prepare_data.py for several files used as they are: clean column names, and the combined tables."""
     lines = [codegen.header("python", raw, "no model (fixed code)", seed, 0.05), "# ---- Data preparation ----",
              "# Summary: Uses the files as they are; only the column names are cleaned."
-             + (" Then merges files, as the researcher approved." if combined else "")]
+             + (" Then merges files, as the researcher asked." if combined else "")]
     for n in names:
         lines += [f"save_analysis_data({n}, {n!r})"] + ([f'{n} = pd.read_csv(OUT / "{n}.csv", low_memory=False)'] if combined else [])
     for s in combined:
