@@ -468,13 +468,20 @@ def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, 
 
 def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, prep_instructions, cleaning, hypotheses,
                        seed, include_samples=False, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None,
-                       prep=None):
+                       prep=None, reuse_dir=None):
     """Step 3a: the interpretation model plans the preparation from the researcher's words; the code model writes the
     preparation code, and LASDA test-runs and repairs it until it builds the cleaned dataset. Nothing is analysed."""
     info_config = info_config or {}
     tool = codegen.spss_python() if language == "spss" else _tool(language, stata_user_path)   # SPSS: None = untested
     names = analysis_info.file_names(info_config.get("analysis_name"))
-    run_dir = _run_dir(prof["folder"], names["folder"])
+    if reuse_dir and (Path(reuse_dir) / PREP_DIR / "lasda_log" / "prepare.json").exists():
+        # "Overwrite outputs" is on: the same folder; the old preparation and the analysis built on it are replaced
+        run_dir = Path(reuse_dir)
+        for sub in (PREP_DIR, ANALYSIS_DIR):
+            shutil.rmtree(run_dir / sub, ignore_errors=True)
+        (run_dir / PREP_DIR / "lasda_log").mkdir(parents=True)
+    else:
+        run_dir = _run_dir(prof["folder"], names["folder"])
     prep_dir = run_dir / PREP_DIR
     log_dir = prep_dir / "lasda_log"
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
@@ -796,7 +803,7 @@ def _prepared_profile(rep):
 
 def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha, seed, brief, analysis_prompt,
                   robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None,
-                  spss=False):
+                  spss=False, new_folder=False):
     """Step 4a: write and test-run the analysis code. It reads the cleaned dataset Step 3 saved, so the analysis
     language can differ from the preparation language."""
     tool = _tool(language, stata_user_path)
@@ -805,6 +812,13 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     prep_state = _load_state(prep_dir / "lasda_log" / "prepare.json")
     if not prep_state.get("applied_at"):
         raise RuntimeError("Apply the data preparation in Step 3 first (or use the data as it is).")
+    if new_folder:   # "Overwrite outputs" is off: this generation gets its own folder, with a copy of the prepared data
+        raw = _load_state(prep_dir / "data_profile_raw.json")
+        new = _run_dir(raw.get("folder") or str(run_dir.parent.parent),
+                       analysis_info.file_names((prep_state.get("info_config") or {}).get("analysis_name"))["folder"])
+        shutil.copytree(prep_dir, new / PREP_DIR, dirs_exist_ok=True)
+        run_dir, prep_dir = new, new / PREP_DIR
+        job.say(f"New output folder for this generation: {run_dir}")
     rep = run_dir / ANALYSIS_DIR
     log_dir = rep / "lasda_log"
     shutil.rmtree(log_dir / "work", ignore_errors=True)

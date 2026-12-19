@@ -28,7 +28,19 @@ GitHub releases `build-<n>` (the helper updates itself from them). Six steps (6 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/` (prepare_data.<ext>, output/analysis_data.csv,
 lasda_log/prepare.json), `analysis/` (analysis.<ext>, output/, lasda_log/generation.json), README.md, report, Info, zips.
 
-## Done in the last block (Stage 3 like Stage 4)
+## Done in the last block (same last step in 3 and 4, overwrite option)
+
+- 3.7 and 4.7 have the same three buttons: Apply the prep/analysis code, View Prepared Data / View Results, Download
+  Prepared Data / Download Results (.xlsx). The code downloads sit with the code (3.6 preparation code, 4.6
+  replication zip, refreshed after Apply so edits are in it). Downloads are not automatic, so the buttons stay.
+- Dropdowns sit right of their titles (3.2, 4.1, 4.2, Step 5 data). 4.4: significance, seed, repair attempts in a
+  closed "More settings".
+- 2.1 "Overwrite the outputs when I change an instruction and run a step again" (ticked; remembered): on = Step 3
+  reruns into the same folder (`reuse_dir`; old preparation and analysis replaced), Step 4 into the same analysis/;
+  off = every new generation gets its own folder (`new_folder`; the prepared data is copied). Browser test: two prep
+  runs same folder; second analysis generation in a new folder with overwrite off; earlier folder kept.
+
+## Block before (Stage 3 like Stage 4)
 
 - Stage 3: 3.1 "Is your data ready to analyse?" (Ready to analyse / Needs preparing), 3.2 preparation code language
   (dropdown), 3.3 standard cleaning (+ "other cleaning: describe it in 3.4"), 3.4 instruction -> Draft the preparation

@@ -50,6 +50,10 @@
     strong, b { font-weight: 600; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .data-choice { margin-top: 14px; max-width: 520px; }
+    .title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+    .title-row .sub-title { margin: 0; }
+    .title-row select { width: auto; min-width: 200px; max-width: 420px; flex: 0 1 auto; }
+    .more-settings { margin-top: 12px; }
     .lang-select { max-width: 260px; }
     .clean-question .sub-tag { margin-right: 4px; }
     .settings-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
@@ -607,6 +611,7 @@
           <label for="analysisName">Analysis name</label>
           <input type="text" id="analysisName" maxlength="60" placeholder="e.g. Customer Loyalty Study">
           <p class="hint" style="margin-top:6px">Names the outputs, e.g. <span id="namePreview">LASDA_Customer_Loyalty_Study_Analysis_2026-12-18_0930.docx</span>.</p>
+          <label class="row" style="margin:8px 0 0;font-weight:500"><input type="checkbox" id="overwrite" checked> Overwrite the outputs when I change an instruction and run a step again</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is overwriting outputs?">?<span class="tooltip-text" role="tooltip">Ticked: running a step again replaces its earlier outputs, in the same analysis folder. Unticked: every new run is saved as a separate output folder, so earlier versions stay.</span></span>
         </div>
         <label for="folder">Data folder</label>
         <div class="row">
@@ -668,8 +673,8 @@
 
         <div id="prepFlow" hidden>
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.2</span><label for="prepLanguage" style="margin:0">Select the preparation code language</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preparation language?">?<span class="tooltip-text" role="tooltip">The language the preparation code is written in. It can differ from the analysis language: the prepared data is saved as a CSV file that any language reads.</span></span></h3>
-          <select id="prepLanguage" name="prepLanguage" class="lang-select"><option value="python">Python</option><option value="r">R</option><option value="stata">Stata</option><option value="spss">SPSS</option></select>
+          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.2</span><label for="prepLanguage" style="margin:0">Select the preparation code language</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preparation language?">?<span class="tooltip-text" role="tooltip">The language the preparation code is written in. It can differ from the analysis language: the prepared data is saved as a CSV file that any language reads.</span></span></h3>
+          <select id="prepLanguage" name="prepLanguage" class="lang-select"><option value="python">Python</option><option value="r">R</option><option value="stata">Stata</option><option value="spss">SPSS</option></select></div>
           <div id="prepLangNote" class="note"></div>
           <div id="prepStataBox" style="margin-top:10px" hidden>
             <label for="prepStataPath">Stata program path (only if LASDA does not find Stata itself)</label>
@@ -763,13 +768,13 @@
         </div>
       </div>
       <div class="panel-body">
-        <h3 class="sub-title" id="planDataTitle"><span class="sub-tag">4.1</span>Select data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The cleaned data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or cleaned data from an earlier analysis of this folder.</span></span></h3>
-        <select id="planData" aria-labelledby="planDataTitle"><option value="">Load your data in Step 2 first</option></select>
+        <div class="title-row"><h3 class="sub-title" id="planDataTitle"><span class="sub-tag">4.1</span>Select data to analyse <span class="tooltip" tabindex="0" role="button" aria-label="What is the data to analyse?">?<span class="tooltip-text" role="tooltip">The cleaned data from Step 3, a file you ticked in Step 2 used as it is, a cleaned file you already have, or cleaned data from an earlier analysis of this folder.</span></span></h3>
+        <select id="planData" aria-labelledby="planDataTitle"><option value="">Load your data in Step 2 first</option></select></div>
         <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.2</span>Select the analysis code language <span class="tooltip" tabindex="0" role="button" aria-label="What is the analysis language?">?<span class="tooltip-text" role="tooltip">The language of the analysis code you keep. SPSS: LASDA runs the analysis with its tested Python code and also gives you an SPSS syntax file with the same analyses.</span></span></h3>
-          <select id="language" name="language" class="lang-select" aria-label="Analysis code language"><option value="python">Python</option><option value="r">R</option><option value="spss">SPSS</option><option value="stata">Stata</option></select>
+          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.2</span>Select the analysis code language <span class="tooltip" tabindex="0" role="button" aria-label="What is the analysis language?">?<span class="tooltip-text" role="tooltip">The language of the analysis code you keep. SPSS: LASDA runs the analysis with its tested Python code and also gives you an SPSS syntax file with the same analyses.</span></span></h3>
+          <select id="language" name="language" class="lang-select" aria-label="Analysis code language"><option value="python">Python</option><option value="r">R</option><option value="spss">SPSS</option><option value="stata">Stata</option></select></div>
           <div id="langNote" class="note"></div>
           <div id="stataBox" style="margin-top:10px" hidden>
           <label for="stataPath">Stata program path (only if LASDA does not find Stata itself)</label>
@@ -796,12 +801,15 @@
           </div>
           <pre id="promptPreview" class="log" style="background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)"></pre>
           </details>
-          <div class="settings-row">
-            <div><label for="alpha">Significance level <span class="tooltip" tabindex="0" role="button" aria-label="What is the significance level?">?<span class="tooltip-text" role="tooltip">How strong the evidence must be before a result is called significant. 0.05, the usual choice, accepts a 5% chance of calling something significant when there is really no effect.</span></span></label>
-              <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
-            <div><label for="seed">Random seed <span class="tooltip" tabindex="0" role="button" aria-label="What is the random seed?">?<span class="tooltip-text" role="tooltip">Fixes the random parts (data splits, resampling) so running the analysis again gives exactly the same numbers. Any whole number works.</span></span></label><input type="number" id="seed" value="42" min="0" step="1"></div>
-            <div><label for="maxAttempts">Repair attempts <span class="tooltip" tabindex="0" role="button" aria-label="What are repair attempts?">?<span class="tooltip-text" role="tooltip">How many times the code model may fix a piece of code that fails its test run before LASDA gives up on that piece.</span></span></label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
-          </div>
+          <details class="setup-tip more-settings">
+            <summary>More settings (significance level, random seed, repair attempts)</summary>
+            <div class="settings-row">
+              <div><label for="alpha">Significance level <span class="tooltip" tabindex="0" role="button" aria-label="What is the significance level?">?<span class="tooltip-text" role="tooltip">How strong the evidence must be before a result is called significant. 0.05, the usual choice, accepts a 5% chance of calling something significant when there is really no effect.</span></span></label>
+                <select id="alpha"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option><option value="0.01">0.01</option><option value="0.005">0.005</option></select></div>
+              <div><label for="seed">Random seed <span class="tooltip" tabindex="0" role="button" aria-label="What is the random seed?">?<span class="tooltip-text" role="tooltip">Fixes the random parts (data splits, resampling) so running the analysis again gives exactly the same numbers. Any whole number works.</span></span></label><input type="number" id="seed" value="42" min="0" step="1"></div>
+              <div><label for="maxAttempts">Repair attempts <span class="tooltip" tabindex="0" role="button" aria-label="What are repair attempts?">?<span class="tooltip-text" role="tooltip">How many times the code model may fix a piece of code that fails its test run before LASDA gives up on that piece.</span></span></label><input type="number" id="maxAttempts" value="4" min="1" max="8" step="1"></div>
+            </div>
+          </details>
           <div class="actions">
             <button type="button" class="btn-primary" id="planBtn">Draft the analysis plan</button>
             <button type="button" class="btn-stop" id="planStopBtn" hidden>Stop</button>
@@ -877,11 +885,14 @@
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">4.7</span>Results</h3>
-          <p class="hint">Runs the code above from a clean start and gives you two files: the replication code and the results (every table in one workbook). Tables, figures and an index of every result are saved in the analysis folder too.</p>
+          <p class="hint">Runs the code above from a clean start. Download Results gives every table in one workbook; the replication code is in 4.6.</p>
           <div class="actions">
-            <button type="button" class="btn-primary btn-lg" id="applyBtn" disabled>Apply the code &amp; produce results</button>
-            <button type="button" class="btn-stop btn-lg" id="applyStopBtn" hidden>Stop</button>
+            <button type="button" class="btn-primary" id="applyBtn" disabled>Apply the analysis code</button>
+            <button type="button" class="btn-preview" id="viewResultsBtn" disabled>View Results</button>
+            <button type="button" class="btn-download" id="downloadResultsBtn" disabled>Download Results</button>
+            <button type="button" class="btn-stop" id="applyStopBtn" hidden>Stop</button>
           </div>
+          <div id="resultsView" hidden></div>
           <div id="applyCard" class="status-card" hidden>
             <div class="status-title" id="applyTitle">Running the analysis</div>
             <div id="applyStage" class="hint" style="margin-top:6px"></div>
@@ -907,11 +918,11 @@
         </div>
       </div>
       <div class="panel-body">
-        <div class="data-choice">
-          <label for="dashData">Data for the charts <span class="tooltip" tabindex="0" role="button" aria-label="What is what the dashboard shows?">?<span class="tooltip-text" role="tooltip">Results from Step 4 (with every table and figure), or just data: the cleaned data from Step 3 or a file you loaded in Step 2. With only data you get the chart builder and the data tables.</span></span></label>
+        <div class="title-row" style="margin-top:0">
+          <label for="dashData" class="sub-title" style="margin:0">Data for the charts <span class="tooltip" tabindex="0" role="button" aria-label="What is what the dashboard shows?">?<span class="tooltip-text" role="tooltip">Results from Step 4 (with every table and figure), or just data: the cleaned data from Step 3 or a file you loaded in Step 2. With only data you get the chart builder and the data tables.</span></span></label>
           <select id="dashData"><option value="">Load your data in Step 2, or use a results folder</option></select>
-          <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
         </div>
+        <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">5.1</span>Ask for charts</h3>
@@ -1080,7 +1091,7 @@
   const S = { tableCount: 0, validated: false, profile: null, plan: null, jobs: {}, helper: false, gen: null, prep: null, prepGen: null, applied: null };
   function persist() {
     const keep = {
-      mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
+      mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), overwrite: $("#overwrite").checked, prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
       localWriter: $("#localWriter").value || saved.localWriter, cloudPlanner: $("#cloudPlanner").value, provider: $("#cloudProvider").value,
       cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
@@ -1670,11 +1681,11 @@
     const opts = [];
     if (withResults && S.applied) opts.push(["results", "The results from Step 4 (with every table and figure)"]);
     if (S.own) opts.push(["own", `Your cleaned file: ${S.own.source} (${S.own.prepared_rows.toLocaleString()} rows)`]);
-    if (S.cleaned) opts.push(["prep", "The cleaned data from Step 3"]);
+    if (S.cleaned) opts.push(["prep", "The prepared data from Step 3"]);
     (S.profile ? S.profile.datasets.filter((x) => !x.error) : []).forEach((x) => opts.push(["file:" + x.file, `${x.file} as it is`]));
     // cleaned data from earlier analyses of this folder (files only used "as it is" are the files above)
     (S.earlier || []).filter((e) => !e.skipped && (!S.cleaned || e.run_dir !== S.cleaned.run_dir)).forEach((e) =>
-      opts.push(["run:" + e.run_dir, `Cleaned earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
+      opts.push(["run:" + e.run_dir, `Prepared earlier: ${e.name} (${e.date}${e.rows != null ? ", " + e.rows.toLocaleString() + " rows" : ""}, ${({ python: "Python", r: "R", stata: "Stata", spss: "SPSS" })[e.language] || ""})`]));
     if (!opts.length) opts.push(["", withResults ? "Choose the data for the charts…" : "Choose the data to analyse…"]);   // so choosing a file fires a change
     opts.push(["pick", "A cleaned file I already have… (choose it)"]);
     const keep = sel.value;
@@ -1767,9 +1778,10 @@
     const lang = radio("prepLanguage");
     const parquet = S.profile.datasets.filter((x) => !x.error && x.ext === ".parquet");
     if (lang !== "python" && parquet.length) { alert(`${LANG_NAME[lang]} cannot read Parquet files (${parquet.map((x) => x.file).join(", ")}). Choose Python for the preparation.`); return; }
+    const reuse = $("#overwrite").checked && S.prepGen && !S.prepGen.skipped ? S.prepGen.run_dir : "";   // overwrite: same folder
     S.prepGen = null; S.prep = null; resetPrepared();
     $("#pgenWait").hidden = true;
-    startJob("pgen", "/prep/generate", Object.assign(settings(S.profile.profile_id), { prep_language: lang, stata_path: prepStata(), prep,
+    startJob("pgen", "/prep/generate", Object.assign(settings(S.profile.profile_id), { prep_language: lang, stata_path: prepStata(), prep, reuse_dir: reuse,
       analysis_name: $("#analysisName").value.trim(), info: collectInfo(), max_attempts: parseInt($("#maxAttempts").value || "4", 10) }));
   }
   function resetPrepared() {   // a new preparation: Steps 4 and 5 start again from it
@@ -1777,6 +1789,7 @@
     $("#prepApplyBtn").disabled = !S.prepGen; $("#prepCard").hidden = true;
     $("#previewDataBtn").disabled = true; $("#downloadDataBtn").disabled = true; $("#dataPreview").hidden = true;
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true;
+    $("#viewResultsBtn").disabled = true; $("#downloadResultsBtn").disabled = true; $("#resultsView").hidden = true;
   }
   function renderPrepCode(r) {
     S.prepGen = r; localStorage.setItem("lasda_last_run", r.run_dir);
@@ -1784,7 +1797,7 @@
     $("#pgenTitle").textContent = r.tested ? "Preparation code ready" : "SPSS syntax written (not tested)";
     $("#pgenStage").textContent = `${LANG_NAME[r.language]} · ${r.attempts} attempt(s) · saved in ${r.run_dir}`;
     $("#pgenProgress").firstElementChild.style.width = "100%";
-    $("#pgenResult").innerHTML = r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 4 (A cleaned file I already have).</div>';
+    $("#pgenResult").innerHTML = `<div class="result-actions"><button type="button" class="btn-download" data-download="${esc(r.script)}">Download the preparation code</button></div>` + (r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 4 (A cleaned file I already have).</div>');
     if (r.prep && $("#prepPlanEditor").hidden) renderPrepPlan(r.prep);
     $("#prepCode").value = r.code; $("#prepCodeBox").hidden = false;
     $("#prepApplyBtn").disabled = false; $("#pgenWait").hidden = true; $("#prepGenBtn").hidden = false;
@@ -1835,7 +1848,7 @@
     $("#prepCard").className = "status-card is-success";
     $("#prepTitle").textContent = r.skipped ? "Using the file as it is" : "Prepared data ready";
     const nvars = (r.prepared_profile.datasets[0] || { columns: [] }).columns.length;
-    $("#prepStage").textContent = `${r.raw_rows.toLocaleString()} rows in the data files → ${r.prepared_rows.toLocaleString()} rows and ${nvars} variables in the cleaned dataset` +
+    $("#prepStage").textContent = `${r.raw_rows.toLocaleString()} rows in the data files → ${r.prepared_rows.toLocaleString()} rows and ${nvars} variables in the prepared data` +
       (r.code_edited ? " · your edits were applied" : "");
     $("#prepProgress").firstElementChild.style.width = "100%";
     const log = (r.prep_log || []).length > 1 ? `<div class="table-wrap"><table class="data"><thead><tr>${r.prep_log[0].map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${r.prep_log.slice(1, 16).map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : "";
@@ -1958,10 +1971,13 @@
     if (!(await ready({ llm: true }))) return;
     if (!S.prep) { alert("Choose the data to analyse and draft the plan first."); return; }
     if (!S.approvedAt) { alert("Approve the analysis plan first."); return; }
+    const again = !!S.gen;
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true; $("#applyCard").hidden = true;
+    $("#viewResultsBtn").disabled = true; $("#downloadResultsBtn").disabled = true; $("#resultsView").hidden = true;
     done(4, false); done(6, false);
     startJob("gen", "/analysis/generate", Object.assign(settings(), { plan: S.plan, max_attempts: parseInt($("#maxAttempts").value || "4", 10),
       run_dir: S.prep.run_dir, approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: $("#instructions").value,
+      new_folder: again && !$("#overwrite").checked,   // "Overwrite outputs" off: every new generation keeps its own folder
       analysis_name: $("#analysisName").value.trim(), info: collectInfo() }));
   }
   function renderGenerated(r) {
@@ -1984,7 +2000,7 @@
     }).join("");
     $("#genResult").innerHTML = `${secs}
       <div class="result-actions">
-        <button type="button" class="btn-download" data-download="${esc(r.code_zip)}">Download code (.zip)</button>
+        <button type="button" class="btn-download" data-download="${esc(r.code_zip)}">Download the replication code (.zip)</button>
         <button type="button" data-reveal="${esc(r.replication_dir)}">Show the code folder</button>
       </div>`;
     $("#analysisCode").value = r.code; $("#analysisCodeBox").hidden = false;
@@ -2028,17 +2044,26 @@
         <td><span class="badge ${decisionClass(x.decision)}">${esc(x.decision)}</span><span class="step-detail">${x.tables.length} table(s), ${x.figures.length} figure(s)</span></td></tr>`;
     }).join("");
     const concerns = r.concerns.map((c) => `${c.hypothesis}: ${c.issue}`);
+    $("#resultsView").innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Analysis</th><th>Test</th><th>Estimate ${tip("The size of the effect, e.g. how much the outcome changes for each unit of the predictor.", "the estimate")}</th><th>95% CI ${tip("Confidence interval: the range the true value most likely lies in. If it does not include 0, the effect is clear.", "the confidence interval")}</th><th>p ${tip("How likely a result this strong would be if there were really no effect. Below the significance level (usually 0.05) counts as significant.", "the p value")}</th><th>n</th><th>Robustness</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    $("#resultsView").hidden = true; $("#viewResultsBtn").textContent = "View Results";
     $("#applyResult").innerHTML = `
-      <div class="table-wrap"><table class="data"><thead><tr><th>Analysis</th><th>Test</th><th>Estimate ${tip("The size of the effect, e.g. how much the outcome changes for each unit of the predictor.", "the estimate")}</th><th>95% CI ${tip("Confidence interval: the range the true value most likely lies in. If it does not include 0, the effect is clear.", "the confidence interval")}</th><th>p ${tip("How likely a result this strong would be if there were really no effect. Below the significance level (usually 0.05) counts as significant.", "the p value")}</th><th>n</th><th>Robustness</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${concerns.length ? `<div class="note is-warn"><b>LASDA's checks flagged:</b>${bullets(concerns)}</div>` : ""}
       <div class="result-actions">
-        ${r.code_zip ? `<button type="button" class="btn-download btn-primary" id="downloadCodeBtn">Download the replication code (.zip)</button>` : ""}
-        ${r.results_xlsx ? `<button type="button" class="btn-download btn-primary" id="downloadResultsBtn">Download the results (.xlsx)</button>` : ""}
         <button type="button" data-reveal="${esc(r.results_dir)}">Show the results folder</button>
         <button type="button" id="toReportBtn">Next: charts (Step 5) and report (Step 6)</button>
       </div>`;
-    if (r.code_zip) $("#downloadCodeBtn").onclick = () => downloadFile(r.code_zip, r.code_zip.split(/[\\/]/).pop());
-    if (r.results_xlsx) $("#downloadResultsBtn").onclick = () => downloadFile(r.results_xlsx, ($("#analysisName").value.trim().replace(/\W+/g, "_") || "LASDA") + "_results.xlsx");
+    $("#viewResultsBtn").disabled = false;
+    $("#viewResultsBtn").onclick = () => {
+      const box = $("#resultsView"), show = box.hidden;
+      box.hidden = !show; $("#viewResultsBtn").textContent = show ? "Hide the results" : "View Results";
+    };
+    const base = $("#analysisName").value.trim().replace(/\W+/g, "_") || "LASDA";
+    $("#downloadResultsBtn").disabled = !(r.results_xlsx || r.results_dir);
+    $("#downloadResultsBtn").onclick = () => r.results_xlsx ? downloadFile(r.results_xlsx, base + "_results.xlsx") : openPath(r.results_dir, true);
+    if (r.code_zip) {   // 4.6's code download gets the code exactly as it ran
+      S.gen.code_zip = r.code_zip;
+      const dl = document.querySelector("#genResult [data-download]"); if (dl) dl.dataset.download = r.code_zip;
+    }
     $("#toReportBtn").onclick = () => go(5);   // charts first, then the report (Step 6)
     done(4, true); refreshDataChoices("results");
   }
@@ -2236,6 +2261,7 @@
     if (saved.mode) setRadio("mode", saved.mode);
     if (saved.language) setRadio("language", saved.language);
     if (saved.prepLanguage) setRadio("prepLanguage", saved.prepLanguage);
+    if (saved.overwrite === false) $("#overwrite").checked = false;
     if (saved.provider) $("#cloudProvider").value = saved.provider;
     ["analysisName", "stataPath", "prepStataPath", "folder", "hypotheses", "instructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
     if (saved.alpha) $("#alpha").value = saved.alpha;
@@ -2341,7 +2367,7 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "chartRequest"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts"];
+    const keepKeys = ["mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
     ["lasda_last_run", "lasda_last_code", "lasda_prep_open"].forEach((k) => localStorage.removeItem(k));

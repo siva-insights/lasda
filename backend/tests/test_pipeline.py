@@ -276,3 +276,27 @@ def test_prep_code_from_an_approved_plan(data_dir, fake_llm, monkeypatch):
     assert gen["prep"]["steps"] == plan["steps"]
     saved = json.loads((Path(gen["run_dir"]) / "data_preparation" / "data_preparation_plan.json").read_text())
     assert saved["steps"] == plan["steps"]
+
+
+def test_rerun_overwrite_or_new_folder(data_dir, fake_llm):
+    """Overwrite on: running Step 3 again reuses the folder (the old analysis goes). Off: a new generation of the
+    analysis code gets its own folder, with a copy of the prepared data; the earlier one stays."""
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    fake_llm["code"] = PREP_CODE["python"]
+    first = engine.generate_prep_code(Job("t"), cfg, cfg, prof, "python", "", [], "", 42)
+    run = Path(first["run_dir"])
+    engine.apply_prep_code(Job("t"), run)
+    engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run)
+    assert (run / "analysis" / "analysis.py").exists()
+    again = engine.generate_prep_code(Job("t"), cfg, cfg, prof, "python", "", [], "", 42, reuse_dir=str(run))
+    assert again["run_dir"] == str(run) and not (run / "analysis").exists()          # same folder, stale analysis gone
+    engine.apply_prep_code(Job("t"), run)
+    a = engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run)
+    b = engine.generate_code(Job("t"), cfg, cfg, engine.normalize_plan(PLAN), "python", 0.05, 42, {}, "p", [], run_dir=run,
+                             new_folder=True)
+    assert a["run_dir"] == str(run) and b["run_dir"] != str(run)
+    assert (Path(b["run_dir"]) / "data_preparation" / "output" / "analysis_data.csv").exists()
+    assert (run / "analysis" / "analysis.py").exists()                                 # the earlier one stays
+    out = engine.apply_analysis(Job("t"), b["run_dir"])
+    assert out["code_zip"] and Path(out["code_zip"]).exists()

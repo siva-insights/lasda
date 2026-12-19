@@ -518,6 +518,7 @@ class PrepGenerateRequest(AnalysisSettings):
     info: dict = {}
     max_attempts: int = 4
     prep: dict | None = None         # the preparation plan the researcher approved (3.5)
+    reuse_dir: str = ""              # "Overwrite outputs" on: write into this analysis folder again
 
 
 @app.post("/prep/plan", dependencies=guard)
@@ -544,12 +545,14 @@ def prep_generate(req: PrepGenerateRequest):
         _fail("Unknown preparation language.")
     prof = _profile(req.profile_id)
     interp = _writer(req, cfg)
+    reuse = _lasda_dir(req.reuse_dir) if req.reuse_dir else None
 
     def run(job):
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses}
         result = engine.generate_prep_code(job, cfg, interp, prof, req.prep_language, req.prep_instructions, req.cleaning,
                                            req.hypotheses, req.seed, req.include_samples, req.stata_path,
-                                           max(1, min(req.max_attempts, 8)), info_config=info, prep=req.prep)
+                                           max(1, min(req.max_attempts, 8)), info_config=info, prep=req.prep,
+                                           reuse_dir=reuse)
         OPENABLE.update({result["run_dir"], result["script"]})
         return result
 
@@ -702,6 +705,7 @@ class RunRequest(AnalysisSettings):
     plan: dict
     run_dir: str = ""                # the folder Step 3 prepared
     max_attempts: int = 4
+    new_folder: bool = False         # "Overwrite outputs" off: this generation gets its own folder
     approved_at: str | None = None   # when the researcher approved the plan (ISO time, from the page)
     analysis_name: str = ""
     info: dict = {}                  # the page's inputs for the Analysis Info file (no API key)
@@ -728,7 +732,7 @@ def analysis_generate(req: RunRequest):
         result = engine.generate_code(job, cfg, writer, plan, req.run_language(), req.alpha, req.seed, brief,
                                       req.analysis_prompt(), req.robustness, req.stata_path,
                                       max(1, min(req.max_attempts, 8)), info_config=info, run_dir=run_dir,
-                                      spss=req.language == "spss")
+                                      spss=req.language == "spss", new_folder=req.new_folder)
         OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})
         return result
 
