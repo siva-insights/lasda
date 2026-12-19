@@ -30,10 +30,16 @@ needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, thro
 |---|---|---|
 | 1 LLM Setup | Choose models, Validate | Checks the helper, Ollama, the models and LASDA's Python; sends each model one test prompt |
 | 2 Data & hypotheses | 2.1 folder and files (Data view / Variable view), 2.2 hypotheses, 2.3 insights | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
-| 3 Preprocess (optional) | Language + plain-word instructions → **Generate** → edit → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
-| 4 Analyse | Language, **Draft plan**, tick or untick, **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
+| 3 Preprocess (optional) | Language, standard cleaning, plain-word instruction (checked in **Your brief**) → **Draft the plan** → read **What LASDA will do** → **Approve** → edit code → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
+| 4 Analyse | Data, language, checks, anything else + charts (checked in **Your brief**) → **Draft plan** → read and tick **What LASDA will do** → **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
 | 5 Report | Report instructions, optional template, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text, section by section of the template if given (`report.template_outline`, `build_template_report`); the replication zip |
 | 6 Dashboard | Data, instruction → **Draft the dashboard plan** → edit/approve → code → **Build** / View / Download | `dashboard.make_plan` (model) → `normalize_plan` (checked against the data) → `write_code` (dashboard.py = CONFIG + `library/lasda_dashboard_builder.py`) → `build` (runs it: dashboard.html with plotly.js and the data inside) |
+
+**Your brief** (3.4, 4.4) and **What LASDA will do** (3.5, 4.5) are written by the page itself from the inputs and
+the drafted plan (`renderPrepBrief`, `renderAnalysisBrief`, `renderPrepWillDo`, `renderPlanList` in `index.html`): no
+extra model call, so they are instant and say exactly what the code will be written from. The analysis prompt's
+`{{GENERAL_INSTRUCTIONS}}` is the 4.4 box "Anything else for the analysis?" (`analysis_instructions`); the Step 5 box
+is only for the report.
 
 Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).

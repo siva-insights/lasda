@@ -451,7 +451,8 @@ class AnalysisSettings(BaseModel):
     profile_id: str
     language: str = "python"
     hypotheses: str = ""
-    instructions: str = ""
+    instructions: str = ""           # Step 5: report instructions (for the interpretation model)
+    analysis_instructions: str = ""  # 4.4: anything else for the analysis plan, in the researcher's words
     alpha: float = 0.05
     seed: int = 42
     include_samples: bool = True
@@ -468,7 +469,7 @@ class AnalysisSettings(BaseModel):
         return "python" if self.language == "spss" else self.language
 
     def analysis_prompt(self):
-        return prompts.fill_template(self.template, self.hypotheses, self.instructions, self.robustness, self.alpha,
+        return prompts.fill_template(self.template, self.hypotheses, self.analysis_instructions, self.robustness, self.alpha,
                                      self.run_language(), self.charts)
 
 
@@ -484,16 +485,17 @@ def analysis_template():
 class PromptPreview(BaseModel):
     template: str | None = None
     hypotheses: str = ""
-    instructions: str = ""
+    analysis_instructions: str = ""
     robustness: list[str] = []
     alpha: float = 0.05
     language: str = "python"
+    charts: str = ""
 
 
 @app.post("/analysis/preview-prompt", dependencies=guard)
 def preview_prompt(req: PromptPreview):
-    return {"prompt": prompts.fill_template(req.template, req.hypotheses, req.instructions, req.robustness, req.alpha,
-                                            "python" if req.language == "spss" else req.language)}
+    return {"prompt": prompts.fill_template(req.template, req.hypotheses, req.analysis_instructions, req.robustness, req.alpha,
+                                            "python" if req.language == "spss" else req.language, req.charts)}
 
 
 def _profile(pid):
@@ -727,10 +729,11 @@ def analysis_generate(req: RunRequest):
     writer = _writer(req, cfg)
 
     def run(job):
-        brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "approved_at": req.approved_at,
-                 "include_samples": req.include_samples}
+        brief = {"hypotheses": req.hypotheses, "instructions": req.instructions, "analysis_instructions": req.analysis_instructions,
+                 "approved_at": req.approved_at, "include_samples": req.include_samples}
         info = {**_clean_info(req.info), "analysis_name": req.analysis_name, "hypotheses": req.hypotheses,
-                "instructions": req.instructions, "robustness": req.robustness, "template": req.template or ""}
+                "instructions": req.instructions, "analysis_instructions": req.analysis_instructions,
+                "robustness": req.robustness, "template": req.template or ""}
         result = engine.generate_code(job, cfg, writer, plan, req.run_language(), req.alpha, req.seed, brief,
                                       req.analysis_prompt(), req.robustness, req.stata_path,
                                       max(1, min(req.max_attempts, 8)), info_config=info, run_dir=run_dir,
@@ -909,7 +912,7 @@ def job_stop(job_id: str):
 # ---------- Analysis Info (Download Analysis Info / Load Analysis Config) ----------
 
 INFO_KEYS = {"analysis_name", "mode", "provider", "model", "writing_model", "template", "robustness", "language", "insights",
-             "prep_language", "report_instructions", "charts",
+             "prep_language", "report_instructions", "analysis_instructions", "charts",
              "prep_instructions", "cleaning", "prep", "stata_path", "folder", "files", "include_samples",
              "alpha", "seed", "max_attempts", "hypotheses", "instructions", "plan", "approved_at"}
 

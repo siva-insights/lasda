@@ -40,13 +40,17 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
 3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* **Ready to analyse** uses the file as it is (Step 4);
    **Needs preprocessing** opens: 3.2 the preprocessing code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
-   3.4 your instruction in plain words → **Draft the preprocessing plan**, 3.5 review and edit the plan → **Approve plan &
-   generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the preprocessing code** →
+   3.4 your instruction in plain words, with **Your brief** (everything the model receives, collected from your inputs,
+   each line with an Edit link to where it was entered) → **Draft the preprocessing plan**, 3.5 **What LASDA will do**
+   (the plan as numbered sentences; **Change something** opens the editor) → **Approve plan & generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the preprocessing code** →
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; **Fix it with the model** repairs edited code that fails.
 4. **Analyse.** Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
-   the cleaned dataset links the two). The local model drafts the plan from the cleaned variables; untick, add or
-   edit analyses and **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's
+   the cleaned dataset links the two). 4.4 takes anything else for the analysis and the charts you want, and shows
+   **Your brief** (data, hypotheses, kinds of analysis, robustness checks, charts, settings); the model's full
+   instruction is under Advanced. The local model drafts the plan from the cleaned variables; 4.5 **What LASDA will do**
+   lists each analysis in plain words with a tick box (suggestions unticked); **Change something** edits or adds one;
+   then **Approve plan & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
    you like, then **Fix this part** on any section that failed (or that you want changed, in your own words) repairs only that part; **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.

@@ -853,6 +853,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     # The researcher's own words, exactly as entered, with the approval time: they go into the report verbatim
     (rep / "researcher_brief.json").write_text(json.dumps({
         "hypotheses_as_entered": brief.get("hypotheses", ""), "general_instructions_as_entered": brief.get("instructions", ""),
+        "analysis_instructions_as_entered": brief.get("analysis_instructions", ""),
         "plan_approved_at": brief.get("approved_at"), "model": models,
         "analysis_language": codegen.LANG_LABEL["spss" if spss else language], "significance_level": alpha, "seed": seed,
         "example_rows_shared_with_model": bool(brief.get("include_samples")),
@@ -1329,6 +1330,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     names = state.get("names") or analysis_info.file_names("Analysis")
     brief = state.get("brief") or {"hypotheses": brief_saved.get("hypotheses_as_entered", ""),
                                    "instructions": brief_saved.get("general_instructions_as_entered", ""),
+                                   "analysis_instructions": brief_saved.get("analysis_instructions_as_entered", ""),
                                    "approved_at": brief_saved.get("plan_approved_at"),
                                    "include_samples": brief_saved.get("example_rows_shared_with_model")}
     if instructions is not None:   # report instructions given in Step 5, for the interpretation model

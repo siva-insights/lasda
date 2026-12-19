@@ -159,6 +159,9 @@ def _research_brief(doc, meta):
                       "plan (Appendix A).")
     doc.add_paragraph().add_run("Hypotheses").bold = True
     _verbatim(doc, brief.get("hypotheses", ""), "(left empty: LASDA proposed exploratory research questions)")
+    if (brief.get("analysis_instructions") or "").strip():
+        doc.add_paragraph().add_run("Instructions for the analysis").bold = True
+        _verbatim(doc, brief.get("analysis_instructions", ""))
     doc.add_paragraph().add_run("Report instructions").bold = True
     _verbatim(doc, brief.get("instructions", ""))
     p = doc.add_paragraph()

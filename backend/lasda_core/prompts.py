@@ -16,7 +16,7 @@ DEFAULT_TEMPLATE = """You are analysing data for a researcher.
 Hypotheses to test:
 {{HYPOTHESES}}
 
-The researcher's general instructions:
+The researcher's instructions for the analysis:
 {{GENERAL_INSTRUCTIONS}}
 
 How to analyse:

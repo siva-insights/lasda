@@ -92,6 +92,8 @@ def build(path, cfg):
     _kv(doc, "Cleaning", "; ".join(cfg.get("cleaning") or []))
     _h(doc, "Hypotheses", 1)
     _lines(doc, cfg.get("hypotheses", ""))
+    _h(doc, "Instructions for the analysis", 1)
+    _lines(doc, cfg.get("analysis_instructions", ""))
     _h(doc, "Report instructions", 1)
     _lines(doc, cfg.get("instructions", ""))
     _h(doc, "Charts you want", 1)
@@ -265,6 +267,8 @@ def parse(path):
             cfg["hypotheses"] = _text(lines)
         elif level == 1 and key in ("general instructions", "report instructions"):
             cfg["instructions"] = _text(lines)
+        elif level == 1 and key == "instructions for the analysis":
+            cfg["analysis_instructions"] = _text(lines)
         elif level == 1 and key == "charts you want":
             cfg["charts"] = _text(lines)
         elif level == 1 and key == "analysis prompt template":

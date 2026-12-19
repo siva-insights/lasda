@@ -25,7 +25,23 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (Community menu, views/users, search engines)
+## Done in the last block (Your brief and What LASDA will do, Steps 3 and 4)
+
+- Siva: the inputs were spread out and the 4.4 template's `{{GENERAL_INSTRUCTIONS}}` confused users. Now:
+  - 3.4 and 4.4 show **Your brief: what the model receives**: every input in plain words with where it came from
+    (2.1, 2.2, 2.3, 3.2-3.4 / 4.1-4.4, More settings) and an Edit button that jumps there, plus "Always done by LASDA".
+    Built by the page live (no model call).
+  - 3.5 and 4.5 open with **What LASDA will do**: the plan as numbered sentences (4.5 keeps the tick boxes; suggestions
+    unticked); the editors moved under **Change something** and the sentences follow every edit.
+  - Bug fixed: Step 4 had no instruction box, and `{{GENERAL_INSTRUCTIONS}}` was filled from the Step 5 *report*
+    instructions. New 4.4 box "Anything else for the analysis?" (`analysis_instructions`: page, AnalysisSettings,
+    preview, brief, researcher_brief.json, report "Instructions for the analysis", Analysis Info save/load).
+  - Bug fixed: "Show it with my inputs" (was "Preview with my inputs") left out the charts.
+  - The template is under "Advanced: see or edit the model's full instruction" with a legend of what fills each slot.
+  - API_LEVEL / REQUIRED_API = 33. Tests: tests/test_brief.py. Browser run (gemma4:e2b) through 3.4-4.7: briefs, edits,
+    plans, code and results fine; saved analysis_prompt.txt has the 4.4 text and not the report text; axe 0.
+
+## Block before (Community menu, views/users, search engines)
 
 - Community in the top bar is now a menu like SEDG's (Raise an issue / Join the conversation / Research using LASDA;
   arrow keys, Escape, outside click). A "X views · X users" pill like SEDG's sits beside it (hidden under 1240 px).

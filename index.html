@@ -336,6 +336,39 @@
     .plan-list .pl-id { flex: none; font-weight: 650; color: var(--text); min-width: 26px; }
     .plan-list .pl-type { flex: none; font-weight: 600; color: var(--accent-text); }
     .plan-list .pl-text { min-width: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* 4.5: each planned analysis in plain words, with its tick box */
+    .plan-list.is-plain label { align-items: flex-start; }
+    .plan-list.is-plain input { align-self: flex-start; margin-top: 3px; }
+    .plan-list .pl-main { flex: 1; min-width: 0; }
+    .plan-list .pl-head { color: var(--text); font-weight: 550; }
+    .plan-list .pl-how { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--text-sm); }
+    .plan-list li.is-off .pl-head { text-decoration: line-through; color: var(--text-3); }
+    /* Your brief (3.4, 4.4): everything the model receives, from the researcher's own inputs.
+       What LASDA will do (3.5, 4.5): the drafted plan in plain words. */
+    .brief, .will-do { margin-top: 14px; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
+    .will-do { background: var(--surface); }
+    .brief-title { margin: 0; font-size: var(--text-base); font-weight: 650; color: var(--text); }
+    .brief-sub { margin: 3px 0 0; font-size: var(--text-sm); color: var(--text-3); }
+    .brief-list { margin: 10px 0 0; }
+    .brief-row { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); }
+    .brief-row:first-child { border-top: 0; }
+    .brief-row .bt { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
+    .brief-row .bt .from { display: block; font-weight: 500; color: var(--text-4); font-size: var(--text-xs); }
+    .brief-row .bd { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+    .brief-row .bd.is-empty { color: var(--text-3); font-style: italic; }
+    .brief-row .bd.is-missing { color: var(--warn); font-weight: 600; }
+    .brief-row .bd ul { margin: 0; padding-left: 18px; white-space: normal; }
+    .brief-row .brief-edit { min-height: 30px; padding: 3px 12px; font-size: var(--text-sm); }
+    @media (max-width: 640px) {
+      .brief-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .brief-row .bd { grid-column: 1 / -1; grid-row: 2; }
+    }
+    .will-do ol { margin: 10px 0 0; padding-left: 24px; }
+    .will-do li { margin: 7px 0; padding-left: 2px; }
+    .will-do li .how { display: block; color: var(--text-3); font-size: var(--text-sm); }
+    .will-do .will-do-foot { margin: 12px 0 0; color: var(--text-3); font-size: var(--text-sm); }
+    .slot-legend { margin: 6px 0 10px; padding-left: 18px; font-size: var(--text-sm); color: var(--text-2); }
+    .slot-legend code { font-size: 0.85em; }
     .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .download-card { display: flex; align-items: center; gap: 12px; padding: 13px 16px; text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); }
     @media (hover: hover) and (pointer: fine) { .download-card:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); } }
@@ -861,8 +894,9 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preprocessing plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. The model turns it, with the standard cleaning above, into a plan you check in 3.5.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">3.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preprocessing plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. Your brief below shows everything the model receives; the model turns it into a plan you read and approve in 3.5.</span></span></h3>
           <textarea id="prepInstructions" style="min-height:90px" placeholder="Merge purchases.csv with survey.csv on respondent_id.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Compute satisfaction as the mean of sat1-sat3."></textarea>
+          <div class="brief" id="prepBrief" aria-live="off"></div>
           <div class="actions">
             <button type="button" class="btn-primary" id="prepPlanBtn">Draft the preprocessing plan</button>
             <button type="button" class="btn-stop" id="prepPlanStopBtn" hidden>Stop</button>
@@ -875,15 +909,20 @@
           <h3 class="sub-title"><span class="sub-tag">3.5</span>Review and approve the preprocessing plan</h3>
           <p class="hint" id="prepPlanWait">The plan appears here once the model has drafted it.</p>
           <div id="prepPlanEditor" hidden>
-            <p class="hint">One item per line. Edit anything, then approve; the code is written from this plan.</p>
+            <div class="will-do"><p class="brief-title">What LASDA will do</p><p class="brief-sub">The model's plan in plain words. Read it; if it is right, approve it and the code is written from it.</p>
+              <ol id="prepWillDo"></ol></div>
+            <details class="setup-tip" id="prepChange" style="margin-top:12px">
+            <summary>Change something</summary>
+            <p class="hint">One item per line. The list above follows your edits.</p>
             <div class="grid-2">
               <div class="span-2"><label for="prepCombine">Combining the files</label><input type="text" id="prepCombine"></div>
               <div class="span-2"><label for="prepSteps">Preprocessing steps</label><textarea id="prepSteps" style="min-height:120px"></textarea></div>
               <div><label for="prepNew">New variables</label><textarea id="prepNew"></textarea></div>
               <div><label for="prepExcl">Rows to exclude</label><textarea id="prepExcl"></textarea></div>
             </div>
+            </details>
             <div class="step-footer">
-              <span class="hint" style="margin:0">Changed your mind? Edit the instruction (3.4) and draft again.</span>
+              <span class="hint" style="margin:0">Not what you meant? Use Change something, or edit your instruction (3.4) and draft again.</span>
               <button type="button" class="btn-primary btn-lg" id="prepApproveBtn">Approve plan &amp; generate code</button>
             </div>
           </div>
@@ -962,15 +1001,26 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model to create the analysis plan <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">The model drafts the plan from this instruction. LASDA fills in your hypotheses (Step 2), the checks above and the settings below; you only need to change it for something special, such as another robustness check or a method you prefer.</span></span></h3>
-          <label for="chartsWanted">Charts you want (optional) <span class="tooltip" tabindex="0" role="button" aria-label="What are charts you want?">?<span class="tooltip-text" role="tooltip">One chart per line, in plain words, e.g. “Average monthly fee by plan as bars”. Each becomes a chart in the plan (C1, C2, ...) that you can edit in 4.5; the code model draws it with the analysis, and it goes into the results and the report.</span></span></label>
+          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model to create the analysis plan <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Add anything else the plan should do, in plain words, and the charts you want. Your brief below collects everything the model receives (your hypotheses, the kinds of analysis, the checks and the settings), so you can check it before the model drafts the plan.</span></span></h3>
+          <label for="analysisInstructions">Anything else for the analysis? (optional)</label>
+          <textarea id="analysisInstructions" style="min-height:70px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model."></textarea>
+          <label for="chartsWanted" style="margin-top:12px">Charts you want (optional) <span class="tooltip" tabindex="0" role="button" aria-label="What are charts you want?">?<span class="tooltip-text" role="tooltip">One chart per line, in plain words, e.g. “Average monthly fee by plan as bars”. Each becomes a chart in the plan (C1, C2, ...) that you can edit in 4.5; the code model draws it with the analysis, and it goes into the results and the report.</span></span></label>
           <textarea id="chartsWanted" style="min-height:64px" placeholder="Average monthly fee by plan, as bars.&#10;Share of customers who churned by number of support tickets, as a line."></textarea>
+          <div class="brief" id="analysisBrief" aria-live="off"></div>
           <details class="setup-tip" id="promptBox" style="margin-top:12px">
-            <summary>Show or edit the instruction (optional)</summary>
-            <p class="hint">LASDA fills in the parts in double braces (<code>{{HYPOTHESES}}</code>, <code>{{CHARTS}}</code>, <code>{{ROBUSTNESS_CHECKS}}</code>, <code>{{ALPHA}}</code>, <code>{{LANGUAGE}}</code>, <code>{{GENERAL_INSTRUCTIONS}}</code>) and adds the data description; the report quotes the result.</p>
+            <summary>Advanced: see or edit the model's full instruction</summary>
+            <p class="hint">Your brief above is put into this text before it goes to the model, in the slots in double braces:</p>
+            <ul class="slot-legend">
+              <li><code>{{HYPOTHESES}}</code> your hypotheses and questions (2.2)</li>
+              <li><code>{{GENERAL_INSTRUCTIONS}}</code> anything else for the analysis (4.4)</li>
+              <li><code>{{ROBUSTNESS_CHECKS}}</code> the robustness checks you ticked (4.3)</li>
+              <li><code>{{CHARTS}}</code> the charts you want (4.4)</li>
+              <li><code>{{ALPHA}}</code> the significance level (More settings) · <code>{{LANGUAGE}}</code> the code language (4.2)</li>
+            </ul>
+            <p class="hint">LASDA also adds the description of your data. Change the text only for something your brief cannot say; the report quotes the final version.</p>
           <textarea id="template" class="mono" style="min-height:300px"></textarea>
           <div class="row" style="margin-top:8px">
-            <button type="button" class="btn-sm" id="previewPromptBtn">Preview with my inputs</button>
+            <button type="button" class="btn-sm" id="previewPromptBtn">Show it with my inputs</button>
             <button type="button" class="btn-sm btn-ghost" id="resetPromptBtn">Reset to default</button>
           </div>
           <pre id="promptPreview" class="log" style="background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)"></pre>
@@ -999,10 +1049,11 @@
         <div id="planEditor" hidden>
           <div class="sub" style="margin-top:20px">
             <h3 class="sub-title"><span class="sub-tag">4.5</span>Review and approve the analysis plan <span class="tooltip" tabindex="0" role="button" aria-label="What are the planned analyses?">?<span class="tooltip-text" role="tooltip">Each row is one analysis LASDA will run; the blue name is the method. OLS regression: a straight-line model for a number. Logistic regression: for a yes/no outcome. t-test: compares two group averages. Suggested rows are extra ideas from the model and run only if you tick them.</span></span></h3>
-            <p class="hint">Tick the analyses to run. <span class="badge warn">Suggested</span> items are the model's ideas beyond what you asked: they run only if you tick them.</p>
-            <ul id="planList" class="plan-list"></ul>
+            <div class="will-do"><p class="brief-title">What LASDA will do</p><p class="brief-sub">The model's plan in plain words. Tick what to run: <span class="badge warn">Suggested</span> items are the model's ideas beyond what you asked and run only if you tick them.</p>
+            <ul id="planList" class="plan-list is-plain"></ul>
+            <p class="will-do-foot" id="planFacts"></p></div>
             <details class="setup-tip" id="planDetails" style="margin-top:14px">
-            <summary>Edit the details of each analysis, or add one</summary>
+            <summary>Change something: edit an analysis or add one</summary>
             <div class="grid-2" style="margin-top:12px">
               <div class="span-2"><label for="planTitle">Report title</label><input type="text" id="planTitle"></div>
               <div><label for="planPrep">Data preprocessing</label><textarea id="planPrep"></textarea></div>
@@ -1371,7 +1422,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 32;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 33;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1392,7 +1443,7 @@
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
       cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value,
-      insights: insightKeys(), instructions: $("#instructions").value,
+      insights: insightKeys(), instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -1674,7 +1725,7 @@
     setNote($("#dataNote"), "Reading the data…", "progress");
     try {
       const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
-      S.profile = d;
+      S.profile = d; setTimeout(renderBriefs);
       const errors = d.datasets.filter((x) => x.error);
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
@@ -1768,7 +1819,7 @@
       llm: llmConfig(), writer: writerConfig(), planner: plannerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
       prep_language: radio("prepLanguage"),
       prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), insights: insightKeys(),
-      hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      hypotheses: $("#hypotheses").value, instructions: $("#instructions").value, analysis_instructions: $("#analysisInstructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
       template: $("#template").value || null, robustness: robustnessKeys(), charts: $("#chartsWanted").value,
@@ -1923,32 +1974,119 @@
   function renderPlanList() {
     const ul = $("#planList");
     if (!ul) return;
-    const q = (c, k) => { const e = c.querySelector(`[data-f="${k}"]`); return e ? e.value : ""; };
+    const q = (c, k) => { const e = c.querySelector(`[data-f="${k}"]`); return e ? e.value.trim() : ""; };
+    const and = (v) => v.split(",").map((x) => x.trim()).filter(Boolean).join(", ");
+    const nChecks = robustnessKeys().length;
     const rows = [];
-    const add = (c, type, text) => rows.push({ c, type, text, id: q(c, "id"), suggested: !!c.querySelector(".badge.warn") });
-    document.querySelectorAll("#descCards .item-card").forEach((c) => add(c, "Descriptives", q(c, "question")));
+    const add = (c, head, how) => rows.push({ c, head, how, id: q(c, "id"), suggested: !!c.querySelector(".badge.warn") });
+    document.querySelectorAll("#descCards .item-card").forEach((c) => add(c, q(c, "question") || "Describe the data",
+      `Summaries of ${and(q(c, "variables")) || "the main variables"}${q(c, "group_by") ? `, compared by ${q(c, "group_by")}` : ""}${q(c, "time_var") ? `, over ${q(c, "time_var")}` : ""}.`));
     document.querySelectorAll("#hypCards .hyp-card").forEach((c) => {
       const sel = c.querySelector('[data-f="model"]');
-      add(c, sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "Hypothesis test", q(c, "statement"));
+      const model = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "A hypothesis test";
+      const parts = [q(c, "dependent_variable") && `outcome ${q(c, "dependent_variable")}`, and(q(c, "independent_variables")) && `explained by ${and(q(c, "independent_variables"))}`,
+        and(q(c, "controls")) && `taking into account ${and(q(c, "controls"))}`, q(c, "moderator") && `depending on ${q(c, "moderator")}`, q(c, "mediator") && `through ${q(c, "mediator")}`].filter(Boolean);
+      add(c, q(c, "statement") || "Hypothesis", `${model}${parts.length ? ": " + parts.join("; ") : ""}.${nChecks ? ` Then re-checked ${nChecks} way${nChecks > 1 ? "s" : ""} (4.3).` : ""}`);
     });
-    document.querySelectorAll("#explCards .item-card").forEach((c) => add(c, EXPLORE_LABEL[q(c, "kind")] || "Exploration", q(c, "question")));
-    document.querySelectorAll("#predCards .item-card").forEach((c) => add(c, q(c, "kind") === "forecast" ? "Forecast (from the series' own past)"
-      : "Prediction model (tested on cases it has not seen)", q(c, "question")));
-    document.querySelectorAll("#prescCards .item-card").forEach((c) => add(c, q(c, "budget") ? "What-if scenarios and budget" : "What-if scenarios", q(c, "question")));
-    document.querySelectorAll("#chartCards .item-card").forEach((c) => add(c, "Chart", q(c, "question")));
+    document.querySelectorAll("#explCards .item-card").forEach((c) => add(c, q(c, "question") || "Explore the data",
+      `${EXPLORE_LABEL[q(c, "kind")] || "Exploration"}${and(q(c, "variables")) ? ` among ${and(q(c, "variables"))}` : ""}: found in one half of the data and re-checked in the other half.`));
+    document.querySelectorAll("#predCards .item-card").forEach((c) => add(c, q(c, "question") || "Prediction", q(c, "kind") === "forecast"
+      ? `Forecast of ${q(c, "outcome") || "the outcome"}${q(c, "time_var") ? ` over ${q(c, "time_var")}` : ""}${q(c, "horizon") ? `, ${q(c, "horizon")} periods ahead` : ""}, from the series' own past.`
+      : `Prediction model for ${q(c, "outcome") || "the outcome"} from ${and(q(c, "variables")) || "the other variables"}, scored on cases it has not seen against a simple baseline.`));
+    document.querySelectorAll("#prescCards .item-card").forEach((c) => add(c, q(c, "question") || "What-if analysis",
+      `What-if: how ${q(c, "outcome") || "the outcome"} changes when ${and(q(c, "variables")) || "the levers"} change (to ${q(c, "goal") === "min" ? "lower" : "raise"} it)${q(c, "budget") ? `, and the best use of a budget of ${q(c, "budget")}` : ""}.`));
+    document.querySelectorAll("#chartCards .item-card").forEach((c) => add(c, q(c, "question") || "Chart", "A chart, drawn by the code model with the analysis; it goes into the results and the report."));
     ul.innerHTML = rows.length ? "" : '<li class="hint">No analyses yet.</li>';
     rows.forEach((r) => {
       const inc = r.c.querySelector('[data-f="enabled"]');
       const li = document.createElement("li");
-      li.innerHTML = `<label><input type="checkbox" ${inc.checked ? "checked" : ""}><span class="pl-id">${esc(r.id)}</span><span class="pl-type">${esc(r.type)}</span>
-        ${r.suggested ? '<span class="badge warn">Suggested</span>' : ""}<span class="pl-text">${esc(r.text || "")}</span></label>
-        <button type="button" class="btn-ghost btn-sm">Edit</button>`;
+      li.innerHTML = `<label><input type="checkbox" ${inc.checked ? "checked" : ""}><span class="pl-id">${esc(r.id)}</span>
+        <span class="pl-main"><span class="pl-head">${esc(r.head)}</span> ${r.suggested ? '<span class="badge warn">Suggested</span>' : ""}<span class="pl-how">${esc(r.how)}</span></span></label>
+        <button type="button" class="btn-ghost btn-sm" aria-label="Change ${esc(r.id)}">Change</button>`;
       li.classList.toggle("is-off", !inc.checked);
       li.querySelector("input").addEventListener("change", (e) => { inc.checked = e.target.checked; ["change", "input"].forEach((t) => inc.dispatchEvent(new Event(t, { bubbles: true }))); });
       li.querySelector("button").onclick = () => { $("#planDetails").open = true; r.c.scrollIntoView({ behavior: smooth(), block: "center" }); };
       ul.appendChild(li);
     });
+    const data = $("#planData").selectedIndex >= 0 && $("#planData").value ? $("#planData").options[$("#planData").selectedIndex].text : "";
+    $("#planFacts").textContent = `${data ? `Data: ${data}. ` : ""}Code: ${LANG_NAME[radio("language")] || "Python"}. Significance level: ${$("#alpha").value}. `
+      + "You get the results as one Excel workbook (every table and figure) and code anyone can rerun.";
   }
+  // ---------- Your brief (3.4, 4.4): everything the model receives, collected from the inputs ----------
+  const textLines = (t) => String(t || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  function checkedLabels(sel) {
+    return [...document.querySelectorAll(sel)].filter((i) => i.checked && !i.disabled)
+      .map((i) => { const l = i.closest("label"), b = l && l.querySelector("b"); return (b || l || i).textContent.trim(); });
+  }
+  const PREP_RULES = ["Your original files are never changed.", "The result is one dataset (analysis_data.csv) and the code that made it.",
+    "LASDA test-runs the code and checks the result: values that collapsed into one, many missing values, look-alike labels, extreme values."];
+  const ANALYSIS_RULES = ["LASDA's rules choose a test that fits each variable's type and the study design.", "Assumptions are checked and reported.",
+    "Effect sizes come with confidence intervals, not only p-values.", "Every part of the code is test-run before you get it."];
+  function briefRow(label, from, value, go, empty, missing, html) {
+    const list = Array.isArray(value) ? value : null, has = list ? list.length : String(value || "").trim();
+    const body = html || esc(has ? (list ? list.join("\n") : value) : (missing || empty || ""));
+    return `<div class="brief-row"><div class="bt">${esc(label)}${from ? `<span class="from">${esc(from)}</span>` : ""}</div>
+      <div class="bd ${html || has ? "" : missing ? "is-missing" : "is-empty"}">${body}</div>
+      ${go ? `<button type="button" class="btn-ghost btn-sm brief-edit" data-go="${go}" aria-label="Edit: ${esc(label)}">Edit</button>` : "<span></span>"}</div>`;
+  }
+  const seesText = () => $("#includeSamples").checked ? "Variable names, types and summaries, and five example rows per file. Never the full data."
+    : "Variable names, types and summaries. Never the data itself.";
+  const rulesHtml = (rules) => "<ul>" + rules.map((r) => `<li>${esc(r)}</li>`).join("") + "</ul>";
+  function renderPrepBrief() {
+    const box = $("#prepBrief");
+    if (!box || $("#prepFlow").hidden) return;
+    const ds = S.profile ? S.profile.datasets.filter((x) => !x.error) : [];
+    const files = ds.map((x) => `${x.file} (${Number(x.rows).toLocaleString("en-US")} rows, ${(x.columns || []).length} variables)`);
+    box.innerHTML = `<p class="brief-title">Your brief: what the model receives</p>
+      <p class="brief-sub">Collected from your inputs. Check it, change any line with Edit, then draft the plan.</p><div class="brief-list">
+      ${briefRow("Files", "2.1, Use for preprocessing", files, "filesBox", "", "No file yet: tick Use in 2.1")}
+      ${briefRow("Hypotheses and questions", "2.2, so the variables they need are kept", textLines($("#hypotheses").value), "hypotheses", "None given")}
+      ${briefRow("Standard cleaning", "3.3", checkedLabels("#cleaningBox input"), "cleaningBox", "None: only your instruction")}
+      ${briefRow("Your instruction", "3.4", textLines($("#prepInstructions").value), "prepInstructions", "None: only the standard cleaning")}
+      ${briefRow("Code language", "3.2", LANG_NAME[radio("prepLanguage")] || "Python", "prepLanguage")}
+      ${briefRow("What the model sees of the data", "2.1", seesText(), "includeSamples")}
+      ${briefRow("Always done by LASDA", "", "", null, "", "", rulesHtml(PREP_RULES))}</div>`;
+  }
+  function renderAnalysisBrief() {
+    const box = $("#analysisBrief");
+    if (!box) return;
+    const sel = $("#planData"), data = sel.value && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "";
+    const edited = DEFAULT_TEMPLATE && $("#template").value.trim() && $("#template").value !== DEFAULT_TEMPLATE;
+    box.innerHTML = `<p class="brief-title">Your brief: what the model receives</p>
+      <p class="brief-sub">Collected from your inputs in Steps 2 and 4. Check it, change any line with Edit, then draft the plan.</p><div class="brief-list">
+      ${briefRow("Data", "4.1", data, "planData", "", "No data chosen yet: choose it in 4.1")}
+      ${briefRow("Hypotheses and questions", "2.2", textLines($("#hypotheses").value), "hypotheses", "None: the model proposes 2 to 4 questions from the data")}
+      ${briefRow("Kinds of analysis", "2.3", checkedLabels('input[name="insight"]'), "insightBox", "None ticked")}
+      ${briefRow("Robustness checks", "4.3", checkedLabels("#robustBox input"), "robustBox", "None")}
+      ${briefRow("Charts", "4.4", textLines($("#chartsWanted").value), "chartsWanted", "None")}
+      ${briefRow("Anything else", "4.4", textLines($("#analysisInstructions").value), "analysisInstructions", "None")}
+      ${briefRow("Code and settings", "4.2 and More settings", `${LANG_NAME[radio("language")] || "Python"} · significance level ${$("#alpha").value} · random seed ${$("#seed").value || 42}`, "language")}
+      ${briefRow("What the model sees of the data", "2.1", seesText(), "includeSamples")}
+      ${edited ? briefRow("The model's instruction", "Advanced", "You edited it: your version is used.", "promptBox") : ""}
+      ${briefRow("Always done by LASDA", "", "", null, "", "", rulesHtml(ANALYSIS_RULES))}</div>`;
+  }
+  var briefTick = false;   // var: renderBriefs may run while the page restores, before this line
+  function renderBriefs() {
+    if (briefTick) return;
+    briefTick = true;
+    requestAnimationFrame(() => { briefTick = false; renderPrepBrief(); renderAnalysisBrief();
+      if (!$("#planEditor").hidden) renderPlanList(); if (!$("#prepPlanEditor").hidden) renderPrepWillDo(); });
+  }
+  ["input", "change"].forEach((t) => document.addEventListener(t, (e) => { if (!e.target.closest || !e.target.closest("#chatPanel, #community")) renderBriefs(); }));
+  // Edit: go to the input the line came from (opening a folded part first)
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".brief-edit");
+    if (!b) return;
+    const el = document.getElementById(b.dataset.go);
+    if (!el) return;
+    if (el.hidden && b.dataset.go === "filesBox") { $("#folder").scrollIntoView({ behavior: smooth(), block: "center" }); $("#folder").focus(); return; }
+    for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    if (el.tagName === "DETAILS") el.open = true;
+    el.scrollIntoView({ behavior: smooth(), block: "center" });
+    const f = el.matches("input, select, textarea") ? el : el.querySelector("input:not([type=hidden]), select, textarea");
+    if (f) setTimeout(() => f.focus({ preventScroll: true }), 350);
+  });
+
   function showWarnings(w) {
     const lang = (document.querySelector('input[name="language"]:checked') || {}).value;
     if (lang === "stata" && $("#predCards").children.length + $("#descCards").children.length + $("#explCards").children.length + $("#prescCards").children.length)
@@ -2039,6 +2177,7 @@
     sel.dataset.last = sel.value;
   }
   function refreshDataChoices(prefer) {
+    setTimeout(renderBriefs);   // the data line of the brief follows the choices
     dataChoices($("#planData"), false); dataChoices($("#dashData"), true);
     if (prefer) for (const sel of [$("#planData"), $("#dashData")]) if ([...sel.options].some((o) => o.value === prefer)) sel.value = prefer;
   }
@@ -2101,7 +2240,27 @@
     $("#prepSteps").value = (p.steps || []).join("\n");
     $("#prepNew").value = (p.new_variables || []).join("\n");
     $("#prepExcl").value = (p.exclusions || []).join("\n");
+    renderPrepWillDo();
   }
+  // 3.5 in plain words: the plan as numbered sentences, written by LASDA from the plan itself (no model call)
+  function renderPrepWillDo() {
+    const p = readPrep(), items = [];
+    const files = S.profile ? S.profile.datasets.filter((x) => !x.error).map((x) => x.file) : [];
+    if (files.length === 1) items.push([`Start from ${files[0]}`, ""]);
+    else if (p.combine.trim()) items.push(["Combine the files", p.combine.trim()]);
+    p.steps.forEach((x) => items.push([x, ""]));
+    p.new_variables.forEach((x) => items.push(["Create a new variable", x]));
+    p.exclusions.forEach((x) => {   // "Rows where x is missing" reads as "Remove rows where x is missing"
+      const rest = x.replace(/^rows?\s+(?=(where|with|that|whose|in|from|of)\b)/i, "");
+      items.push(rest !== x || /^(where|with|that|whose)\b/i.test(x) ? [`Remove rows ${rest}`, ""] : ["Remove rows", x]);
+    });
+    const clean = checkedLabels("#cleaningBox input");
+    if (clean.length) items.push(["Standard cleaning", clean.join(" · ")]);
+    items.push([`Save the result as one dataset (analysis_data.csv), with the ${LANG_NAME[radio("prepLanguage")] || "Python"} code that made it`,
+      "LASDA test-runs the code and checks the result: values that collapsed into one, many missing values, look-alike labels, extreme values. Your original files are not changed."]);
+    $("#prepWillDo").innerHTML = items.map(([a, b]) => `<li>${esc(a)}${b ? (a.length < 30 ? `: ${esc(b)}` : `<span class="how">${esc(b)}</span>`) : ""}</li>`).join("");
+  }
+  ["#prepCombine", "#prepSteps", "#prepNew", "#prepExcl"].forEach((id) => $(id).addEventListener("input", renderPrepWillDo));
   async function draftPrepPlan() {
     if (!(await ready({ llm: true, data: true }))) return;
     $("#prepPlanBtn").disabled = true; setNote($("#prepPlanNote"), "");
@@ -2167,6 +2326,7 @@
   function openPrepFlow(open) {
     $("#prepFlow").hidden = !open; $("#cleanNoBtn").setAttribute("aria-expanded", String(open));
     localStorage.setItem("lasda_prep_open", open ? "1" : "");
+    renderBriefs();
   }
   async function dataIsClean() {   // "Yes": the file is analysed as it is; straight on to Step 4
     if (!(await ready({ data: true }))) return;
@@ -2631,7 +2791,7 @@
     if (saved.prepLanguage) setRadio("prepLanguage", saved.prepLanguage);
     if (saved.overwrite === false) $("#overwrite").checked = false;
     if (saved.provider) $("#cloudProvider").value = saved.provider;
-    ["analysisName", "stataPath", "prepStataPath", "folder", "hypotheses", "instructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
+    ["analysisName", "stataPath", "prepStataPath", "folder", "hypotheses", "instructions", "analysisInstructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
     if (saved.alpha) $("#alpha").value = saved.alpha;
     if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
     applyMode(); applyLanguage();
@@ -2787,12 +2947,14 @@
       if (!$("#template").value) $("#template").value = saved.template || d.template;
       const clean = saved.cleaning || d.default_cleaning;
       $("#cleaningBox").innerHTML = d.cleaning.map((r) => `<label><input type="checkbox" value="${r.key}" ${clean.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b>${tipAbout(esc(r.detail[0].toUpperCase() + r.detail.slice(1).replace(/\.?$/, ".")), esc(r.label.toLowerCase()))}</label>`).join("");
+      renderBriefs();
     } catch (e) { /* helper not running yet */ }
   }
   async function previewPrompt() {
     try {
       const d = await api("/analysis/preview-prompt", { template: $("#template").value, hypotheses: $("#hypotheses").value,
-        instructions: $("#instructions").value, robustness: robustnessKeys(), alpha: parseFloat($("#alpha").value), language: radio("language") });
+        analysis_instructions: $("#analysisInstructions").value, robustness: robustnessKeys(), alpha: parseFloat($("#alpha").value),
+        language: radio("language"), charts: $("#chartsWanted").value });
       $("#promptPreview").textContent = d.prompt;
     } catch (e) { $("#promptPreview").textContent = e.message; }
   }
@@ -2816,6 +2978,7 @@
       language: radio("language"), prep_language: radio("prepLanguage"), stata_path: $("#stataPath").value || $("#prepStataPath").value, folder: $("#folder").value.trim(), files,
       include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
       max_attempts: parseInt($("#maxAttempts").value || "4", 10), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      analysis_instructions: $("#analysisInstructions").value,
       plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
       template: $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : "", robustness: robustnessKeys(),
       prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), prep: !$("#prepPlanEditor").hidden ? readPrep() : null, charts: $("#chartsWanted").value,
@@ -2852,7 +3015,7 @@
     else { setSel("#localModel", c.model); setSel("#localWriter", c.writing_model || c.model); }
     $("#stataPath").value = c.stata_path || ""; $("#prepStataPath").value = c.stata_path || "";
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
-    $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || "";
+    $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || ""; $("#analysisInstructions").value = c.analysis_instructions || "";
     if (c.template) $("#template").value = c.template;
     $("#prepInstructions").value = c.prep_instructions || ""; $("#chartsWanted").value = c.charts || "";
     if (c.prep && (c.prep.steps || []).length) { renderPrepPlan(c.prep); openPrepFlow(true); }
