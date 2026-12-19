@@ -29,13 +29,13 @@ needed; Steps 4 and 5 use a loaded file "as it is" when Step 3 was skipped, thro
 | Step | You do | The helper does (main function in `lasda_core/engine.py`) |
 |---|---|---|
 | 1 LLM Setup | Choose models, Validate | Checks the helper, Ollama, the models and LASDA's Python; sends each model one test prompt |
-| 2 Data & hypotheses | Folder, files, insights, hypotheses | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
+| 2 Data & hypotheses | 2.1 folder and files (Data view / Variable view), 2.2 hypotheses, 2.3 insights | `profiler.py` reads each file (types, missing values, top values); the model only ever sees this description |
 | 3 Prepare (optional) | Language + plain-word instructions → **Generate** → edit → **Apply** | `generate_prep_code` (the interpretation model plans, the code model writes, LASDA test-runs and repairs) → `apply_prep_code` (clean run, cleaned CSV, fixed data checks). **Skip** = `use_data_as_is` |
 | 4 Analysis | Language, **Draft plan**, tick or untick, **Approve** → code → edit → **Apply** | `make_plan` (the model drafts, `selection.py` rules choose each test) → `generate_code` (LASDA's tested library for known models, the model writes the rest, each piece test-run) → `apply_analysis` (clean run, results index) |
 | 5 Visualise | 5.1 describe charts → **Make the charts**, tick which go in the report; 5.2 **Open the dashboard** | `charts.make_charts` (the code model writes matplotlib code, LASDA runs and repairs it; charts wait in `dashboard/added/` unticked); `dashboards.py` starts the Streamlit dashboard |
 | 6 Report | Report instructions, **Write the report** | `report_from_folder`: the model reviews (it only flags) and writes the text; `report.py` builds the Word file (with the charts added in Step 5); the replication zip |
 
-Fix it with the model (`repair_code`) appears when an edited script fails. After a page reload, the page offers
+Fix it with the model (`repair_code`) appears when an edited script fails; **Fix this part** in 4.2 (`fix_section`) repairs one section only. After a page reload, the page offers
 **Continue your last analysis** (`resume` reads everything back from the folder; nothing runs again).
 
 ## Where things are (code)
