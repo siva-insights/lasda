@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-19 (thinking setting; 3.1 and 4.1 as dropdowns, data chosen once in Step 2; ethical use notice)
+Last updated: 2026-12-19 (several files in Step 4, merging only when the user ticks it; sheets in the preview; Step 6 uses Step 2 data)
 
 ## Where things stand
 
@@ -17,7 +17,7 @@ GitHub releases `build-<n>` (the helper updates itself from them, checked hourly
 4. **Analyse**: 4.1 type of analysis (data comes from Steps 2-3), 4.2 language, 4.3 robustness, 4.4 instruction + charts wanted, 4.5 review/approve plan,
    4.6 code (Fix this part), 4.7 Apply / View Results / Download Results (workbook includes a figures sheet).
 5. **Report**: instructions and an optional template (.docx/.md/.txt headings) -> Word report + replication zip.
-6. **Interactive dashboard**: 6.1 data, 6.2 instruction, 6.3 plan, 6.4 dashboard.py, 6.5 Build / View / Download
+6. **Interactive dashboard**: 6.1 data (from Steps 2-3), 6.2 instruction, 6.3 plan, 6.4 dashboard.py, 6.5 Build / View / Download
    (one offline dashboard.html with plotly.js inside).
 
 Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the page): answers questions from LASDA's own docs and code.
@@ -25,7 +25,20 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (thinking setting, data chosen once, ethical use notice)
+## Done in the last block (several files in Step 4, sheets, Step 6 data)
+
+- **Rule from Siva: never merge files automatically; it is the user's decision.** A tick box in 4.5 (unticked) says what the merge
+  does; ticked, LASDA does it. Asking for it in the instruction counts as ticking. Not ticked: the analysis is left out.
+- Siva: all files ticked in Step 2 go to Step 4; an instruction may use variables of different files. New `combine.py` (rules, no
+  model), a table per analysis (`data`), the merge code in analysis.py. Python, R, SPSS; Stata is told to merge in Step 3.
+- Siva: 6.1 no longer loads data ("A cleaned file I already have" is gone there too; /browse-file removed); it shows the Step 2/3
+  data, with a choice of table when there are several.
+- Siva: workbook sheets: a Sheet dropdown above Data view in the preview, with "Use this sheet in the analysis"
+  (`book.xlsx/Wave 2` becomes its own row in 2.1).
+- Checked with gemma4:e2b in the browser: refine 14 s, tick 4 s, code 5 s, dashboard, edited text. API_LEVEL = 41. 160 tests.
+- Seen, not changed: "You asked: Pearson correlation" in the corrections box can be the model's own idea, not the user's words.
+
+## Block before (thinking setting, data chosen once, ethical use notice)
 
 - Siva: thinking as a user setting: a slider under each model, only where the model offers it (Ollama on/off or levels; Claude
   low to max; not for OpenAI, Gemini, OpenRouter). Default = the model's own. One comparison with gemma4:e2b: off was not faster
@@ -36,7 +49,7 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 - Siva: Holm stays only an option in 4.3, never added by LASDA.
 - Ethical use notice below Cite this tool, like SEDG (closing it lasts until the next visit).
 - Fixed: with 2.3 empty the model switched on analyses nobody asked for; now they are only suggestions (`_asked_for`).
-- API_LEVEL = 40. 141 tests. Open: each Excel sheet as its own row in Step 2 (offered, no answer yet).
+- API_LEVEL = 40. 141 tests.
 
 ## Block before (choices start empty, find a variable in the preprocessed data)
 
