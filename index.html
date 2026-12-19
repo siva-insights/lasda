@@ -603,7 +603,7 @@
     @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
     main { padding-bottom: 72px; }
   </style>
-  <!-- Visitor statistics (unique visitors per day, countries): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
+  <!-- Visitor statistics (visits, countries, where visitors came from; the views/users pill in the top bar): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
   <script data-goatcounter="https://lasda.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
@@ -622,7 +622,7 @@
         <a href="#step6" data-step="6"><span class="nav-step">6</span>Dashboard</a>
       </div>
       <div class="nav-end">
-        <div id="siteMetrics" class="site-metrics is-empty" title="Page views and people who have used LASDA">-- views · -- users</div>
+        <div id="siteMetrics" class="site-metrics is-empty" title="Visits and people who have used LASDA">-- views · -- users</div>
         <div class="nav-community">
           <button type="button" id="communityMenuBtn" class="nav-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="communityMenu">Community <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
           <div id="communityMenu" class="nav-menu" role="menu" hidden>
@@ -3151,32 +3151,30 @@
     }, true);
   })();
 
-  // ---- Views and users (as in SEDG: counters in the same Supabase table, under LASDA's own names) ----
-  // A view is one page load; a user is one browser, counted once. No cookies; nothing about the data or analysis is sent.
-  const METRICS_URL = "https://rlhhtfmbjdbrrtfipkhw.supabase.co/rest/v1/";
-  const METRICS_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJsaGh0Zm1iamRicnJ0Zmlwa2h3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyMjM2MzcsImV4cCI6MjA5Nzc5OTYzN30.Qfw7pjfGFYgnwO1J-P-jePmk8pFMrchIAZ_mfE-VB14";   // the public (anon) key, as in SEDG
-  const metricsFetch = (path, body) => fetch(METRICS_URL + path, { method: body ? "POST" : "GET",
-    headers: { apikey: METRICS_KEY, Authorization: "Bearer " + METRICS_KEY, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-  const formatCount = (n) => Number(n || 0).toLocaleString("en-US");
-  async function countVisit() {
-    const box = document.getElementById("siteMetrics");
-    try {
-      if (!navigator.webdriver) {   // automated test browsers are not counted
-        await metricsFetch("rpc/increment_site_metric", { metric: "lasda_page_views" });
-        if (!localStorage.getItem("lasda_counted")) {
-          const r = await metricsFetch("rpc/increment_site_metric", { metric: "lasda_users" });
-          if (r.ok) localStorage.setItem("lasda_counted", "1");
-        }
-      }
-      const rows = await (await metricsFetch("site_metrics?select=metric_name,metric_count&metric_name=in.(lasda_page_views,lasda_users)")).json();
-      const get = (name) => (rows.find((r) => r.metric_name === name) || {}).metric_count;
-      if (get("lasda_page_views") == null) return;   // counters not set up yet: the pill stays hidden
-      box.textContent = `${formatCount(get("lasda_page_views"))} views · ${formatCount(get("lasda_users"))} users`;
-      box.title = `Page views: ${formatCount(get("lasda_page_views"))} · People who have used LASDA: ${formatCount(get("lasda_users"))}`;
-      box.classList.remove("is-empty");
-    } catch (e) { /* offline or blocked: no numbers */ }
+  // ---- Views and users, from GoatCounter (free, no cookies; https://lasda.goatcounter.com) ----
+  // A view is a visit to this page (GoatCounter counts a page once per visit); a user is one browser, recorded once
+  // as the "lasda-new-user" event. The totals come from GoatCounter's public counter ("Allow adding visitor counts
+  // on your website" in its settings); until that is on, the pill stays hidden. Local copies (localhost) and
+  // automated browsers are not counted by GoatCounter.
+  const GC = "https://lasda.goatcounter.com";
+  const formatCount = (s) => String(s || "0");
+  function countNewUser() {
+    if (localStorage.getItem("lasda_counted") || !window.goatcounter || !window.goatcounter.count || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
+    window.goatcounter.count({ path: "lasda-new-user", title: "New user", event: true });
+    localStorage.setItem("lasda_counted", "1");
   }
-  countVisit();
+  async function showVisitCounts() {
+    try {
+      const get = async (path) => { const r = await fetch(`${GC}/counter/${encodeURIComponent(path)}.json`); return r.ok ? (await r.json()).count : null; };
+      const [views, users] = await Promise.all([get("/lasda/"), get("lasda-new-user")]);
+      if (views == null) return;
+      const box = document.getElementById("siteMetrics");
+      box.textContent = `${formatCount(views)} views · ${formatCount(users)} users`;
+      box.title = `Visits to this page: ${formatCount(views)} · People who have used LASDA: ${formatCount(users)} (counted by GoatCounter, no cookies)`;
+      box.classList.remove("is-empty");
+    } catch (e) { /* offline, blocked or not set up: no numbers */ }
+  }
+  window.addEventListener("load", () => { countNewUser(); showVisitCounts(); });
 
   function minimizeCommunity() {
     const open = Object.keys(COMMUNITY_TABS).find((n) => document.getElementById(COMMUNITY_TABS[n][0]).getAttribute("aria-selected") === "true");

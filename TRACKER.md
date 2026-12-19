@@ -29,12 +29,12 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 - Community in the top bar is now a menu like SEDG's (Raise an issue / Join the conversation / Research using LASDA;
   arrow keys, Escape, outside click). A "X views · X users" pill like SEDG's sits beside it (hidden under 1240 px).
-- Counts use SEDG's Supabase table `site_metrics` (rpc increment_site_metric) under `lasda_page_views` (every load)
-  and `lasda_users` (once per browser, a localStorage flag). Automated browsers (navigator.webdriver) are not counted.
-  The pill stays hidden until the rows exist. **Siva to run once in Supabase (SQL editor):**
-  `insert into site_metrics (metric_name, metric_count) values ('lasda_page_views', 0), ('lasda_users', 0);`
-  (Claude did not write to the database.) GoatCounter: lasda.goatcounter.com was never created (400 "no site");
-  either create it (free, code "lasda") for countries/referrers or remove the script.
+- Counts come from GoatCounter (Siva does not use Supabase; the Supabase version was replaced): views = the public
+  counter for /lasda/ (visits); users = the "lasda-new-user" event, sent once per browser (localStorage flag; not on
+  localhost). The pill stays hidden until the counter answers. **Siva to do (free, ~2 min):** sign up at
+  https://www.goatcounter.com/signup with site code `lasda`, then Settings: tick "Allow adding visitor counts on your
+  website" (and, for page views instead of visits, Settings → Data collection → untick Sessions). Counts are cached
+  up to 4 hours. The dashboard also shows countries, referrers and browsers.
 - Search engines: canonical, robots, Open Graph/Twitter tags with og-image.png (1200x630), JSON-LD
   SoftwareApplication, sitemap.xml (https://siva-insights.github.io/lasda/sitemap.xml). Google Search Console
   verification tag added to <head> (2026-12-19). Siva to do: click Verify, submit the sitemap, request indexing; repo About website + topics; links from SEDG, personal site, Zenodo, posts.
