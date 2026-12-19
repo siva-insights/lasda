@@ -128,8 +128,9 @@ that touches the helper or the page, `.github/workflows/build.yml` runs the test
 them as a new GitHub release (`build-<number>`). The page links to `releases/latest/download/...`, which always
 serves the newest build, and adds up GitHub's download counts across all builds.
 
-**macOS note:** the prebuilt app is unsigned. If macOS blocks it, run
-`xattr -dr com.apple.quarantine "LASDA Helper.app"`.
+**macOS note:** the prebuilt app is not signed with a paid Apple developer certificate, so macOS may say it "is
+damaged and can't be opened" or that Apple "could not verify" it. The file is fine: click Cancel (not Move to Trash)
+and run `xattr -dr com.apple.quarantine "LASDA Helper.app"`.
 
 ## Layout
 

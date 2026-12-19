@@ -460,7 +460,7 @@
     /* The greeting changes every few seconds: it dims briefly rather than blanking, so the bubble is never empty */
     #chatBubbleText { display: inline-block; min-width: 9.5em; text-align: center; transition: opacity 200ms var(--ease-out); }
     #chatBubbleText.fading { opacity: 0.3; transition-duration: 140ms; }
-    #chatButton { width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06); display: flex; align-items: center; justify-content: center; overflow: hidden; transition: transform 140ms var(--ease-out); }
+    #chatButton { width: 66px; height: 66px; min-height: 66px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--accent-soft-2); box-shadow: 0 6px 18px -4px rgba(16, 24, 40, 0.3), 0 0 0 1px rgba(16, 24, 40, 0.06); display: flex; align-items: center; justify-content: center; overflow: hidden; transition: transform 140ms var(--ease-out); }
     #chatButton:active { transform: scale(0.96); }
     @media (hover: hover) and (pointer: fine) { #chatButton:hover { background: var(--accent-soft-2); border-color: #fff; box-shadow: 0 8px 22px -4px rgba(16, 24, 40, 0.34), 0 0 0 1px rgba(16, 24, 40, 0.08); } }
     #chatButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -504,7 +504,7 @@
     @media (hover: hover) and (pointer: fine) { #chatForm button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; } }
     #chatFooter { flex: none; padding: 0 14px 10px; font-size: var(--text-xs); line-height: 1.45; color: var(--text-3); }
     @media (min-width: 1180px) { body.chat-open main { padding-right: 410px; } }
-    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 52px; height: 52px; min-height: 52px; } #chatButton svg { width: 46px; height: 46px; } }
+    @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 58px; height: 58px; min-height: 58px; } #chatButton svg { width: 56px; height: 56px; } }
     @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
     main { padding-bottom: 72px; }
   </style>
@@ -576,7 +576,7 @@
           <details class="setup-tip" id="openingTips" style="margin-top:12px">
             <summary>LASDA Helper Mac/Windows opening tip</summary>
             <p><strong>Windows:</strong> If Windows shows a security warning, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
-            <p><strong>Mac</strong> (M1 or newer): After downloading, keep the extracted <strong>LASDA Helper.app</strong> in your Downloads folder. If macOS says “Apple could not verify LASDA Helper is free of malware,” click <strong>Done</strong>, then open Terminal and run:</p>
+            <p><strong>Mac</strong> (M1 or newer): After downloading, keep the extracted <strong>LASDA Helper.app</strong> in your Downloads folder. If macOS says “LASDA Helper is damaged and can't be opened” or “Apple could not verify LASDA Helper is free of malware,” the file is fine: macOS says this about apps that are not signed with a paid Apple developer certificate. Click <strong>Cancel</strong> or <strong>Done</strong> (not Move to Trash), then open Terminal and run:</p>
             <code class="block">xattr -dr com.apple.quarantine ~/Downloads/LASDA\ Helper.app</code>
             <p>Then open <strong>LASDA Helper.app</strong>. A browser tab should open at <strong>localhost:8765</strong>, and the pill at the top right turns green. Still blocked? Use Chrome, Edge or Firefox, or open <a href="http://localhost:8765" target="_blank" rel="noopener">localhost:8765</a> directly.</p>
           </details>
@@ -1180,7 +1180,7 @@
   <div id="chatLauncher">
     <div id="chatBubble" aria-hidden="true"><span id="chatBubbleText">Hi, I'm Bunny!</span></div>
     <button type="button" id="chatButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatPanel" aria-label="Ask Bunny, LASDA's help chat" title="Ask Bunny, LASDA's help chat">
-    <svg width="54" height="54" aria-hidden="true" focusable="false" viewBox="6 2 48 52">
+    <svg width="64" height="64" aria-hidden="true" focusable="false" viewBox="10 8 40 42">
       <g class="bunny-body">
         <g class="bunny-ear-left">
           <ellipse cx="22.5" cy="17" rx="5.8" ry="13.5" transform="rotate(-14 22.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>
@@ -1210,7 +1210,7 @@
   </div>
   <div id="chatPanel" role="dialog" aria-labelledby="chatTitle" hidden>
     <header>
-      <span class="chat-head"><span class="chat-avatar"><svg width="30" height="30" aria-hidden="true" focusable="false" viewBox="6 2 48 52">
+      <span class="chat-head"><span class="chat-avatar"><svg width="30" height="30" aria-hidden="true" focusable="false" viewBox="10 8 40 42">
   <g>
     <g>
       <ellipse cx="22.5" cy="17" rx="5.8" ry="13.5" transform="rotate(-14 22.5 30)" fill="#f3eee9" stroke="#cfc4bb" stroke-width="1"/>

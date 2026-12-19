@@ -93,6 +93,9 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 - **A button answers "not found", or a step says "Your LASDA Helper is older than this page"**: the page (the
   website) is newer than the LASDA Helper app on the computer. Click **Update the helper now** in the banner at the
   top of the page, or quit and reopen the LASDA Helper; it also updates itself when it is idle.
+- **The Mac download says "LASDA Helper is damaged and can't be opened"**: the file is fine; macOS says this about
+  apps without a paid Apple developer signature. Click Cancel (not Move to Trash), then run in Terminal
+  `xattr -dr com.apple.quarantine ~/Downloads/LASDA\ Helper.app` and open it again (the opening tip in Step 1.1).
 - **"Cannot reach the LASDA Helper"**: the app is not running. Open the LASDA Helper (Step 1.1). On a Mac, the
   first time it may need the Terminal command in the opening tip. If the browser blocks the page from talking to it
   (Safari can), open http://localhost:8765 instead: the same page, served by the helper.

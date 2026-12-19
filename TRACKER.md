@@ -27,6 +27,14 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 
 ## Done in the last block (LASDA Helper chat)
 
+- Follow-up: Bunny's face ~40% bigger (tighter crop, 66 px button, 58 px on phones). Siva's "new download shows as
+  corrupted": the build-32 Mac zip is intact (unzip -t ok, codesign --verify ok, runs, /health api 32, Bunny finds
+  its bundled sources). It is ad-hoc signed and not notarised, so a downloaded (quarantined) copy is rejected by
+  Gatekeeper; on Apple Silicon macOS calls that "damaged and can't be opened". The opening tip, README and
+  HOW_IT_WORKS now name that message and the xattr fix. Real fix = Apple Developer ID ($99/yr) + notarisation (Siva's
+  call). The .exe already has the logo icon (checked inside the downloaded exe: 7 sizes); a Mac shows a generic icon
+  for any .exe, and Windows may show a cached icon for an earlier download.
+
 - Siva: "a Chatbot like SEDG's, called LASDA Helper, that answers by reading the code we built". Button "Ask LASDA
   Helper" (bottom right) opens a panel (role=dialog, Escape closes, focus returns, starter questions, "Why did my step
   fail?" when an error box is showing, new chat, sources under each answer). Not saved between visits.
