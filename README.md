@@ -2,7 +2,7 @@
 
 LASDA turns a folder of data and a list of hypotheses into a Word report and a replication package in Python, R,
 SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves your computer, or with cloud models
-(Claude, OpenAI, Gemini, OpenRouter) and your own API key, which see only the description of the data.
+(Claude, OpenAI, Gemini, OpenRouter) and your own API key, which see the description of the data, and a text column only if you ask for themes in it.
 
 **Live page:** https://siva-insights.github.io/lasda/ (the page also opens at http://localhost:8765 when the helper runs)
 
@@ -56,8 +56,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    the script. If an analysis needs variables from two files and you did not ask for a merge, it is left out and 4.5 tells you
    the sentence to add, with how many rows would match.
    **Themes in texts:** say so in 4.4, e.g. "Find the main themes in the column comment and compare them by plan", "Code the
-   comments with RoBERTa. Themes: price, delivery, staff" or "Sentiment of the reviews". LASDA codes every text on your computer
-   (a local language model, a RoBERTa classifier or a topic model; name another technique, e.g. BERTopic, and the code model writes
+   comments with RoBERTa. Themes: price, delivery, staff" or "Sentiment of the reviews". LASDA codes every text
+   (with your interpretation model, local or cloud, a RoBERTa classifier or a topic model; name another technique, e.g. BERTopic, and the code model writes
    it) and gives the themes, how common they are, typical quotes, group comparisons and checks of the coding, with code that gives
    the same codes when run again. Read a sample of `t1_coded_texts.csv` before you rely on them. Text analysis runs in Python.
    **Packages:** if the code needs another well-known Python or R package, LASDA downloads it; a less known one if you name it.

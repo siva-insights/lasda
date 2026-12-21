@@ -1421,8 +1421,9 @@ def lasda_prescribe(item_id, data, outcome, levers, controls=(), scenarios=None,
 
 
 # ---------- themes in texts (qualitative coding of open answers, comments, reviews) ----------
-# Everything runs on this computer: no text is sent anywhere. Three ways to code:
-#   "llm"        a local language model (Ollama) drafts a codebook from a sample of the texts, then codes every text with it
+# Three ways to code:
+#   "llm"        a language model drafts a codebook from a sample of the texts, then codes every text with it: a model on this
+#                computer (Ollama), or the cloud model the researcher chose (options={'provider': ...}); the texts are then sent to it
 #   "classifier" a RoBERTa model: with your own themes it decides which fit each text; without themes it groups similar texts
 #   "topics"     word patterns (TF-IDF and NMF topics), the lightest way
 # The codes are kept in text_coding/<item>.json (no texts in it), so running the script again gives exactly the same codes.
@@ -1438,8 +1439,72 @@ def _hash(*parts):
     return hashlib.sha256("\x1f".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:24]
 
 
+_CLOUD_URL = {"openai": "https://api.openai.com/v1/chat/completions", "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+              "gemini": "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"}
+
+
+def _ask_cloud(model, system, prompt, schema, options):
+    """One question to the cloud model the researcher chose. The key comes from the environment variable LASDA_API_KEY and is
+    never written down. Replies in the shape of the schema (Claude: guaranteed; others: asked for and checked)."""
+    import json
+    import os
+    import time
+    from urllib import error, request
+    provider, key = options["provider"], os.environ.get("LASDA_API_KEY")
+    if not key:
+        raise RuntimeError(f"{model} needs your API key to code texts: set the environment variable LASDA_API_KEY to your {provider} key and run this again.")
+    asked = prompt + "\n\nReply with one JSON object and nothing else, in the shape of this JSON schema:\n" + json.dumps(schema)
+
+    def parse(text):
+        a, b = text.find("{"), text.rfind("}")
+        return json.loads(text[a:b + 1])
+    if provider == "anthropic":
+        import anthropic
+        client = anthropic.Anthropic(api_key=key, max_retries=6, timeout=600)
+        config = {"effort": options["effort"]} if options.get("effort") else {}
+        more = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if options.get("effort") else {}
+        send = client.beta.messages.create if more else client.messages.create
+        base = {"model": model, "max_tokens": 16000, "system": system, **more}
+        try:
+            r = send(**base, messages=[{"role": "user", "content": prompt}], output_config={**config, "format": {"type": "json_schema", "schema": schema}})
+        except anthropic.BadRequestError:   # a model without guaranteed JSON: ask for it in words
+            r = send(**base, messages=[{"role": "user", "content": asked}], **({"output_config": config} if config else {}))
+        except anthropic.AuthenticationError:
+            raise RuntimeError("The Anthropic API key was rejected.")
+        if r.stop_reason == "refusal":
+            raise RuntimeError(f"{model} declined to code these texts. Use another method or model.")
+        try:
+            return parse("".join(b.text for b in r.content if b.type == "text"))
+        except ValueError:
+            return {}
+    head = {"Content-Type": "application/json", **({"x-goog-api-key": key} if provider == "gemini" else {"Authorization": f"Bearer {key}"})}
+    body = ({"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": asked}]}],
+             "generationConfig": {"responseMimeType": "application/json"}} if provider == "gemini" else
+            {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": asked}],
+             "response_format": {"type": "json_object"}, **({"seed": SEED} if provider == "openai" else {})})
+    url = _CLOUD_URL[provider].format(model.removeprefix("models/"))
+    for wait in (5, 15, 45, 90, 0):
+        try:
+            with request.urlopen(request.Request(url, json.dumps(body).encode(), head), timeout=600) as r:
+                d = json.load(r)
+            text = (d["candidates"][0]["content"]["parts"] if provider == "gemini" else [{"text": d["choices"][0]["message"]["content"]}])
+            return parse("".join(p.get("text") or "" for p in text))
+        except error.HTTPError as e:
+            if e.code in (429, 500, 502, 503, 529) and wait:   # busy: wait and go on
+                time.sleep(wait)
+                continue
+            raise RuntimeError(f"{provider} error {e.code}: {e.read().decode(errors='replace')[:300]}")
+        except error.URLError:
+            raise RuntimeError(f"Could not reach {provider}. Check the internet connection.")
+        except (ValueError, KeyError, IndexError, TypeError):   # no usable answer: the texts of this batch are asked one by one
+            return {}
+    return {}
+
+
 def _ask_model(model, system, prompt, schema, options, length=2500):
-    """One question to the language model on this computer (Ollama); the reply has exactly the shape of the schema."""
+    """One question to the language model, on this computer (Ollama) or in the cloud; the reply has the shape of the schema."""
+    if options.get("provider", "ollama") != "ollama":
+        return _ask_cloud(model, system, prompt, schema, options)
     import json
     import os
     from urllib import error, request
@@ -1464,7 +1529,7 @@ def _ask_model(model, system, prompt, schema, options, length=2500):
 
 
 def _shape(**fields):
-    return {"type": "object", "properties": fields, "required": list(fields)}
+    return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
 
 
 def _draft_codebook(texts, question, model, n_themes, options):
@@ -1481,7 +1546,7 @@ def _draft_codebook(texts, question, model, n_themes, options):
                          "words) and a one-sentence definition that says when a text belongs to it.", _shape(themes=one), options)
         drafts += [t for t in got.get("themes", []) if str(t.get("theme", "")).strip()]
     if not drafts:
-        raise RuntimeError(f"The local model {model} found no themes. Name the themes yourself in the instruction, or use another method.")
+        raise RuntimeError(f"{model} found no themes. Name the themes yourself in the instruction, or use another method.")
     want = f"exactly {int(n_themes)}" if n_themes else "4 to 8"
     if len(sample) > 25 or n_themes:
         got = _ask_model(model, system, f"Question: {question}\n\nThemes noted in several batches of the same texts:\n" +
@@ -1514,12 +1579,17 @@ def _code_with_model(texts, book, question, model, several, options, size=10, no
                 out[i] = nums if several else nums[:1]
                 if keep:
                     keep(i, out[i])
-    for i in range(0, len(texts), size):
+
+    def batch(i):
         ids = list(range(i, min(i + size, len(texts))))
         ask(ids)
         for j in [j for j in ids if out[j] is None]:   # a text the model skipped is asked on its own
             ask([j])
-        print(f"{note}: {ids[-1] + 1} of {len(texts)} texts", flush=True)
+        return ids[-1] + 1
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4 if options.get("provider", "ollama") != "ollama" else 1) as pool:   # a cloud model answers several at a time
+        for upto in pool.map(batch, range(0, len(texts), size)):
+            print(f"{note}: {upto} of {len(texts)} texts", flush=True)
     return [x if x is not None else [] for x in out]
 
 
@@ -1688,6 +1758,7 @@ def lasda_text(item_id, data, text, method="topics", question="", themes=(), n_t
     _quotes (typical texts), _checks (how far to trust the coding), _by_<group> (themes per group, with tests), a bar chart,
     and output/<item>_coded_texts.csv: every text with its themes, for you to read and correct."""
     import json
+    import threading
     key, options = str(item_id).lower(), options or {}
     raw = data[text].astype("string").str.strip()
     rows = [i for i, v in enumerate(raw) if not _pd.isna(v) and str(v).lower() not in _NO_TEXT]
@@ -1714,11 +1785,14 @@ def lasda_text(item_id, data, text, method="topics", question="", themes=(), n_t
             todo = [t for t in uniq if _hash(t) not in saved["codes"]]     # goes on where a stopped run ended
             n = [0]
 
+            lock = threading.Lock()
+
             def done(i, got):
-                saved["codes"][_hash(todo[i])] = got
-                n[0] += 1
-                if n[0] % 50 == 0:
-                    keep()
+                with lock:
+                    saved["codes"][_hash(todo[i])] = got
+                    n[0] += 1
+                    if n[0] % 20 == 0:
+                        keep()
             _code_with_model(todo, book, question, model, several, options, keep=done)
             for t in todo:
                 saved["codes"].setdefault(_hash(t), [])
@@ -1728,7 +1802,7 @@ def lasda_text(item_id, data, text, method="topics", question="", themes=(), n_t
             same, kappa = _kappa([saved["codes"][_hash(t)] for t in again], second, len(book))
             saved["checks"] = [[f"Coded again in another order: same decision ({len(again)} texts)", round(same, 3), "ok" if same >= 0.9 else "Check: the model is not consistent"],
                                ["Agreement beyond chance (Cohen's kappa)", round(kappa, 3), "ok" if kappa >= 0.6 else "Check: weak agreement; define the themes more clearly"]]
-            saved["how"] = f"{model}, a language model on this computer"
+            saved["how"] = f"{model}, " + ("a language model on this computer" if options.get("provider", "ollama") == "ollama" else f"a cloud model ({options['provider']})")
         else:
             if method == "classifier":
                 book, codes, checks, saved["how"] = _by_classifier(uniq, themes, model, several, n_themes)

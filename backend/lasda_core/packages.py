@@ -27,7 +27,7 @@ KNOWN_PYTHON = set(PYPI_NAME) | set("""
     rapidfuzz jellyfish recordlinkage thefuzz ftfy emoji langdetect contractions missingno miceforest pandera
     pingouin lifelines linearmodels arch pmdarima prophet semopy prince kmodes hdbscan shap xgboost lightgbm catboost
     econml dowhy krippendorff nltk spacy gensim textblob bertopic keybert yake transformers torch tokenizers safetensors
-    sentencepiece""".split())
+    sentencepiece anthropic""".split())
 KNOWN_R = set("""
     dplyr tidyr ggplot2 stringr lubridate forcats purrr readr tibble tidyverse data.table janitor mice VIM naniar Hmisc car
     lme4 lmerTest emmeans effectsize parameters performance broom broom.mixed sandwich lmtest psych lavaan survey MASS nnet
@@ -49,7 +49,8 @@ def imports(language, code):
         found = {a.name.split(".")[0] for n in nodes if isinstance(n, ast.Import) for a in n.names}
         found |= {n.module.split(".")[0] for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level}
         for call in re.findall(r"^lasda_text\(.*", code, re.M):   # LASDA's own text analysis needs these
-            found |= {"sklearn"} | ({"transformers", "torch"} if "method='classifier'" in call else set())
+            found |= {"sklearn"} | ({"transformers", "torch"} if "method='classifier'" in call else set()) \
+                | ({"anthropic"} if "'provider': 'anthropic'" in call else set())
         return found - set(sys.stdlib_module_names) - {"mpl_toolkits", "__future__"}
     if language == "r":
         text = re.sub(r"#.*", "", code)

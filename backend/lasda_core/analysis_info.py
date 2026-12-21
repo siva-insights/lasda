@@ -223,7 +223,7 @@ def build(path, cfg):
         for x in plan.get("text", []):
             _h(doc, f"Text analysis {x['id']}", 2)
             for key, v in (("Question", x.get("question", "")), ("Text column", ", ".join(x.get("variables") or [])), ("Method", x.get("method", "")),
-                           ("Text model", x.get("model", "")), ("Themes", "; ".join(x.get("themes") or [])), ("Number of themes", x.get("n_themes") or ""),
+                           ("Text model", x.get("model", "")), ("Text model provider", x.get("provider", "")), ("Themes", "; ".join(x.get("themes") or [])), ("Number of themes", x.get("n_themes") or ""),
                            ("Group by", x.get("group_by", "")), ("Several themes per text", "yes" if x.get("several", True) else "no"),
                            ("Included", "yes" if x.get("enabled", True) else "no")):
                 _kv(doc, key, v)
@@ -393,7 +393,7 @@ def parse(path):
             elif key.startswith("text analysis "):
                 plan.setdefault("text", []).append({
                     "id": head.split(" ", 2)[2].strip(), "question": kv.get("question", ""), "variables": _split(kv.get("text column")),
-                    "method": kv.get("method", ""), "model": kv.get("text model", ""), "themes": [t.strip() for t in kv.get("themes", "").split(";") if t.strip()],
+                    "method": kv.get("method", ""), "model": kv.get("text model", ""), "provider": kv.get("text model provider", ""), "themes": [t.strip() for t in kv.get("themes", "").split(";") if t.strip()],
                     "n_themes": kv.get("number of themes") or None, "group_by": kv.get("group by", ""), "several": not kv.get("several themes per text", "yes").startswith("n"),
                     "enabled": kv.get("included", "yes").startswith("y")})
             elif key.startswith("prescriptive "):

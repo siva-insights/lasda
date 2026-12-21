@@ -718,7 +718,7 @@
       <p class="page-eyebrow">For researchers and analysts</p>
       <h1>LLM Assisted Systematic Data Analysis (LASDA)</h1>
       <div class="head-meta"><span class="updated" id="lastUpdated" hidden></span></div>
-      <p class="page-lead">Turn your data and questions into a checked analysis: preprocessed data, results, a Word report, an interactive dashboard and code anyone can rerun, in Python, R, SPSS or Stata. With a local model it costs nothing, works offline and your data never leaves your computer; a cloud model (your own key) sees only a description of the data. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
+      <p class="page-lead">Turn your data and questions into a checked analysis: preprocessed data, results, a Word report, an interactive dashboard and code anyone can rerun, in Python, R, SPSS or Stata. With a local model it costs nothing, works offline and your data never leaves your computer; a cloud model (your own key) sees a description of the data, and a text column only if you ask it to find themes in it. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
       <div class="cite-button-wrap">
         <button type="button" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
       </div>
@@ -778,7 +778,7 @@
             <label class="option-card"><input type="radio" name="mode" value="local" checked>
               <span><span class="option-title">Local model (Ollama)</span><span class="option-desc">Runs on this computer. Data and prompts never leave it. Needs Ollama and enough memory.</span></span></label>
             <label class="option-card"><input type="radio" name="mode" value="cloud">
-              <span><span class="option-title">Cloud model (your API key)</span><span class="option-desc">Claude, OpenAI, Gemini or OpenRouter. Stronger models; only the data description and prompts are sent, never the data files.</span></span></label>
+              <span><span class="option-title">Cloud model (your API key)</span><span class="option-desc">Claude, OpenAI, Gemini or OpenRouter. Stronger models; it does everything the local model would. The data description and prompts are sent, and a text column if you ask for themes in it; never the data files.</span></span></label>
           </div>
 
           <div id="localBox" style="margin-top:16px">
@@ -822,15 +822,10 @@
                 <select id="cloudWriter"><option value="">Load the model list first</option></select>
               </div>
               <div class="span-2">
-                <label for="cloudPlanner">Planning model (local) <span class="tooltip" tabindex="0" role="button" aria-label="What is the planning model?">?<span class="tooltip-text" role="tooltip">Drafts the analysis plan on this computer from your variable names, so the plan is made without sending anything to the cloud.</span></span></label>
-                <select id="cloudPlanner"></select>
-                <p class="hint" style="margin-top:6px">Drafts the analysis plan from your variable names on this computer. The cloud models write the code and interpret the results.</p>
-              </div>
-              <div class="span-2">
                 <div class="row"><button type="button" id="loadCloudModelsBtn">Load models</button><span id="cloudNote" class="hint" style="margin:0"></span></div>
               </div>
             </div>
-            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 2, five example rows.</div>
+            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 2, five example rows. If you ask for themes in a text column, it also receives the texts of that column.</div>
           </div>
         </div>
 
@@ -906,7 +901,7 @@
           </div>
           </details>
         </div>
-        <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data.</p>
+        <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data. Only when you ask for themes in a text column (4.4) does it read those texts.</p>
       </div>
     </section>
 
@@ -1053,7 +1048,7 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. For themes in texts, name the column and, if you like, how: by a language model on your computer, with RoBERTa, or another technique. Your hypotheses (2.2), the kinds of analysis (2.3), the checks (4.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. For themes in texts, name the column and, if you like, how: by a language model (the one you chose in Step 1), with RoBERTa, or another technique. Your hypotheses (2.2), the kinds of analysis (2.3), the checks (4.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
           <label for="analysisInstructions">Your instruction (optional)</label>
           <textarea id="analysisInstructions" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan.&#10;Find the main themes in the column comment and compare them by plan."></textarea>
           <textarea id="template" hidden aria-hidden="true"></textarea>
@@ -1471,7 +1466,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 43;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 44;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1486,7 +1481,7 @@
   function persist() {
     const keep = {
       mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), overwrite: $("#overwrite").checked, prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
-      localWriter: $("#localWriter").value || saved.localWriter, cloudPlanner: $("#cloudPlanner").value, provider: $("#cloudProvider").value,
+      localWriter: $("#localWriter").value || saved.localWriter, provider: $("#cloudProvider").value,
       think: saved.think, cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
@@ -1660,11 +1655,6 @@
     if (radio("mode") === "local") return { provider: "ollama", model: $("#localModel").value, think: thinkOf("localModel") };
     return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudModel") };
   }
-  function plannerConfig() {   // the analysis plan is drafted by a local model; in cloud mode one chosen for it
-    if (radio("mode") === "local") return writerConfig();
-    const m = $("#cloudPlanner").value;
-    return m ? { provider: "ollama", model: m } : writerConfig();
-  }
   function writerConfig() {   // the writing model (plan and report text)
     if (radio("mode") === "local") return { provider: "ollama", model: $("#localWriter").value || $("#localModel").value, think: thinkOf("localWriter") };
     return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudWriter") };
@@ -1684,9 +1674,6 @@
       S.modelSizes = d.sizes || {};
       fill($("#localModel"), $("#localModel").value || saved.localModel, rec.code.name);
       fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
-      fill($("#cloudPlanner"), $("#cloudPlanner").value || saved.cloudPlanner, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localWriter").value);
-      $("#cloudPlanner").insertAdjacentHTML("beforeend", '<option value="">None: use the cloud interpretation model</option>');
-      if (!d.installed.length) $("#cloudPlanner").value = "";
       S.thinkLocal = d.thinking || {}; showThinking("localModel"); showThinking("localWriter");
       const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
       info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
@@ -1751,9 +1738,7 @@
       const q = new URLSearchParams({ provider: cfg.provider, model: cfg.model || "", model2: wcfg.model || "" });
       const d = await api("/setup/status?" + q);
       const checks = d.checks;
-      const pcfg = plannerConfig();
       const tests = [[cfg, "The code model answers"]].concat(wcfg.model !== cfg.model ? [[wcfg, "The interpretation model answers"]] : [])
-        .concat(pcfg.provider === "ollama" && radio("mode") === "cloud" ? [[pcfg, "The local planning model answers"]] : [])
         .map(([c, label]) => ({ c, check: { id: "test", label, ok: null, detail: "Sending a one-word test prompt…" } }));
       if (d.all_ok) tests.forEach((t) => checks.push(t.check));
       renderChecks(checks);
@@ -1974,7 +1959,7 @@
     document.getElementById(both[1 - i]).value = e.target.value; persist(); }));   // one setting, shown in 3.6 and 4.6
   function settings(profileId) {
     return {
-      llm: llmConfig(), writer: writerConfig(), planner: plannerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
+      llm: llmConfig(), writer: writerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
       prep_language: radio("prepLanguage"),
       prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), insights: insightKeys(),
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value, analysis_instructions: $("#analysisInstructions").value,
@@ -2073,10 +2058,10 @@
         <button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
       ${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}
       <div class="grid-2">
-        ${kind === "text" ? `<input type="hidden" data-f="model" value="${val("model")}">` : ""}<div class="span-2"><label>${kind === "charts" ? "The chart, in plain words" : "Question"}</label><input type="text" data-f="question" value="${val("question")}"></div>
+        ${kind === "text" ? `<input type="hidden" data-f="model" value="${val("model")}"><input type="hidden" data-f="provider" value="${val("provider")}">` : ""}<div class="span-2"><label>${kind === "charts" ? "The chart, in plain words" : "Question"}</label><input type="text" data-f="question" value="${val("question")}"></div>
         ${kind === "charts" ? "" : kind === "text" ? `
         <div><label>Column with the texts</label><input type="text" data-f="variables" value="${val("variables")}" placeholder="comment"></div>
-        <div><label>How to code ${tip("Language model: a model on your computer drafts a codebook from a sample of the texts and codes every text with it. RoBERTa: a text classifier; with your own themes it judges which fit, without them it groups texts with a similar meaning. Topic model: word patterns, the fastest. Own code: any other technique you name, written by the code model. The texts never leave your computer.", "the ways to code texts", "are")}</label><select data-f="method">${Object.entries(TEXT_METHOD).map(([v, l]) => `<option value="${v}" ${x.method === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div><label>How to code ${tip("Language model: your interpretation model (Step 1) drafts a codebook from a sample of the texts and codes every text with it. A local model reads them on your computer; a cloud model gets the texts of this column. RoBERTa: a text classifier; with your own themes it judges which fit, without them it groups texts with a similar meaning. Topic model: word patterns, the fastest. Own code: any other technique you name, written by the code model. RoBERTa, topic model and own code run on your computer.", "the ways to code texts", "are")}</label><select data-f="method">${Object.entries(TEXT_METHOD).map(([v, l]) => `<option value="${v}" ${x.method === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div class="span-2"><label>Your themes <span class="muted">(optional, one per line, "theme: when it applies"; empty: LASDA finds them)</span></label><textarea data-f="themes" style="min-height:56px" placeholder="Delivery: speed, damage or address of a delivery&#10;Price">${esc((x.themes || []).join("\n"))}</textarea></div>
         <div><label>Number of themes <span class="muted">(optional)</span></label><input type="number" data-f="n_themes" min="2" max="30" value="${x.n_themes || ""}" placeholder="auto"></div>
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
@@ -2105,6 +2090,10 @@
         <div><label>Outcome (for drivers)</label><input type="text" data-f="outcome" value="${val("outcome")}" placeholder="optional"></div>`}
       </div>`;
     div.querySelector("[data-remove]").onclick = () => { div.remove(); planChanged(); };
+    if (kind === "text") div.querySelector('[data-f="method"]').addEventListener("change", (e) => {   // the language model is the one chosen in Step 1
+      const w = e.target.value === "llm" ? writerConfig() : { model: "", provider: "" };
+      div.querySelector('[data-f="model"]').value = w.model || ""; div.querySelector('[data-f="provider"]').value = w.provider;
+    });
     const kindSel = kind === "predictive" ? div.querySelector('[data-f="kind"]') : null;
     const showKind = () => div.querySelectorAll("[data-only]").forEach((e) => { e.hidden = e.dataset.only !== kindSel.value; });
     if (kindSel) { kindSel.addEventListener("change", showKind); showKind(); }
@@ -2123,7 +2112,7 @@
         c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() }
           : c.dataset.kind === "predictive" ? { kind: f("kind"), outcome: f("outcome").trim(), time_var: f("time_var").trim(),
               horizon: f("horizon") ? Number(f("horizon")) : null, agg: f("agg") || "sum" }
-          : c.dataset.kind === "text" ? { method: f("method"), model: f("model"), themes: f("themes").split("\n").map((t) => t.trim()).filter(Boolean),
+          : c.dataset.kind === "text" ? { method: f("method"), model: f("model"), provider: f("provider"), themes: f("themes").split("\n").map((t) => t.trim()).filter(Boolean),
               n_themes: f("n_themes") ? Number(f("n_themes")) : null, group_by: f("group_by").trim(), several: f("several") }
           : c.dataset.kind === "prescriptive" ? { outcome: f("outcome").trim(), goal: f("goal"), controls: split(f("controls")),
               scenarios: f("scenarios"), costs: f("costs"), bounds: f("bounds"), budget: f("budget") === "" ? null : Number(f("budget")),
@@ -2166,7 +2155,8 @@
     return j.result;
   }
   // The planned analyses as one checklist; each row mirrors (and ticks) the Include box of its detail card
-  const TEXT_METHOD = { llm: "Language model on this computer", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", custom: "Own code (another technique)" };
+  const PROVIDER_NAME = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google", openrouter: "OpenRouter" };
+  const TEXT_METHOD = { llm: "Language model (your interpretation model)", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", custom: "Own code (another technique)" };
   const EXPLORE_LABEL = { associations: "Strongest associations", segments: "Segments (clusters)", anomalies: "Unusual cases", drivers: "Top drivers" };
   // Every planned item in plain words, read from the detail cards (the cards are the plan the code is written from)
   function planItems() {
@@ -2191,7 +2181,8 @@
     document.querySelectorAll("#prescCards .item-card").forEach((c) => add(c, q(c, "question") || "What-if analysis",
       `What-if: how ${q(c, "outcome") || "the outcome"} changes when ${and(q(c, "variables")) || "the levers"} change (to ${q(c, "goal") === "min" ? "lower" : "raise"} it)${q(c, "budget") ? `, and the best use of a budget of ${q(c, "budget")}` : ""}.`));
     document.querySelectorAll("#textCards .item-card").forEach((c) => {   // these words are also what LASDA reads the method from when you edit the text
-      const how = { llm: `Coded by a language model on this computer${q(c, "model") ? ` (${q(c, "model")})` : ""}`, classifier: `Coded by a RoBERTa classifier${q(c, "model") ? ` (${q(c, "model")})` : ""}`,
+      const cloud = q(c, "provider") && q(c, "provider") !== "ollama";
+      const how = { llm: cloud ? `Coded by the cloud language model ${q(c, "model")} (the texts are sent to ${PROVIDER_NAME[q(c, "provider")] || q(c, "provider")})` : `Coded by a language model on this computer${q(c, "model") ? ` (${q(c, "model")})` : ""}`, classifier: `Coded by a RoBERTa classifier${q(c, "model") ? ` (${q(c, "model")})` : ""}`,
         topics: "Found with a topic model", custom: "With code written for this request" }[q(c, "method")] || "Coded";
       const own = q(c, "themes").split("\n").map((t) => t.trim()).filter(Boolean).join("; ");
       add(c, q(c, "question") || "Find themes in the texts", `${how} in the column ${q(c, "variables") || "with the texts"}${q(c, "group_by") ? `, compared by ${q(c, "group_by")}` : ""}.${own ? ` Themes: ${own}.` : q(c, "n_themes") ? ` Find ${q(c, "n_themes")} themes.` : ""}${c.querySelector('[data-f="several"]').checked ? "" : " One theme per text."}`);
@@ -2664,7 +2655,7 @@
     $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_preprocessed_data.csv");
     if (r.skipped) $("#prepApplyBtn").disabled = !S.prepGen;
     done(3, true); unlock(4); checkLanguage("language", "analysis");
-    warm(plannerConfig());   // the local model drafts the analysis plan next
+    warm(writerConfig());   // the interpretation model drafts the analysis plan next
   }
   // "Fix this error" (3.6, 3.7, 4.7): LASDA runs the code in the editor and the code model fixes only the line that fails
   const FIX_HINT = "Only the line that failed goes to the code model; the rest of the code stays as it is.";
@@ -2840,7 +2831,7 @@
   function applyAnalysis() {
     if (!S.gen) return;
     S.applied = null; done(4, false);
-    startJob("apply", "/analysis/apply", { run_dir: S.gen.run_dir, code: $("#analysisCode").value });
+    startJob("apply", "/analysis/apply", { run_dir: S.gen.run_dir, code: $("#analysisCode").value, writer: radio("mode") === "cloud" ? writerConfig() : null });
   }
   const fmt = (x, p) => x == null ? "" : p ? (x < 0.001 ? "< 0.001" : x.toFixed(3)) : Number.isInteger(x) ? String(x) : Math.abs(x) >= 0.001 ? x.toFixed(3) : x.toExponential(2);
   const decisionClass = (s) => s.startsWith("Supported") || s === "Significant" || s === "Done" ? "ok" : s.startsWith("Not analysed") || s.startsWith("Inconclusive") || s.startsWith("No output") || s.startsWith("Not run") ? "warn" : "no";
@@ -3205,7 +3196,7 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "analysisInstructions", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["think", "mode", "localModel", "localWriter", "cloudPlanner", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
+    const keepKeys = ["think", "mode", "localModel", "localWriter", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
     ["lasda_last_run", "lasda_last_code"].forEach((k) => localStorage.removeItem(k));

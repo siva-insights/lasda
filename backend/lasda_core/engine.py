@@ -527,7 +527,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
     if wanted:   # charts from a separate chart list (older pages and saved configs), in the researcher's words
         plan["charts"] = [{"id": f"C{i}", "question": q, "variables": [], "suggested": False, "enabled": True, "why": ""}
                           for i, q in enumerate(wanted, start=1)]
-    text_notes = texts.settle(plan, prof, merge_words if authoritative else own_words, texts.coder(cfg) if plan["text"] or texts.asked(own_words) else "", authoritative)
+    text_notes = texts.settle(plan, prof, merge_words if authoritative else own_words, cfg, authoritative)
     if language == "r" and any(x["enabled"] for x in plan["text"]):
         text_notes.append(f"{', '.join(x['id'] for x in plan['text'] if x['enabled'])}: text analysis runs in Python. Choose Python (or SPSS) in 4.2.")
     if own_words and not wanted and not authoritative and not re.search(
@@ -1019,7 +1019,9 @@ def repair_code(job, cfg: LLMConfig, run_dir, stage, code, max_tries=4, timeout=
     def run(text, attempt):
         script.write_text(text, encoding="utf-8")
         shutil.rmtree(work / "output", ignore_errors=True)
-        ran, log_text = codegen.run_script(job, language, script, tool, timeout)
+        if (folder / "text_coding").exists():   # texts already coded are not coded again
+            shutil.copytree(folder / "text_coding", work / "text_coding", dirs_exist_ok=True)
+        ran, log_text = codegen.run_script(job, language, script, tool, TEXT_TIMEOUT if "\nlasda_text(" in text else timeout, _coder_key(text, cfg)[0])
         return ran, log_text, _prepared_problems(work) if ran and stage == "prep" else [], 0
 
     ctx = {"job": job, "cfg": cfg, "language": language, "max_attempts": max_tries, "seed": state.get("seed", 42) + 11,
@@ -1234,7 +1236,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": plan, "alpha": alpha, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
            "analysis_prompt": analysis_prompt, "robustness": robustness, "overrides": prompt_overrides or {},
-           "datasets": _datasets(prepared)}
+           "datasets": _datasets(prepared), "coder": writer}
     setup_code, attempts, sections = "", 0, []
 
     # Hypotheses: independent of each other, so they are written, run and repaired in parallel
@@ -1307,6 +1309,8 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             job.step(x["id"], "skipped", unavailable)
             item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed", "problem": unavailable})
             continue
+        if kind == "text" and x["method"] == "llm" and not x["model"]:   # added by hand in 4.5
+            x.update(model=writer.model, provider=writer.provider)
         code, ok, problem = _fixed_section(ctx, sec, setup_code, _item_body(kind, x, language))
         if ok:
             item_code += code
@@ -1421,7 +1425,7 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
            "seed": state.get("seed", 42) + 7, "log_dir": log_dir, "tool": tool, "timeout": timeout,
            "convo": _Conversation(log_dir / "prompts_and_replies.jsonl"), "max_attempts": max_attempts,
            "analysis_prompt": (rep / "analysis_prompt.txt").read_text(encoding="utf-8") if (rep / "analysis_prompt.txt").exists() else "",
-           "robustness": state.get("robustness", []),
+           "robustness": state.get("robustness", []), "coder": cfg,
            "datasets": _datasets(_load_state(rep / "data_profile.json") or {"datasets": []})}
     job.define_steps([(key, f"Fixing {title} ({cfg.describe()})")])
     if h:
@@ -1537,7 +1541,7 @@ def _find_rep(folder):
                        "LASDA made in LASDA_outputs, or the one you unzipped the LASDA code into.")
 
 
-def apply_analysis(job, run_dir, code=None, timeout=1800):
+def apply_analysis(job, run_dir, code=None, timeout=1800, coder=None):
     """Step 4b: run the analysis code (as generated, or as the researcher edited it) from a clean start, compare the
     robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Steps 5 and 6 read),
     results_summary.csv and results.xlsx."""
@@ -1563,7 +1567,8 @@ def apply_analysis(job, run_dir, code=None, timeout=1800):
     if problem:
         raise RuntimeError(problem)
     shutil.rmtree(rep / "output", ignore_errors=True)
-    ran, log_text = codegen.run_script(job, language, script, tool, TEXT_TIMEOUT if "\nlasda_text(" in text else timeout)
+    ran, log_text = codegen.run_script(job, language, script, tool, TEXT_TIMEOUT if "\nlasda_text(" in text else timeout,
+                                       _coder_key(text, coder)[0])   # without a key the saved codes are used
     (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
     if not ran:
         job.step("run", "failed")
@@ -1741,7 +1746,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     decisions, concerns = collected["decisions"], list(collected["concerns"])
     results = codegen.read_results(rep) or []
     tables = _read_tables(rep)
-    shown = [t for t in tables if texts.table_for_model(t["name"], plan, writer.is_local)]   # a cloud model gets no quotes or texts
+    shown = [t for t in tables if texts.table_for_model(t["name"], plan, writer)]   # texts and quotes only where they may go
     job.step("run", "done", f"{len(collected['items'])} analyses")
 
     # Results review: fixed checks by LASDA (above), then the interpretation model; both only flag, nothing is changed
@@ -2242,7 +2247,7 @@ def _library_call(h, language, robustness):
 def _item_body(kind, x, language):
     """The library call for a descriptive, explore or predictive item, with its one-line summary."""
     if kind == "text":
-        how = {"llm": f"coded by {x['model']}, a language model on this computer", "classifier": "coded by a RoBERTa model on this computer"}.get(
+        how = {"llm": f"coded by {x['model']}, " + (f"a cloud model ({x['provider']}): the texts are sent to it" if texts.cloud(x) else "a language model on this computer"), "classifier": "coded by a RoBERTa model on this computer"}.get(
             x["method"], "found in word patterns (topic model)")
         return f"# Summary: Themes in {x['variables'][0]}, {how} (LASDA library; {' '.join(x['question'].split())}).\n{texts.call(x)}\n"
     mark = prompts.SUMMARY_MARK[language]
@@ -2303,6 +2308,17 @@ def _item_body(kind, x, language):
     return f"{mark} Summary: {what} (LASDA library; {x['question']}).\n{_on_table(call, x)}\n"
 
 
+def _coder_key(code, cfg):
+    """The API key a script needs to have texts coded by a cloud model: only in the environment of that run, never in a file.
+    Returns (environment, problem)."""
+    want = set(re.findall(r"^lasda_text\(.*options=\{'provider': '(\w+)'", code, re.M))
+    if not want:
+        return None, ""
+    if cfg is None or cfg.provider not in want:
+        return None, f"The texts are to be coded by a cloud model ({', '.join(sorted(want))}). Choose it in Step 1 with your API key, or click Refine my instruction again."
+    return {"LASDA_API_KEY": cfg.api_key}, ""
+
+
 def _fixed_section(ctx, sec, prior, body):
     """Run LASDA-written code (no model involved) in its own folder. Returns (code with banner, ok, problem)."""
     job, lang, key = ctx["job"], ctx["language"], sec["key"]
@@ -2316,13 +2332,14 @@ def _fixed_section(ctx, sec, prior, body):
     shutil.rmtree(work / "output", ignore_errors=True)
     is_text, kept = "\nlasda_text(" in body, ctx["log_dir"].parent / "text_coding"
     if is_text:
-        problem = packages.ensure(job, lang, body, say=lambda t: job.step(key, detail=t))
+        env, problem = _coder_key(body, ctx.get("coder"))
+        problem = problem or packages.ensure(job, lang, body, say=lambda t: job.step(key, detail=t))
         if problem:
             return body, False, problem
         job.step(key, detail="reading and coding the texts (see the live log)")
         if kept.exists():   # codes of an earlier run: the same request gives the same codes, a stopped one goes on
             shutil.copytree(kept, work / "text_coding", dirs_exist_ok=True)
-    ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], TEXT_TIMEOUT if is_text else ctx["timeout"])
+    ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], TEXT_TIMEOUT if is_text else ctx["timeout"], env if is_text else None)
     if is_text and (work / "text_coding").exists():
         shutil.copytree(work / "text_coding", kept, dirs_exist_ok=True)
     (ctx["log_dir"] / f"{key}_library_log.txt").write_text(log_text, encoding="utf-8")

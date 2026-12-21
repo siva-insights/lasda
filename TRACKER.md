@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-21 (text analysis in Step 4; extra packages are downloaded)
+Last updated: 2026-12-21 (text analysis in Step 4, local or cloud; extra packages are downloaded)
 
 ## Where things stand
 
@@ -35,8 +35,12 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   roberta-base-zeroshot precision 0.98 to 1.00, recall 0.84 to 0.87; BERTopic by qwen2.5-coder:7b 143 s with downloads.
 - Learned: small models loop on nested JSON lists (blanks until cut off): one key per text.
 - Also: "Also:" lines and charts the user did not ask for are dropped or only suggested; a chart or text part that filters the data works on
-  its own copy; free-text values are no longer in the data description unless example rows are allowed. API_LEVEL = 43. 181 tests.
-- Not built: coding texts with a cloud model (texts would leave the computer; Siva to decide).
+  its own copy; free-text values are no longer in the data description unless example rows are allowed. API_LEVEL = 44. 185 tests.
+- Siva decided (2026-12-21): **with a cloud model, that model does everything the local model does**, reading texts included. So: no
+  "Planning model (local)" in Step 1 any more; themes are coded by the interpretation model, local or cloud. 4.5 says when texts are
+  sent, and to whom. The key goes to the script only through the environment (LASDA_API_KEY). Tested against a stand-in server with the
+  real Claude SDK and the OpenAI, OpenRouter and Gemini request shapes; not yet with a real key. RoBERTa, topic model and own code stay
+  on the computer; the cloud report model then gets no quotes.
 
 ## Block before (steps that open and close, Download Config, no merge tick box)
 

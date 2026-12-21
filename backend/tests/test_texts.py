@@ -45,7 +45,7 @@ def refine(folder, monkeypatch, words, raw=None, cfg=CFG, language="python", **k
 
 
 @pytest.mark.parametrize("words,method,extra", [
-    ("Find the main themes in the comments", "llm", {"model": "fake"}),
+    ("Find the main themes in the comments", "llm", {"model": "fake", "provider": "ollama"}),
     ("Do a thematic analysis of comment, coded by an LLM, and compare by plan", "llm", {"group_by": "plan"}),
     ("Find 5 themes in comment with RoBERTa", "classifier", {"n_themes": 5, "themes": []}),
     ("Code the comments with a classifier. Themes: delivery, price and staff.", "classifier", {"themes": ["delivery", "price", "staff"]}),
@@ -109,6 +109,7 @@ def test_topics_end_to_end_and_the_same_again(folder, monkeypatch):
 
 
 FAKE_OLLAMA = '''
+_real_ask = _ask_model
 def _ask_model(model, system, prompt, schema, options, length=0):
     import re
     keys = schema["properties"]
@@ -148,17 +149,90 @@ def test_coding_by_a_language_model(folder, tmp_path):
     assert "CALLS 0" not in log
 
 
-def test_a_cloud_model_never_gets_texts(folder, monkeypatch):
-    plan = {"text": [{"id": "T1", "method": "llm"}]}
-    assert not texts.table_for_model("t1_themes", {"text": [{"id": "T1", "method": "custom"}]}, False)
-    assert [n for n in ("t1_themes", "t1_by_plan", "t1_checks", "t1_quotes", "t1_anything", "h1_model") if texts.table_for_model(n, plan, False)] == \
-        ["t1_themes", "t1_by_plan", "t1_checks", "h1_model"]
-    assert texts.table_for_model("t1_quotes", plan, True)
+CLOUD = LLMConfig("anthropic", "claude-opus-5-5", "sk-secret-key")
+
+
+@pytest.fixture
+def cloud(monkeypatch):
+    """A stand-in for the cloud services: it codes by a word in the text, and keeps what it was sent."""
+    import re
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    seen = []
+
+    class Reply(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, dict(self.headers), body))
+            gemini, claude = "generateContent" in self.path, "messages" in self.path.split("/")[-1]
+            text = json.dumps(body["contents"]) if gemini else body["messages"][-1]["content"]
+            lines = dict(re.findall(r"\[(text_\d+)\] ([^\n\\]*)", text))
+            out = json.dumps({k: [1] if "parcel" in v else [] for k, v in lines.items()} if lines else
+                             {"themes": [{"theme": "Parcels", "definition": "d"}, {"theme": "Other", "definition": "d"}]})
+            r = ({"id": "m", "type": "message", "role": "assistant", "model": "x", "content": [{"type": "text", "text": out}], "stop_reason": "end_turn",
+                  "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}} if claude else
+                 {"candidates": [{"content": {"parts": [{"text": out}]}}]} if gemini else {"choices": [{"message": {"content": out}}]})
+            data = json.dumps(r).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Reply)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    yield url, seen
+    server.shutdown()
+
+
+def test_a_cloud_model_codes_the_texts_and_the_key_is_never_kept(folder, monkeypatch, cloud):
+    monkeypatch.setattr(texts.llm, "thinking", lambda p, m: {"values": ["low", "high"], "default": "high"} if p == "anthropic" else {"values": []})
+    _, seen = cloud
+    run_dir, out = refine(folder, monkeypatch, "Find the themes in comment", cfg=CLOUD)
+    x, = out["plan"]["text"]
+    assert (x["method"], x["model"], x["provider"]) == ("llm", "claude-opus-5-5", "anthropic")
+    plan = engine.normalize_plan(out["plan"])
+    gen = engine.generate_code(Job("t"), CLOUD, CLOUD, plan, "python", 0.05, 42, {}, "", [], run_dir=run_dir)
+    assert not gen["failed"], gen["failed"]
+    path, head, body = seen[-1]
+    assert "sk-secret-key" in str(head) and body["output_config"]["effort"] == "low" and body["output_config"]["format"]["type"] == "json_schema"
+    assert not {"temperature", "top_p", "tool_choice"} & set(body) and body["fallbacks"] == "default"
+    n = len(seen)
+    res = engine.apply_analysis(Job("t"), run_dir)            # the saved codes: no key, nothing sent again
+    themes = pd.read_csv(run_dir / "analysis" / "output" / "tables" / "t1_themes.csv").set_index("theme")["texts"]
+    assert len(seen) == n and themes["Parcels"] == pd.read_csv(folder / "comments.csv")["comment"].str.contains("parcel").sum() and res["items"]
+    assert not [f for f in run_dir.rglob("*") if f.is_file() and b"sk-secret-key" in f.read_bytes()]
+    x["themes"] = ["Another"]                                  # another request with a local model chosen: not sent
+    gen = engine.generate_code(Job("t"), CFG, CFG, engine.normalize_plan({"text": [x]}), "python", 0.05, 42, {}, "", [], run_dir=run_dir)
+    assert "Choose it in Step 1" in gen["failed"]["T1"] if gen["failed"] else gen["sections"][0]["status"] == "failed"
+    assert len(seen) == n
+
+
+@pytest.mark.parametrize("provider,path", [("openai", "/v1/chat/completions"), ("openrouter", "/r/chat/completions"), ("gemini", "/m/{}:generateContent")])
+def test_the_other_cloud_services(folder, tmp_path, monkeypatch, cloud, provider, path):
+    url, seen = cloud
+    monkeypatch.setenv("LASDA_API_KEY", "k")
+    call = (f"_CLOUD_URL[{provider!r}] = {url + path!r}\nlasda_text('T1', analysis_data, 'comment', method='llm', question='q', model='some/model', "
+            f"options={{'provider': {provider!r}}})")
+    log, tables = _run(folder, tmp_path / "w", "_ask_model = _real_ask\n" + call)
+    assert pd.read_csv(tables / "t1_themes.csv").set_index("theme")["texts"]["Parcels"] == pd.read_csv(folder / "comments.csv")["comment"].str.contains("parcel").sum()
+    head = {k.lower(): v for k, v in seen[-1][1].items()}
+    assert head.get("x-goog-api-key" if provider == "gemini" else "authorization") in ("k", "Bearer k") and "temperature" not in seen[-1][2]
+
+
+def test_which_tables_a_cloud_model_may_read(folder):
+    names = ("t1_themes", "t1_by_plan", "t1_checks", "t1_quotes", "t1_anything", "h1_model")
+    may = lambda x, w: [n for n in names if texts.table_for_model(n, {"text": [{"id": "T1", **x}]}, w)]   # noqa: E731
+    assert may({"method": "classifier"}, CLOUD) == ["t1_themes", "t1_by_plan", "t1_checks", "h1_model"]
+    assert may({"method": "custom"}, CLOUD) == ["h1_model"]
+    assert may({"method": "llm", "provider": "anthropic"}, CLOUD) == may({"method": "custom"}, CFG) == list(names)
+    assert may({"method": "llm", "provider": "ollama"}, CLOUD) == ["t1_themes", "t1_by_plan", "t1_checks", "h1_model"]
     prof = profiler.profile(folder, ["comments.csv"])
     assert "parcel" not in profiler.profile_for_prompt(prof, False) and "parcel" in profiler.profile_for_prompt(prof, True)
-    monkeypatch.setattr(texts.llm.requests, "get", lambda *a, **k: (_ for _ in ()).throw(OSError()))
-    _, out = refine(folder, monkeypatch, "Themes in comment coded by an LLM", cfg=LLMConfig("anthropic", "claude-opus-5-5", "k"))
-    assert out["plan"]["text"][0]["method"] == "topics" and "no local model" in out["plan"]["corrections"][0]["why"]
 
 
 def test_config_keeps_text_items(tmp_path):

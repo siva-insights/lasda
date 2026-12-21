@@ -18,8 +18,7 @@ text. Every number comes from code that runs on your computer.
 - **The helper** is a desktop app (pywebview window) that CI builds with PyInstaller. It updates itself from GitHub
   releases. Its window (`helper.html`) shows Components (Ollama, Python, R, Stata, SPSS) and LLM Models.
 - **Two model roles.** The *code model* writes and fixes code. The *interpretation model* plans, reviews and writes
-  the report text. In cloud mode a *local planning model* drafts the analysis plan, so the plan is made on your
-  computer.
+  the report text. In cloud mode the cloud models do all of it; no local model is needed.
 
 ## The six steps, and what runs in each
 
@@ -83,12 +82,13 @@ variables can be put under each other (`source_file`). `/analysis/check-plan` re
 
 **Text analysis (Step 4).** `texts.py` (rules, no model) decides from the researcher's words whether texts are to be analysed, which
 column, which method and which themes; the plan's `text` items (T1, ...) run through `lasda_text` in the tested library. *Language model*:
-a local model drafts a codebook from up to 100 texts, codes every text in batches of 10, and codes 50 texts a second time (Cohen's kappa).
+the interpretation model of Step 1, local or cloud, drafts a codebook from up to 100 texts, codes every text in batches of 10, and codes 50 texts a second time (Cohen's kappa).
 *RoBERTa*: with themes, `roberta-base-zeroshot` judges each theme for each text; for sentiment a sentiment model; without themes, texts are
 grouped by meaning. *Topic model*: TF-IDF and NMF, the number of topics by coherence. *Own code*: any technique the researcher names, written by
 the code model. The codes are kept in `analysis/text_coding/T1.json` (hashes, no texts), so the script gives the same codes again without a
-model; delete the file to code anew. Texts never leave the computer: a cloud model writing the report gets no quotes, only counts, and the
-coded texts are never in the zip.
+model; delete the file to code anew. With a cloud model the texts of that column are sent to its provider, and 4.5 says so; the script
+reads the key from the environment variable `LASDA_API_KEY` (LASDA sets it for the run only, it is never in a file). The other methods run on
+the computer, and a cloud model writing the report then gets counts, not quotes. The coded texts are never in the zip.
 
 **Packages.** `packages.py` reads the imports of the code before it runs and installs what is missing (uv for Python, CRAN for R). Well-known
 packages install by themselves; others only if the researcher's instruction names them, because models sometimes invent package names.
@@ -153,7 +153,8 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 
 - **Is my data sent anywhere?** With local models (Ollama) nothing leaves the computer. With a cloud model the
   provider sees the description of the data (variable names, types, summaries), your hypotheses and instructions,
-  and five example rows only if you tick "Show the model five example rows per file" in Step 2.1; never the data files. The code runs on
+  and five example rows only if you tick "Show the model five example rows per file" in Step 2.1; never the data files. If you ask for themes in a text column, the cloud model reads the texts of that column
+  (4.5 says so before you approve; RoBERTa and the topic model keep them on your computer). The code runs on
   your computer, in LASDA's own Python (or R, Stata, SPSS). API keys are never saved.
 - **A button answers "not found", or a step says "Your LASDA Helper is older than this page"**: the page (the
   website) is newer than the LASDA Helper app on the computer. Click **Update the helper now** in the banner at the
@@ -173,7 +174,8 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
   merge and clean files in Step 3. With Stata, merge in Step 3.
 - **Can LASDA find themes in comments or open answers?** Yes, in Step 4 under Quantitative: write in 4.4 e.g. "Find the main themes in
   the column comment, coded by a language model, and compare them by plan", "Code the comments with RoBERTa. Themes: price, delivery" or
-  "Sentiment of the reviews". It runs in Python on your computer. The first use of RoBERTa downloads about 1 GB (packages and model).
+  "Sentiment of the reviews". It runs in Python. The model you chose in Step 1 reads the texts: a local one on your computer, a cloud one at its
+  provider. The first use of RoBERTa downloads about 1 GB (packages and model).
 - **Can the code use other packages?** Yes. LASDA downloads well-known Python and R packages when the code needs them; for a less known one,
   name it in your instruction.
 - **How do I save my inputs and go on later?** Click Download Config (bottom right of Steps 3 to 6): a Word file with everything you

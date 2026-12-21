@@ -421,7 +421,6 @@ def data_rows(req: RowsRequest):
 class AnalysisSettings(BaseModel):
     llm: LLMBody                     # the code model
     writer: LLMBody | None = None    # the interpretation model (report text); defaults to the code model
-    planner: LLMBody | None = None   # drafts the analysis plan: a local model (in cloud mode, one chosen for it)
     profile_id: str
     language: str = "python"
     hypotheses: str = ""
@@ -583,6 +582,7 @@ def _prepared(result):
 class ApplyRequest(BaseModel):
     run_dir: str
     code: str | None = None          # the code as the researcher edited it (None: as generated)
+    writer: LLMBody | None = None    # the interpretation model: a script that has texts coded in the cloud needs its key
 
 
 @app.post("/prep/apply", dependencies=guard)
@@ -660,11 +660,6 @@ def analysis_plan(req: AnalysisSettings):
         _fail(e)
     prof = _profile(req.profile_id)
     writer = _writer(req, cfg)
-    if req.planner and req.planner.model:
-        try:
-            writer = llm.LLMConfig.from_dict(req.planner.model_dump())
-        except Exception as e:
-            _fail(e)
     own = req.hypotheses + "\n" + req.analysis_instructions
     final = req.from_text and bool(req.instruction.strip())
     run_dir = _lasda_dir(req.data_dir) if req.data_dir else None
@@ -779,9 +774,10 @@ def analysis_generate(req: RunRequest):
 def analysis_apply(req: ApplyRequest):
     """Step 4b: run the analysis code from a clean start and store the results."""
     run_dir = _lasda_dir(req.run_dir)
+    coder = _writer(req, None) if req.writer and req.writer.api_key else None
 
     def run(job):
-        result = engine.apply_analysis(job, run_dir, req.code)
+        result = engine.apply_analysis(job, run_dir, req.code, coder=coder)
         OPENABLE.update({result["results_dir"], result["results_json"], result["code_zip"]}
                         | ({result["results_xlsx"]} if result["results_xlsx"] else set()))
         return result

@@ -3,7 +3,8 @@ which method. Rules, no model: small models forget the method or invent themes, 
 
 Methods: "llm" (a language model on this computer drafts a codebook and codes every text), "classifier" (a RoBERTa model),
 "topics" (word patterns) run through LASDA's tested library (lasda_text); "custom" is anything else the researcher names
-(BERTopic, VADER, word clouds, ...): the code model writes it. Texts never leave the computer."""
+(BERTopic, VADER, word clouds, ...): the code model writes it. The language model is the interpretation model chosen in Step 1:
+local, the texts stay on the computer; cloud, they are sent to that provider, and the refined instruction (4.5) says so."""
 import re
 
 from . import llm
@@ -19,7 +20,7 @@ METHODS = (("classifier", re.compile(r"\b(\w*bert\w*|transformers?|classifiers?|
 MODEL_ID = re.compile(r"(?<![\w/.])([A-Za-z0-9][\w.-]*/[A-Za-z][\w.-]*)(?![\w/])")
 NUMBERS = {w: i for i, w in enumerate("two three four five six seven eight nine ten eleven twelve".split(), start=2)}
 SENTIMENT = ["positive", "neutral", "negative"]
-LABEL = {"llm": "a language model on this computer", "classifier": "a RoBERTa classifier", "topics": "word patterns (topic model)",
+LABEL = {"llm": "a language model", "classifier": "a RoBERTa classifier", "topics": "word patterns (topic model)",
          "custom": "code written for this request"}
 
 
@@ -60,7 +61,7 @@ def normalize(raw):
         out.append({"id": str(x.get("id") or f"T{i}").strip().replace(" ", ""), "question": str(x.get("question") or "").strip(),
                     "variables": vs[:1], "method": x["method"] if x.get("method") in LABEL else "", "themes": themes[:30],
                     "n_themes": n if 2 <= n <= 30 else None, "group_by": "" if group.lower() in ("none", "empty", "null") else group,
-                    "several": x.get("several") is not False and str(x.get("several", "")).lower() != "no", "model": str(x.get("model") or "").strip(),
+                    "several": x.get("several") is not False and str(x.get("several", "")).lower() != "no", "model": str(x.get("model") or "").strip(), "provider": str(x.get("provider") or "").strip(),
                     "suggested": suggested, "enabled": bool(x.get("enabled", not suggested)), "why": str(x.get("why") or "").strip(),
                     "data": str(x.get("data") or "").strip().strip("`"),
                     "waiting": [str(w) for w in x.get("waiting") or []] if isinstance(x.get("waiting"), list) else []})
@@ -103,8 +104,8 @@ def _really_named(themes, words, columns):
     return real if len(real) > 1 and len(real) == len(themes) else []
 
 
-def settle(plan, prof, words, model="", authoritative=False):
-    """Complete the text items of a plan from the researcher's own words. model: the local model that can code texts, or "".
+def settle(plan, prof, words, cfg, authoritative=False):
+    """Complete the text items of a plan from the researcher's own words. cfg: the interpretation model, which can code texts.
     Returns warnings."""
     items, cols, warnings = plan.setdefault("text", []), columns(prof), []
     wants = asked(words)
@@ -130,6 +131,7 @@ def settle(plan, prof, words, model="", authoritative=False):
             x["method"], x["model"] = "classifier", hf[0]
         elif x["method"] != "llm":
             x["model"] = ""
+        x["provider"] = ""
         listed = _themes(mine)
         x["themes"] = listed or _really_named(x["themes"], words or "", x["variables"] + [x["group_by"]])
         if re.search(r"\bsentiments?\b", mine, re.I) and not listed:
@@ -145,15 +147,8 @@ def settle(plan, prof, words, model="", authoritative=False):
         if not x["group_by"]:
             m = re.search(r"\b(?:by|across|between|compare\w*|per|for each)\b(.*)", mine, re.I)
             x["group_by"] = next((c for c in facts if m and c not in x["variables"] and re.search(rf"\b{re.escape(c)}s?\b|\b{re.escape(c.replace('_', ' '))}s?\b", m.group(1), re.I)), "")
-        if x["method"] == "llm" or not x["method"]:
-            if model:
-                x.update(method="llm", model=model)
-            else:
-                if x["method"] == "llm":
-                    plan.setdefault("corrections", []).append({
-                        "asked": f"{x['id']}: coding by a language model", "done": LABEL["classifier" if x["themes"] else "topics"],
-                        "why": "Texts are only read on this computer, and no local model is installed. Install one in the LASDA Helper (LLM Models)."})
-                x.update(method="classifier" if x["themes"] else "topics", model="")
+        if x["method"] in ("", "llm"):
+            x.update(method="llm", model=cfg.model, provider=cfg.provider)
         if not x["question"] or "in plain words" in x["question"].lower():
             x["question"] = (f"How positive or negative are the texts in {', '.join(x['variables'])}?" if x["themes"] == SENTIMENT else
                              f"Which themes are there in {', '.join(x['variables'])}?")
@@ -164,23 +159,15 @@ def settle(plan, prof, words, model="", authoritative=False):
     return warnings
 
 
-def coder(cfg):
-    """The local model that reads texts: the interpretation (or planning) model if it is local, else an installed one."""
-    if cfg.provider == "ollama":
-        return cfg.model
-    try:
-        names = [m["name"] for m in llm.requests.get(f"{llm.OLLAMA_URL}/api/tags", timeout=3).json().get("models", [])]
-    except Exception:
-        return ""
-    return next((n for n in names if not re.search(r"cod(er|e)|embed|cloud", n, re.I)), "")
-
-
 def call(x):
     """The LASDA library call for one text item (Python)."""
     more = ""
     if x["method"] == "llm":
-        levels = llm.thinking("ollama", x["model"])["values"]
-        options = {"num_ctx": llm.window(x["model"]), **({"think": levels[0]} if levels else {})}
+        if (x.get("provider") or "ollama") == "ollama":
+            levels = llm.thinking("ollama", x["model"])["values"]
+            options = {"num_ctx": llm.window(x["model"]), **({"think": levels[0]} if levels else {})}
+        else:   # coding is a simple task: little thinking keeps it quick and cheap
+            options = {"provider": x["provider"], **({"effort": "low"} if llm.thinking(x["provider"], x["model"])["values"] else {})}
         more = f", model={x['model']!r}, options={options!r}"
     elif x.get("model"):
         more = f", model={x['model']!r}"
@@ -199,10 +186,16 @@ RULE = """- Themes, topics, sentiment or coding of free text (comments, open ans
 """
 
 
-def table_for_model(name, plan, local):
-    """May this result table go to the model that writes the report? Texts and quotes only to a model on this computer."""
+def cloud(x):
+    """Does this item send its texts to a cloud model?"""
+    return x.get("method") == "llm" and (x.get("provider") or "ollama") != "ollama"
+
+
+def table_for_model(name, plan, writer):
+    """May this result table go to the model that writes the report? Texts and quotes go to a cloud model only when it has read
+    the texts anyway, because the researcher let it code them."""
     x = next((x for x in plan.get("text") or [] if name.lower().startswith(x["id"].lower() + "_")), None)
-    if local or not x:
+    if writer.is_local or not x or (cloud(x) and x["provider"] == writer.provider):
         return True
     mine = name[len(x["id"]) + 1:]      # code the model wrote may put real texts into any table
     return x.get("method") != "custom" and (mine in ("themes", "checks") or mine.startswith("by_"))

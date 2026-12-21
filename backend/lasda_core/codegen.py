@@ -8,6 +8,7 @@ The model writes only the analysis between them.
 import csv
 import glob
 import json
+import os
 import re
 import subprocess
 from datetime import datetime
@@ -584,11 +585,12 @@ def forbidden_calls(language, body):
     return hits
 
 
-def run_script(job, language, script_path, tool_path, timeout):
-    """Run the script in its folder. Returns (ok, log_text)."""
+def run_script(job, language, script_path, tool_path, timeout, env=None):
+    """Run the script in its folder. env: extra environment variables for this run. Returns (ok, log_text)."""
     cwd = script_path.parent
     if language == "python":
-        code, out = run_streamed(job, [tool_path, "-I", script_path.name], cwd=cwd, timeout=timeout, prefix="  │ ")
+        code, out = run_streamed(job, [tool_path, "-I", script_path.name], cwd=cwd, timeout=timeout, prefix="  │ ",
+                                 env={**os.environ, **env} if env else None)
         return code == 0, out
     if language == "r":
         # source(echo=TRUE) prints each command before it runs, so the log shows which line failed
