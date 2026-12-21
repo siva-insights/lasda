@@ -1418,3 +1418,392 @@ def lasda_prescribe(item_id, data, outcome, levers, controls=(), scenarios=None,
         save_figure(fig, f"{key}_optimum")
     save_table(_pd.DataFrame(checks), f"{key}_checks")
     return fit
+
+
+# ---------- themes in texts (qualitative coding of open answers, comments, reviews) ----------
+# Everything runs on this computer: no text is sent anywhere. Three ways to code:
+#   "llm"        a local language model (Ollama) drafts a codebook from a sample of the texts, then codes every text with it
+#   "classifier" a RoBERTa model: with your own themes it decides which fit each text; without themes it groups similar texts
+#   "topics"     word patterns (TF-IDF and NMF topics), the lightest way
+# The codes are kept in text_coding/<item>.json (no texts in it), so running the script again gives exactly the same codes.
+
+_NO_TEXT = {"", "na", "n/a", "nan", "none", "null", "-", "--", ".", "no comment", "nothing"}
+_NLI = "MoritzLaurer/roberta-base-zeroshot-v2.0-c"                  # RoBERTa: does this theme describe the text?
+_SENTENCES = "sentence-transformers/all-distilroberta-v1"           # RoBERTa: texts with a similar meaning lie close together
+_SENTIMENT = "cardiffnlp/twitter-roberta-base-sentiment-latest"     # RoBERTa: negative, neutral, positive
+
+
+def _hash(*parts):
+    import hashlib
+    return hashlib.sha256("\x1f".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:24]
+
+
+def _ask_model(model, system, prompt, schema, options, length=2500):
+    """One question to the language model on this computer (Ollama); the reply has exactly the shape of the schema."""
+    import json
+    import os
+    from urllib import error, request
+    body = {"model": model, "stream": False, "format": schema, "keep_alive": "30m",
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "options": {"temperature": 0, "seed": SEED, "num_predict": length, **{k: v for k, v in options.items() if k == "num_ctx" and v}}}
+    if options.get("think") is not None:
+        body["think"] = options["think"]
+    url = os.environ.get("LASDA_OLLAMA_URL", "http://localhost:11434") + "/api/chat"
+    for again in (True, False):
+        try:
+            with request.urlopen(request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900) as r:
+                return json.loads(json.load(r)["message"]["content"])
+        except error.HTTPError as e:
+            raise RuntimeError(f"The local model {model} could not answer: {e.read().decode(errors='replace')[:300]}")
+        except error.URLError:
+            raise RuntimeError(f"Ollama is not running, so the local model {model} cannot code the texts. Start Ollama and run this again.")
+        except (ValueError, KeyError):   # a cut-off reply: one more try with another seed
+            body["options"]["seed"] = SEED + 1
+            if not again:
+                return {}
+
+
+def _shape(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields)}
+
+
+def _draft_codebook(texts, question, model, n_themes, options):
+    """Themes with definitions, drafted from up to 100 randomly chosen texts and then merged into one short list."""
+    rng = _np.random.default_rng(SEED)
+    sample = [texts[i][:500] for i in rng.permutation(len(texts))[:100]]
+    one = {"type": "array", "items": _shape(theme={"type": "string"}, definition={"type": "string"})}
+    system = "You are an experienced qualitative researcher. You find themes in texts and define them clearly. You never invent content."
+    drafts = []
+    for i in range(0, len(sample), 25):
+        print(f"Reading texts for the codebook: {min(i + 25, len(sample))} of {len(sample)}", flush=True)
+        got = _ask_model(model, system, f"Question: {question}\n\nTexts:\n" + "\n".join(f"- {t}" for t in sample[i:i + 25]) +
+                         "\n\nList the 3 to 8 themes that these texts are about and that help answer the question. Each theme: a short name (1 to 4 "
+                         "words) and a one-sentence definition that says when a text belongs to it.", _shape(themes=one), options)
+        drafts += [t for t in got.get("themes", []) if str(t.get("theme", "")).strip()]
+    if not drafts:
+        raise RuntimeError(f"The local model {model} found no themes. Name the themes yourself in the instruction, or use another method.")
+    want = f"exactly {int(n_themes)}" if n_themes else "4 to 8"
+    if len(sample) > 25 or n_themes:
+        got = _ask_model(model, system, f"Question: {question}\n\nThemes noted in several batches of the same texts:\n" +
+                         "\n".join(f"- {t['theme']}: {t['definition']}" for t in drafts) +
+                         f"\n\nMerge them into {want} themes that do not overlap: join themes that mean the same, keep clearly different ones "
+                         "apart. Each with a short name (1 to 4 words) and a one-sentence definition.", _shape(themes=one), options)
+        drafts = [t for t in got.get("themes", []) if str(t.get("theme", "")).strip()] or drafts
+    book = {}
+    for t in drafts:
+        book.setdefault(str(t["theme"]).strip().rstrip(".").lower(), (str(t["theme"]).strip().rstrip("."), str(t["definition"]).strip()))
+    return list(book.values())[:int(n_themes) if n_themes else 12]
+
+
+def _code_with_model(texts, book, question, model, several, options, size=10, note="Coding", keep=None):
+    """The numbers of the themes that fit each text, by the language model, `size` texts at a time. keep(i, themes) saves progress."""
+    system = ("You are a careful qualitative coder. You code each text with the codebook exactly as defined and only by what the text "
+              "says. A text that fits no theme gets an empty list.")
+    rule = "every theme that clearly fits (usually one or two)" if several else "the one theme that fits best"
+    codes = "\n".join(f"{j + 1}. {n}" + (f": {d}" if d else "") for j, (n, d) in enumerate(book))
+    out = [None] * len(texts)
+
+    def ask(ids):   # one entry per text: small models lose themselves in nested lists and write blanks until they are cut off
+        shape = _shape(**{f"text_{k + 1}": {"type": "array", "items": {"type": "integer"}} for k in range(len(ids))})
+        got = _ask_model(model, system, f"Question: {question}\n\nCodebook:\n{codes}\n\nTexts:\n" +
+                         "\n".join(f"[text_{k + 1}] {texts[i][:1000]}" for k, i in enumerate(ids)) +
+                         f"\n\nFor each text give {rule}, by theme number.", shape, options, length=200 + 60 * len(ids))
+        for k, i in enumerate(ids):
+            if isinstance(got.get(f"text_{k + 1}"), list) and out[i] is None:
+                nums = sorted({t - 1 for t in got[f"text_{k + 1}"] if isinstance(t, int) and 1 <= t <= len(book)})
+                out[i] = nums if several else nums[:1]
+                if keep:
+                    keep(i, out[i])
+    for i in range(0, len(texts), size):
+        ids = list(range(i, min(i + size, len(texts))))
+        ask(ids)
+        for j in [j for j in ids if out[j] is None]:   # a text the model skipped is asked on its own
+            ask([j])
+        print(f"{note}: {ids[-1] + 1} of {len(texts)} texts", flush=True)
+    return [x if x is not None else [] for x in out]
+
+
+def _kappa(a, b, k):
+    """Agreement of two codings: share of equal theme decisions, and Cohen's kappa averaged over the themes that occur."""
+    A, B = (_np.array([[j in x for j in range(k)] for x in c]) for c in (a, b))
+    kappas = []
+    for j in range(k):
+        pa, pb, po = A[:, j].mean(), B[:, j].mean(), (A[:, j] == B[:, j]).mean()
+        pe = pa * pb + (1 - pa) * (1 - pb)
+        if 0 < pa + pb < 2:
+            kappas.append((po - pe) / (1 - pe) if pe < 1 else 1.0)
+    return float((A == B).mean()), float(_np.mean(kappas)) if kappas else 1.0
+
+
+def _roberta(texts, name, head, batch=32, note="Reading"):
+    """Run a RoBERTa (or similar) model over texts or text pairs; head: "class" gives scores, "vector" sentence vectors."""
+    import torch
+    from transformers import AutoModel, AutoModelForSequenceClassification, AutoTokenizer
+    torch.manual_seed(SEED)
+    tok = AutoTokenizer.from_pretrained(name)
+    net = (AutoModelForSequenceClassification if head == "class" else AutoModel).from_pretrained(name)
+    net.eval()
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(texts), batch):
+            part = texts[i:i + batch]
+            pairs = isinstance(part[0], tuple)
+            enc = tok(*([list(x) for x in zip(*part)] if pairs else [list(part)]), padding=True, truncation="only_first" if pairs else True,
+                      max_length=min(getattr(tok, "model_max_length", 512), 512), return_tensors="pt")
+            res = net(**enc)
+            if head == "class":
+                out.append(res.logits.numpy())
+            else:
+                m = enc["attention_mask"].unsqueeze(-1).float()
+                v = (res.last_hidden_state * m).sum(1) / m.sum(1)
+                out.append(torch.nn.functional.normalize(v, dim=1).numpy())
+            if i // batch % 10 == 0 or i + batch >= len(texts):
+                print(f"{note}: {min(i + batch, len(texts))} of {len(texts)}", flush=True)
+    return _np.vstack(out), {int(k): str(v) for k, v in net.config.id2label.items()}
+
+
+def _soft(z, axis=1):
+    e = _np.exp(z - z.max(axis=axis, keepdims=True))
+    return e / e.sum(axis=axis, keepdims=True)
+
+
+def _vectoriser(n):
+    from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
+    return TfidfVectorizer(lowercase=True, stop_words=sorted(ENGLISH_STOP_WORDS), ngram_range=(1, 2), min_df=2 if n < 200 else 3, max_df=0.6,
+                           sublinear_tf=True, token_pattern=r"(?u)\b[^\W\d_]{3,}\b")
+
+
+def _keywords(texts, lab, k):
+    """The words that set each group of texts apart (class-based TF-IDF)."""
+    from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, CountVectorizer
+    vec = CountVectorizer(stop_words=sorted(ENGLISH_STOP_WORDS), token_pattern=r"(?u)\b[^\W\d_]{3,}\b")
+    C = vec.fit_transform([" ".join(t for t, x in zip(texts, lab) if x == j) for j in range(k)]).toarray().astype(float)
+    score = C / _np.maximum(C.sum(1, keepdims=True), 1) * _np.log(1 + C.sum() / k / _np.maximum(C.sum(0), 1))
+    words = vec.get_feature_names_out()
+    return [[words[i] for i in _np.argsort(-score[j])[:8] if score[j, i] > 0] for j in range(k)]
+
+
+def _name(words):
+    picked = []
+    for w in words:   # "delivery" and "deliveries" say the same
+        if not any(w[:5] == p[:5] for p in picked):
+            picked.append(w)
+    return " / ".join(picked[:3]) or "unnamed"
+
+
+def _agreement(fit, n, base):
+    """How stable groups are: fitted again on random 80% of the texts, how alike is the grouping (adjusted Rand index)."""
+    from sklearn.metrics import adjusted_rand_score
+    rng = _np.random.default_rng(SEED)
+    return float(_np.mean([adjusted_rand_score(base, fit(_np.sort(rng.choice(n, int(0.8 * n), replace=False)))) for _ in range(5)]))
+
+
+def _group_by_meaning(texts, model, n_themes):
+    """Texts grouped by RoBERTa sentence vectors (k-means); the number of groups by the silhouette score."""
+    from sklearn.cluster import KMeans
+    from sklearn.metrics import silhouette_score
+    X, _ = _roberta(texts, model, "vector", note="Reading the texts")
+    n, scores = len(texts), {}
+    for k in [int(n_themes)] if n_themes else range(3, min(10, max(4, n // 10)) + 1):
+        lab = KMeans(k, n_init=10, random_state=SEED).fit_predict(X)
+        scores[k] = (silhouette_score(X, lab, metric="cosine", sample_size=min(n, 2000), random_state=SEED) if len(set(lab)) > 1 else -1, lab)
+    k = max(scores, key=lambda j: scores[j][0])
+    lab = scores[k][1]
+    ari = _agreement(lambda ids: KMeans(k, n_init=10, random_state=SEED).fit(X[ids]).predict(X), n, lab)
+    return lab, k, [("Separation of the groups (silhouette, -1 to 1)", round(scores[k][0], 3), "ok" if scores[k][0] >= 0.05 else "Check: the groups overlap a lot"),
+                    ("Same groups when 20% of the texts are left out (adjusted Rand, 0 to 1)", round(ari, 3), "ok" if ari >= 0.5 else "Check: the groups change with the sample")]
+
+
+def _topics(texts, n_themes):
+    """Topics from word patterns (NMF on TF-IDF); the number of topics by coherence: do a topic's words occur together."""
+    from sklearn.decomposition import NMF
+    X = _vectoriser(len(texts)).fit_transform(texts)
+    B = (X > 0).astype(float)
+    df, n = _np.asarray(B.sum(0)).ravel(), len(texts)
+
+    def coherence(H):
+        vals = []
+        for h in H:
+            top = _np.argsort(-h)[:8]
+            co = _np.asarray((B[:, top].T @ B[:, top]).todense())
+            for a in range(len(top)):
+                for b in range(a):
+                    p = max(co[a, b], 0.01) / n
+                    vals.append(_np.log(p / (df[top[a]] / n * df[top[b]] / n)) / -_np.log(p))
+        return float(_np.mean(vals))
+
+    def fit(k, rows=None):
+        m = NMF(k, init="nndsvda", random_state=SEED, max_iter=600).fit(X if rows is None else X[rows])
+        W = m.transform(X) * _np.linalg.norm(m.components_, axis=1)
+        return m, _np.where(W.max(1) > 1e-6, W.argmax(1), -1)
+    tried = {}
+    for k in [int(n_themes)] if n_themes else range(3, min(10, max(4, n // 15), min(X.shape) - 1) + 1):
+        m, lab = fit(k)
+        tried[k] = (coherence(m.components_), lab)
+    k = max(tried, key=lambda j: tried[j][0])
+    lab = tried[k][1]
+    ari = _agreement(lambda ids: fit(k, ids)[1], n, lab)
+    return lab, k, [("Coherence of the topic words (-1 to 1)", round(tried[k][0], 3), "ok" if tried[k][0] >= 0 else "Check: the words of a topic rarely occur together"),
+                    ("Same topics when 20% of the texts are left out (adjusted Rand, 0 to 1)", round(ari, 3), "ok" if ari >= 0.5 else "Check: the topics change with the sample")]
+
+
+def _by_classifier(texts, themes, model, several, n_themes):
+    """RoBERTa. A model that judges statements (NLI) codes with your themes; a trained classifier uses its own labels;
+    without themes the texts are grouped by meaning. Returns (codebook, codes, checks, what was done)."""
+    from transformers import AutoConfig
+    sentiment = {t[0].lower() for t in themes} and {t[0].lower() for t in themes} <= {"positive", "negative", "neutral", "mixed"}
+    model = model or (_SENTIMENT if sentiment else _NLI if themes else _SENTENCES)
+    cfg = AutoConfig.from_pretrained(model)
+    labels = [str(v).lower() for v in (cfg.id2label or {}).values()]
+    trained = any("SequenceClassification" in a for a in cfg.architectures or [])
+    if trained and any("entail" in x for x in labels):
+        if not themes:
+            raise RuntimeError(f"{model} codes texts with themes you name. List your themes in the instruction.")
+        pairs = [(t, (f"This example is about {n}." if not d else f"This example is about {n}: {d}")) for t in texts for n, d in themes]
+        z, names = _roberta(pairs, model, "class", note="Judging text and theme pairs")
+        yes = next(i for i, v in names.items() if "entail" in v.lower() and "not" not in v.lower())
+        no = next(i for i, v in names.items() if v.lower().startswith(("contra", "not_ent", "not ent")))
+        S = _soft(z[:, [no, yes]])[:, 1].reshape(len(texts), len(themes))
+        if several:
+            codes = [[j for j in range(len(themes)) if r[j] >= 0.5] for r in S]
+        else:
+            codes = [[int(r.argmax())] if r.max() >= 0.5 else [] for r in S]
+        sure = float((_np.abs(S - 0.5) >= 0.3).mean())
+        return themes, codes, [("Clear decisions (score below 0.2 or above 0.8)", round(sure, 3), "ok" if sure >= 0.7 else
+                                "Check: many decisions are close; read a sample of the coded texts")], f"{model}: each theme judged for each text"
+    if trained:
+        z, names = _roberta(texts, model, "class", note="Classifying")
+        P = _soft(z)
+        book = [(names[i].capitalize(), "") for i in range(P.shape[1])]
+        sure = float((P.max(1) >= 0.6).mean())
+        return book, [[int(j)] for j in P.argmax(1)], [("Texts with a clear label (score of 0.6 or more)", round(sure, 3), "ok" if sure >= 0.7 else
+                                                        "Check: many labels are close calls; read a sample")], f"{model}: its own labels"
+    lab, k, checks = _group_by_meaning(texts, model, n_themes)
+    words = _keywords(texts, lab, k)
+    return [(_name(w), "Typical words: " + ", ".join(w)) for w in words], [[int(j)] for j in lab], checks, f"{model}: texts grouped by meaning"
+
+
+def lasda_text(item_id, data, text, method="topics", question="", themes=(), n_themes=None, group_by=None, several=True, model=None, options=None):
+    """Find or apply themes in a column of texts. Saves tables <item>_themes (themes, definitions, how many texts),
+    _quotes (typical texts), _checks (how far to trust the coding), _by_<group> (themes per group, with tests), a bar chart,
+    and output/<item>_coded_texts.csv: every text with its themes, for you to read and correct."""
+    import json
+    key, options = str(item_id).lower(), options or {}
+    raw = data[text].astype("string").str.strip()
+    rows = [i for i, v in enumerate(raw) if not _pd.isna(v) and str(v).lower() not in _NO_TEXT]
+    texts = [" ".join(str(raw.iloc[i]).split()) for i in rows]
+    if len(texts) < 10:
+        raise ValueError(f"{text} has only {len(texts)} texts: too few to look for themes.")
+    themes = [tuple(x.strip() for x in str(t).split(":", 1)) if ":" in str(t) else (str(t).strip(), "") for t in themes if str(t).strip()]
+    folder = OUT.parent / "text_coding"
+    folder.mkdir(exist_ok=True)
+    store, sign = folder / f"{item_id}.json", _hash(method, question, themes, n_themes, several, model, SEED, *texts)
+    saved = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
+    if saved.get("sign") != sign:
+        saved = {"sign": sign, "method": method, "model": model or "", "codebook": None, "codes": {}, "checks": None}
+
+    def keep():
+        store.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8")
+    uniq = list(dict.fromkeys(texts))        # the same answer is coded once
+    if saved["checks"] is None:
+        if method == "llm":
+            if not saved["codebook"]:
+                saved["codebook"] = themes or _draft_codebook(uniq, question, model, n_themes, options)
+                keep()
+            book = [tuple(t) for t in saved["codebook"]]
+            todo = [t for t in uniq if _hash(t) not in saved["codes"]]     # goes on where a stopped run ended
+            n = [0]
+
+            def done(i, got):
+                saved["codes"][_hash(todo[i])] = got
+                n[0] += 1
+                if n[0] % 50 == 0:
+                    keep()
+            _code_with_model(todo, book, question, model, several, options, keep=done)
+            for t in todo:
+                saved["codes"].setdefault(_hash(t), [])
+            rng = _np.random.default_rng(SEED + 1)
+            again = [uniq[i] for i in rng.permutation(len(uniq))[:50]]
+            second = _code_with_model(again, book, question, model, several, options, size=7, note="Coding a sample again")
+            same, kappa = _kappa([saved["codes"][_hash(t)] for t in again], second, len(book))
+            saved["checks"] = [[f"Coded again in another order: same decision ({len(again)} texts)", round(same, 3), "ok" if same >= 0.9 else "Check: the model is not consistent"],
+                               ["Agreement beyond chance (Cohen's kappa)", round(kappa, 3), "ok" if kappa >= 0.6 else "Check: weak agreement; define the themes more clearly"]]
+            saved["how"] = f"{model}, a language model on this computer"
+        else:
+            if method == "classifier":
+                book, codes, checks, saved["how"] = _by_classifier(uniq, themes, model, several, n_themes)
+            else:
+                lab, k, checks = _topics(uniq, n_themes)
+                words = _keywords([t for t, j in zip(uniq, lab) if j >= 0], [j for j in lab if j >= 0], k)
+                book, codes = [(_name(w), "Typical words: " + ", ".join(w)) for w in words], [[int(j)] if j >= 0 else [] for j in lab]
+                saved["how"] = "word patterns (TF-IDF and NMF topics)"
+            saved.update(codebook=book, codes={_hash(t): c for t, c in zip(uniq, codes)}, checks=checks)
+        keep()
+    else:
+        print(f"Using the codes saved in {store.parent.name}/{store.name} (delete it to code the texts again)", flush=True)
+    book, codes = [tuple(t) for t in saved["codebook"]], [saved["codes"][_hash(t)] for t in texts]
+    names, n = [b[0] for b in book], len(texts)
+    M = _np.array([[j in c for j in range(len(book))] for c in codes])
+
+    order = sorted(range(len(book)), key=lambda j: -M[:, j].sum())
+    out = [{"theme": names[j], "definition": book[j][1], "texts": int(M[:, j].sum()), "percent": round(100 * M[:, j].mean(), 1)} for j in order]
+    none = int((~M.any(1)).sum())
+    if none:
+        out.append({"theme": "(no theme)", "definition": "None of the themes fits.", "texts": none, "percent": round(100 * none / n, 1)})
+    save_table(_pd.DataFrame(out), f"{key}_themes")
+    quotes = []
+    for j in order:   # typical texts: the theme alone if possible, of middle length, each once
+        mine = sorted({texts[i] for i in range(n) if M[i, j]}, key=lambda t: (len(saved["codes"][_hash(t)]), abs(len(t) - 120), t))
+        seen = {}
+        for t in mine:   # "arrived 3 days late" and "arrived 5 days late" are the same quote
+            seen.setdefault("".join(c for c in t.lower() if c.isalpha()), t)
+        quotes += [{"theme": names[j], "quote": t if len(t) <= 240 else t[:237] + "..."} for t in list(seen.values())[:3]]
+    save_table(_pd.DataFrame(quotes), f"{key}_quotes")
+    checks = [("Texts coded", n, f"{len(raw) - n} empty answers left out" if len(raw) > n else "ok"),
+              ("Texts without a theme", f"{100 * none / n:.1f}%", "ok" if none <= 0.25 * n else "Check: the themes miss many texts"),
+              *[tuple(c) for c in saved["checks"]],
+              ("Read by a person", "to do", f"Read a sample in output/{key}_coded_texts.csv and correct what is wrong")]
+    save_table(_pd.DataFrame([{"check": c, "value": str(v), "result": r.split(":")[0] if r.startswith("Check:") else r if r == "ok" else "Note",
+                               "advice": r.split(": ", 1)[1] if r.startswith("Check:") else "" if r == "ok" else r} for c, v, r in checks]), f"{key}_checks")
+    coded = _pd.DataFrame({"row": [i + 1 for i in rows], text: texts, "themes": ["; ".join(names[j] for j in c) for c in codes]})
+    if group_by:
+        coded[group_by] = [data[group_by].iloc[i] for i in rows]
+    coded.to_csv(OUT / f"{key}_coded_texts.csv", index=False, encoding="utf-8-sig")
+
+    fig, ax = plt.subplots(figsize=(7, 0.42 * len(order) + 1.4))
+    ax.barh([names[j] for j in order][::-1], [100 * M[:, j].mean() for j in order][::-1], color="#2346c4")
+    ax.set_xlabel(f"% of {n} texts"); ax.set_title(f"Themes in {text}")
+    save_figure(fig, f"{key}_themes")
+    if group_by:
+        g = data[group_by].iloc[rows].reset_index(drop=True)
+        if _numeric(g) and g.nunique() > 10:
+            g = _pd.qcut(g, 3, labels=["low", "middle", "high"], duplicates="drop")
+        ok = g.notna().values
+        levels = sorted(g[ok].unique(), key=str)
+        tab, ps = [], []
+        for j in order:
+            t = _pd.crosstab(M[ok, j], g[ok].values)
+            p = _np.nan
+            if t.shape[0] == 2 and t.shape[1] > 1:
+                chi, p, _, exp = _st.chi2_contingency(t)
+                if t.shape == (2, 2) and exp.min() < 5:
+                    p = _st.fisher_exact(t)[1]
+            ps.append(p)
+            tab.append({"theme": names[j], **{f"{lv} (%)": round(100 * M[ok, j][(g[ok] == lv).values].mean(), 1) for lv in levels}, "p_value": p})
+        real = [i for i, p in enumerate(ps) if p == p]
+        best = 0.0
+        for r, i in enumerate(sorted(real, key=lambda i: ps[i])):   # Holm: as many tests as themes
+            best = max(best, min(1.0, ps[i] * (len(real) - r)))
+            tab[i]["p_adjusted"] = float(f"{best:.3g}")
+        for row in tab:
+            row["p_value"] = float(f"{row['p_value']:.3g}") if row["p_value"] == row["p_value"] else None
+        save_table(_pd.DataFrame(tab), f"{key}_by_{group_by}")
+        fig, ax = plt.subplots(figsize=(7.5, 0.55 * len(order) + 1.6))
+        step = 0.8 / len(levels)
+        shades = plt.get_cmap("viridis")(_np.linspace(0.15, 0.8, len(levels)))
+        for a, lv in enumerate(levels):
+            ax.barh(_np.arange(len(order))[::-1] - a * step + 0.4 - step / 2, [row[f"{lv} (%)"] for row in tab], height=step, label=str(lv), color=shades[a])
+        ax.set_yticks(_np.arange(len(order))[::-1], [names[j] for j in order]); ax.set_xlabel("% of texts"); ax.legend(title=group_by)
+        ax.set_title(f"Themes in {text} by {group_by}")
+        save_figure(fig, f"{key}_by_{group_by}")
+    print(f"{item_id}: {len(book)} themes in {n} texts", flush=True)

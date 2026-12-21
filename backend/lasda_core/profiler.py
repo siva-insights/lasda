@@ -221,7 +221,7 @@ def profile_for_prompt(prof, include_samples, max_cols=150, hide_flags=False):
                 parts.append(f'original name "{c["original"]}"')
             if c.get("mean") is not None:
                 parts.append(f"mean {c['mean']}, sd {c['sd']}, range {c['min']} to {c['max']}")
-            if c.get("top_values"):
+            if c.get("top_values") and (c["kind"] != "text" or include_samples):   # free text is the data itself, not a description
                 parts.append("values: " + ", ".join(f"{k} ({v})" for k, v in list(c["top_values"].items())[:5]))
             if c.get("value_labels"):
                 parts.append("codes: " + ", ".join(f"{k}={v}" for k, v in list(c["value_labels"].items())[:8]))

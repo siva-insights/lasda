@@ -55,6 +55,12 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    instruction says so, e.g. "Merge purchases.csv into customers.csv by customer_id": it then does the merge, with the code in
    the script. If an analysis needs variables from two files and you did not ask for a merge, it is left out and 4.5 tells you
    the sentence to add, with how many rows would match.
+   **Themes in texts:** say so in 4.4, e.g. "Find the main themes in the column comment and compare them by plan", "Code the
+   comments with RoBERTa. Themes: price, delivery, staff" or "Sentiment of the reviews". LASDA codes every text on your computer
+   (a local language model, a RoBERTa classifier or a topic model; name another technique, e.g. BERTopic, and the code model writes
+   it) and gives the themes, how common they are, typical quotes, group comparisons and checks of the coding, with code that gives
+   the same codes when run again. Read a sample of `t1_coded_texts.csv` before you rely on them. Text analysis runs in Python.
+   **Packages:** if the code needs another well-known Python or R package, LASDA downloads it; a less known one if you name it.
    4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
    names it. Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included

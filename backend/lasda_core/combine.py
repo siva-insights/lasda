@@ -17,7 +17,7 @@ HOWS = ("sum", "mean", "median", "min", "max")       # amount_sum: the column su
 SOURCE = "source_file"                               # in stacked files: the file a row came from
 SCALARS = ("dependent_variable", "moderator", "mediator", "cluster_variable", "paired_with", "outcome", "group_by", "time_var")
 LISTS = ("independent_variables", "controls", "variables")
-LISTS_OF_ITEMS = ("hypotheses", "descriptive", "explore", "predictive", "prescriptive", "charts")
+LISTS_OF_ITEMS = ("hypotheses", "descriptive", "explore", "predictive", "prescriptive", "text", "charts")
 
 
 def tables(prof):

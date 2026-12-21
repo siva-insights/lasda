@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, combine, formats, prompts, repair, selection
+from . import analysis_info, codegen, combine, formats, packages, prompts, repair, selection, texts
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -64,12 +64,12 @@ def _asked_for(plan, own_words):
     def answers(sentence, x):
         have = text(x)
         return sum(any(_same_word(w, h) for h in have) for w in sentence) >= 0.6 * len(sentence)
-    sentences = [s for s in re.split(r"[\n;]|[.?!](?:\s|$)", own_words or "")      # a sentence asking for a chart is the chart's
-                 if not re.search(r"\b(charts?|plots?|graphs?|histograms?|figures?|bars?)\b", s, re.I)]
+    sentences = [s for s in re.split(r"[\n;]|[.?!](?:\s|$)", own_words or "")      # a sentence asking for a chart is the chart's, for themes the text analysis's
+                 if not re.search(r"\b(charts?|plots?|graphs?|histograms?|figures?|bars?)\b", s, re.I) and not texts.asked(s)]
     left = [[w for w in _words(re.sub(r"^\s*[HQ]\d+\s*[:.)]", "", s)) if len(w) > 3 and w not in _FILLER] for s in sentences]
     left = [s for s in left if s]
     asked = []
-    for x in plan["hypotheses"] + [x for k in ITEM_KEYS if k != "charts" for x in plan.get(k, [])]:
+    for x in plan["hypotheses"] + [x for k in ITEM_KEYS if k not in ("charts", "text") for x in plan.get(k, [])]:
         hit = [s for s in left if answers(s, x)]
         if hit:
             asked.append(id(x))
@@ -105,6 +105,16 @@ def _notes(v):
     """Other requests for the analysis, as clear instructions; the model's comments on its own plan are dropped
     (they would reach the code model as if the researcher had asked for them)."""
     return [n for n in _as_text_list(v) if not _COMMENTARY.search(n)]
+
+
+def _asked_notes(notes, own_words):
+    """Only requests the researcher made: small models add their own ("Use a chi-square test for ...") as if asked for."""
+    have = _words(own_words)
+
+    def theirs(note):
+        w = [x for x in _words(note) if len(x) > 3 and x not in _FILLER]
+        return bool(w) and sum(any(_same_word(x, h) for h in have) for x in w) >= 0.6 * len(w)
+    return [n for n in notes if theirs(n) and not texts.asked(n)]
 
 
 def normalize_plan(plan, exploratory=False):
@@ -214,6 +224,7 @@ def normalize_plan(plan, exploratory=False):
         "explore": explore,
         "predictive": predictive,
         "prescriptive": prescriptive,
+        "text": texts.normalize(plan.get("text")),
         "charts": charts,
         "title": str(plan.get("title") or "Data analysis report").strip(),
         "data_preparation": _text(plan.get("data_preparation")),
@@ -225,8 +236,8 @@ def normalize_plan(plan, exploratory=False):
     }
 
 
-ITEM_KEYS = ("descriptive", "explore", "predictive", "prescriptive", "charts")   # plan lists besides the hypotheses
-ITEM_LABEL = {"descriptive": "Descriptive", "explore": "Explore", "predictive": "Predictive", "prescriptive": "Prescriptive",
+ITEM_KEYS = ("descriptive", "explore", "predictive", "prescriptive", "text", "charts")   # plan lists besides the hypotheses
+ITEM_LABEL = {"text": "Text analysis", "descriptive": "Descriptive", "explore": "Explore", "predictive": "Predictive", "prescriptive": "Prescriptive",
               "charts": "Chart"}
 _SPEC = re.compile(r"^(=-?|[+-]?)\d+(\.\d+)?%?$")
 
@@ -508,18 +519,28 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
                      + ([("combine", "Finding the file each analysis needs")] if several else []))
     job.step("plan", "running", "waiting for the model")
     raw, _ = chat_json(cfg, prompts.PLAN_SYSTEM, prompts.plan_prompt(data_text, analysis_prompt, language, alpha, insights,
-                                                                     authoritative, several),
+                                                                     authoritative, several, bool(texts.columns(prof)) or texts.asked(own_words)),
                        seed=seed, job=job, on_progress=lambda n: job.step("plan", detail=f"{n} tokens written"))
     plan = normalize_plan(raw, exploratory=exploratory)
+    plan["notes"] = _asked_notes(plan["notes"], merge_words if authoritative else own_words) if own_words or authoritative else plan["notes"]
     wanted = prompts.chart_lines(charts)
     if wanted:   # charts from a separate chart list (older pages and saved configs), in the researcher's words
         plan["charts"] = [{"id": f"C{i}", "question": q, "variables": [], "suggested": False, "enabled": True, "why": ""}
                           for i, q in enumerate(wanted, start=1)]
+    text_notes = texts.settle(plan, prof, merge_words if authoritative else own_words, texts.coder(cfg) if plan["text"] or texts.asked(own_words) else "", authoritative)
+    if language == "r" and any(x["enabled"] for x in plan["text"]):
+        text_notes.append(f"{', '.join(x['id'] for x in plan['text'] if x['enabled'])}: text analysis runs in Python. Choose Python (or SPSS) in 4.2.")
+    if own_words and not wanted and not authoritative and not re.search(
+            r"\b(charts?|plots?|graphs?|histograms?|figures?|bars?|pies?|maps?|heatmaps?|diagrams?|scatter\w*|draw|visuali[sz]\w*|show\w*)\b", own_words, re.I):
+        for x in plan["charts"]:         # a chart nobody asked for is the model's idea
+            x.update(suggested=True, enabled=False)
     if authoritative:   # the researcher's own edited instruction: nothing is only suggested
         for x in plan["hypotheses"] + plan_items(plan):
             x.update(suggested=False, enabled=True)
     else:
         _ensure_insights(plan, _main_table(plan, prof) if several else prof, insights, own_hypotheses, own_words)
+    if exploratory and texts.asked(own_words) and not own_hypotheses and "diagnostic" not in insights:   # "find the themes" is no hypothesis
+        plan["hypotheses"] = [h for h in plan["hypotheses"] if h.get("suggested")]
     links, prepared = [], None
     if several:
         job.step("plan", "done", "")
@@ -529,7 +550,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         links, prepared = combine_files(job, run_dir, plan, prof, merge_words)
         prof = prepared
         job.step("combine", "done", "files merged as you asked" if plan["combined"] else "")
-    warnings = links + plan_warnings(plan, prof)
+    warnings = text_notes + links + plan_warnings(plan, prof)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
     for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)
         if h.get("model_flag") and h.get("llm_test"):
@@ -763,7 +784,7 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     ctx = {"job": job, "cfg": cfg, "language": language, "head": head, "plan": {}, "alpha": 0.05, "seed": seed,
            "log_dir": log_dir, "tool": tool, "timeout": timeout, "convo": convo, "max_attempts": max_attempts,
            "analysis_prompt": "", "robustness": (), "overrides": {"prepare": prompt_override} if prompt_override else {},
-           "datasets": _datasets(prof)}
+           "datasets": _datasets(prof), "words": f"{prep_instructions}\n{prep_text}"}   # names packages the researcher wants
     sec = _prep_section(prof, prep)
     if tool:
         code, ok, problem, attempts = _section(ctx, sec, "")
@@ -832,12 +853,20 @@ def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, ana
         title = f"{ITEM_LABEL[kind]} {x['id']}"
         if kind == "charts":
             model(x["id"], title, {"key": x["id"], "title": title, "chart": x})
+        elif kind == "text" and x["method"] == "custom" and language == "python":
+            model(x["id"], title, {"key": x["id"], "title": title, "text": x})
+        elif kind == "text" and language != "python":
+            out.append({"key": x["id"], "title": title, "by": "skipped", "note": NOT_TEXT})
         elif language not in ("python", "r"):
             out.append({"key": x["id"], "title": title, "by": "skipped", "note": "Not available for Stata yet."})
         else:
             out.append({"key": x["id"], "title": title, "by": "library", "code": _item_body(kind, x, language).strip(),
                         "note": "LASDA's tested library runs this part from the plan; no model is asked."})
     return {"sections": out}
+
+
+NOT_TEXT = "Text analysis runs in Python: choose Python (or SPSS) in 4.2."
+TEXT_TIMEOUT = 6 * 3600   # coding thousands of texts takes a while; the codes are saved as it goes
 
 
 def _untested_section(ctx, sec):
@@ -908,8 +937,11 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     if bad:
         raise RuntimeError("The code uses calls LASDA does not run: " + ", ".join(bad) + ".")
     codegen.install_library(prep_dir, language)
-    shutil.rmtree(prep_dir / "output", ignore_errors=True)
     job.step("run", "running")
+    problem = packages.ensure(job, language, text, text, lambda t: job.step("run", detail=t))   # the researcher approved this code
+    if problem:
+        raise RuntimeError(problem)
+    shutil.rmtree(prep_dir / "output", ignore_errors=True)
     ran, log_text = codegen.run_script(job, language, script, tool, timeout)
     (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
     problems = _prepared_problems(prep_dir) if ran else ["The preprocessing code stopped with an error."]
@@ -973,12 +1005,16 @@ def repair_code(job, cfg: LLMConfig, run_dir, stage, code, max_tries=4, timeout=
     script = work / f"{'prepare_data' if stage == 'prep' else 'analysis'}.{codegen.EXT[language]}"
     job.define_steps([("fix", f"Fixing the error ({cfg.describe()})")])
     job.step("fix", "running")
+    words = (f"{state.get('prep_instructions', '')}\n{state.get('prep_text', '')}" if stage == "prep" else
+             (folder / "analysis_prompt.txt").read_text(encoding="utf-8") if (folder / "analysis_prompt.txt").exists() else "")
     purpose = ("It prepares the data: it must end with the cleaned dataset saved as output/analysis_data.csv."
                if stage == "prep" else "It runs the approved analysis and writes the results to output/.")
 
     def check(text):
         bad = codegen.script_forbidden_calls(language, text)
-        return "The code uses calls LASDA does not run: " + ", ".join(bad) + ". Remove them." if bad else ""
+        if bad:
+            return "The code uses calls LASDA does not run: " + ", ".join(bad) + ". Remove them."
+        return packages.ensure(job, language, text, words, lambda t: job.step("fix", detail=t))
 
     def run(text, attempt):
         script.write_text(text, encoding="utf-8")
@@ -1246,9 +1282,13 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
         {"python": env_manager.ensure_predict_support, "r": env_manager.ensure_r_predict_support}.get(language, lambda: None)()
     for kind, x in items:
         sec = {"key": x["id"], "title": f"{ITEM_LABEL[kind]} {x['id']}", "item": x}
-        if kind == "charts":   # a chart the researcher asked for: written by the code model, test-run like a hypothesis
+        if kind == "text" and language != "python":
+            job.step(x["id"], "skipped", NOT_TEXT)
+            item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed", "problem": NOT_TEXT})
+            continue
+        if kind == "charts" or (kind == "text" and x["method"] == "custom"):   # written by the code model, test-run like a hypothesis
             try:
-                code, ok, problem, tries = _section(ctx, {"key": x["id"], "title": sec["title"], "chart": x}, setup_code)
+                code, ok, problem, tries = _section(ctx, {"key": x["id"], "title": sec["title"], "chart" if kind == "charts" else "text": x}, setup_code)
             except StopRequested:
                 raise
             except Exception as e:
@@ -1402,8 +1442,8 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
             new += rcode if rok else ""
         elif ok and current != current_main:   # the robustness checks that were there stay
             new += current[len(current_main):] if current.startswith(current_main) else ""
-    elif item[0] == "charts":
-        sec = {"key": key, "title": title, "chart": item[1]}
+    elif item[0] == "charts" or (item[0] == "text" and item[1]["method"] == "custom"):
+        sec = {"key": key, "title": title, "chart" if item[0] == "charts" else "text": item[1]}
         if body.strip():
             sec.update(start_body=body, start_problem=problem, run_first=run_first)
         new, ok, last, _ = _section(ctx, sec, "")
@@ -1468,7 +1508,7 @@ def _package_files(run_dir):
     for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):   # dashboard: Step 6 (dashboard.py and dashboard.html)
         for f in sorted((run_dir / sub).rglob("*")):
             rel = f.relative_to(run_dir).as_posix()
-            is_data = f.name == "analysis_data.csv" or (f.suffix == ".csv" and f.parent == run_dir / PREP_DIR / "output")
+            is_data = f.name == "analysis_data.csv" or f.name.endswith("_coded_texts.csv") or (f.suffix == ".csv" and f.parent == run_dir / PREP_DIR / "output")
             if (f.is_file() and "/lasda_log/work/" not in rel and not is_data and f.suffix != ".zip"
                     and f.name != "dashboard_log.txt" and "/chart_work/" not in rel):
                 out.append(f)
@@ -1518,9 +1558,12 @@ def apply_analysis(job, run_dir, code=None, timeout=1800):
     if bad:
         raise RuntimeError("The code uses calls LASDA does not run: " + ", ".join(bad) + ".")
     codegen.install_library(rep, language)
-    shutil.rmtree(rep / "output", ignore_errors=True)
     job.step("run", "running")
-    ran, log_text = codegen.run_script(job, language, script, tool, timeout)
+    problem = packages.ensure(job, language, text, text, lambda t: job.step("run", detail=t))   # the researcher approved this code
+    if problem:
+        raise RuntimeError(problem)
+    shutil.rmtree(rep / "output", ignore_errors=True)
+    ran, log_text = codegen.run_script(job, language, script, tool, TEXT_TIMEOUT if "\nlasda_text(" in text else timeout)
     (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
     if not ran:
         job.step("run", "failed")
@@ -1552,7 +1595,7 @@ def _collect_results(run_dir, rep, state):
     decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in state.get("robustness", []))
     prep_state = _load_state(Path(run_dir) / PREP_DIR / "lasda_log" / "prepare.json") or state.get("prep") or {}
     concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(
-        tables, decisions, plan.get("predictive", []) + plan.get("prescriptive", []))
+        tables, decisions, plan.get("predictive", []) + plan.get("prescriptive", []) + plan.get("text", []))
     tnames, fnames = [t["name"] for t in tables], [f.stem for f in figures]
 
     def own(i):
@@ -1698,6 +1741,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     decisions, concerns = collected["decisions"], list(collected["concerns"])
     results = codegen.read_results(rep) or []
     tables = _read_tables(rep)
+    shown = [t for t in tables if texts.table_for_model(t["name"], plan, writer.is_local)]   # a cloud model gets no quotes or texts
     job.step("run", "done", f"{len(collected['items'])} analyses")
 
     # Results review: fixed checks by LASDA (above), then the interpretation model; both only flag, nothing is changed
@@ -1720,15 +1764,15 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
 
     job.step("text", "running")
     results_text = _results_text(plan, decisions)
-    tables_text = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:16]) for t in tables[:12])
+    tables_text = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:16]) for t in shown[:12])
     data_summary = profile_for_prompt(prof, include_samples=False, max_cols=60)
     if template and template.get("sections"):   # the researcher's template: its structure, section by section
         (rep / "report_template.json").write_text(json.dumps(template, indent=1, ensure_ascii=False), encoding="utf-8")
-        written = _write_template_sections(job, writer, convo, template, results_text, tables_text, tables, rep, plan,
+        written = _write_template_sections(job, writer, convo, template, results_text, tables_text, shown, rep, plan,
                                            data_summary, brief.get("instructions", ""), seed)
     else:
         narrative = _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary,
-                                     brief.get("instructions", ""), alpha, seed, tables)
+                                     brief.get("instructions", ""), alpha, seed, shown)
 
     job.step("report", "running")
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
@@ -1747,7 +1791,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
             "local": state.get("local", writer.is_local), "brief": brief, "include_samples": brief.get("include_samples"),
             "analysis_name": (state.get("info_config") or {}).get("analysis_name", ""), "analysis_prompt": analysis_prompt,
             "sections": sections, "robustness": robustness, "ran_by_user": not state.get("applied_at"), "prep": prep_state,
-            "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
+            "text": plan.get("text", []), "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
             "predictive": plan.get("predictive", []), "prescriptive": plan.get("prescriptive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
             "raw_profile": _load_state(rep / "data_profile_raw.json") or None, "charts": plan.get("charts", [])}
     report_path = out_dir / names["report"]
@@ -1971,6 +2015,9 @@ def _section_problems(rep, sec):
     if sec.get("chart"):
         figs = list((rep / "output" / "figures").glob(f"{sec['chart']['id'].lower()}_*.png"))
         return [] if figs else [f'The chart was not saved: call save_figure with the name "{sec["chart"]["id"].lower()}_chart".']
+    if sec.get("text"):
+        key = sec["text"]["id"].lower()
+        return [] if list((rep / "output" / "tables").glob(f"{key}_*.csv")) else [f'No result was saved: call save_table with a name that starts with "{key}_".']
     if not sec.get("hyp"):
         if not (rep / "output" / "tables" / "descriptives.csv").exists():
             return ['The table "descriptives" was not saved (use save_table with the name "descriptives").']
@@ -2070,6 +2117,18 @@ def _until_it_runs(ctx, body, run, *, step, key, script, full, clean, check=lamb
             job.say("The model gave the same code again; asking for another way")
 
 
+def _own_copy(body, datasets, key):
+    """A chart or text section that filters or changes the data works on its own copy, so later parts still see all of it."""
+    for d in datasets:
+        if re.search(rf"^\s*{re.escape(d)}(\s*\[[^\n]*\]|\.loc\[[^\n]*\])?\s*=[^=]|\b{re.escape(d)}\.[^\n]*inplace\s*=\s*True", body, re.M):
+            own = f"{key.lower()}_data"
+            lines = body.splitlines()
+            at = next((i for i, x in enumerate(lines) if x.strip() and not x.lstrip().startswith("#")), 0)
+            new = [re.sub(rf"\b{re.escape(d)}\b", own, x) for x in lines[at:]]
+            body = "\n".join(lines[:at] + [f"{own} = {d}.copy()   # this part changes the data: its own copy"] + new) + "\n"
+    return body
+
+
 def _section(ctx, sec, prior):
     """Write one section, run header + prior code + it in the section's own folder, and repair it until it works.
     Returns (code with banner, ok, last problem, runs); a section that does not work comes back without its banner."""
@@ -2104,6 +2163,8 @@ def _section(ctx, sec, prior):
             b, fixed = codegen.autofix_python(b)
             if fixed:
                 job.say(f"{sec['title']}: fixed stray indentation in the model's code")
+        if lang == "python" and (sec.get("text") or sec.get("chart")):
+            b = _own_copy(b, [d for d, _ in ctx.get("datasets") or []], key)
         return _with_dataset_guard(b, lang) if sec.get("kind") == "prepare" else b
 
     def check(b):   # LASDA's own rules, before anything runs
@@ -2121,7 +2182,7 @@ def _section(ctx, sec, prior):
             # (allowed in robustness checks: a check that errors records nothing, so it cannot fake a result)
             return ("The code catches errors (try/except or tryCatch), which hides failures. Remove the error "
                     "handling and write code that works directly.")
-        return ""
+        return packages.ensure(job, lang, b, ctx.get("words", "") or ctx.get("analysis_prompt", ""), lambda t: job.step(step, detail=t))
 
     def run(b, n):
         script.write_text(head + prior + banner + b, encoding="utf-8")
@@ -2136,7 +2197,8 @@ def _section(ctx, sec, prior):
         full=lambda b, why, log: prompts.section_repair_prompt(lang, head, prior, plan, sec, b, why, _tail(log, 40), alpha, robust),
         clean=lambda reply: _clean_body(codegen.extract_code(reply), lang), task=prompts.section_task(sec, alpha, robust),
         last_note=("\nTHIS IS THE LAST TRY: rewrite the section WITHOUT any figures or plots. Only prepare the data, run "
-                   "the test, call record_result and save the model table.") if sec.get("hyp") else "")
+                   "the test, call record_result and save the model table.") if sec.get("hyp") else
+                   "\nTHIS IS THE LAST TRY: leave out figures and extras; only do the analysis and save its tables." if sec.get("text") else "")
     if not ok:
         job.step(step, "failed", "stopped by an error")
         return body, False, problem, runs
@@ -2179,6 +2241,10 @@ def _library_call(h, language, robustness):
 
 def _item_body(kind, x, language):
     """The library call for a descriptive, explore or predictive item, with its one-line summary."""
+    if kind == "text":
+        how = {"llm": f"coded by {x['model']}, a language model on this computer", "classifier": "coded by a RoBERTa model on this computer"}.get(
+            x["method"], "found in word patterns (topic model)")
+        return f"# Summary: Themes in {x['variables'][0]}, {how} (LASDA library; {' '.join(x['question'].split())}).\n{texts.call(x)}\n"
     mark = prompts.SUMMARY_MARK[language]
     if language == "python":
         val = lambda v: repr(v) if v else "None"   # noqa: E731
@@ -2248,7 +2314,17 @@ def _fixed_section(ctx, sec, prior, body):
     script = work / f"analysis.{codegen.EXT[lang]}"
     script.write_text(ctx["head"] + prior + banner + body, encoding="utf-8")
     shutil.rmtree(work / "output", ignore_errors=True)
-    ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
+    is_text, kept = "\nlasda_text(" in body, ctx["log_dir"].parent / "text_coding"
+    if is_text:
+        problem = packages.ensure(job, lang, body, say=lambda t: job.step(key, detail=t))
+        if problem:
+            return body, False, problem
+        job.step(key, detail="reading and coding the texts (see the live log)")
+        if kept.exists():   # codes of an earlier run: the same request gives the same codes, a stopped one goes on
+            shutil.copytree(kept, work / "text_coding", dirs_exist_ok=True)
+    ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], TEXT_TIMEOUT if is_text else ctx["timeout"])
+    if is_text and (work / "text_coding").exists():
+        shutil.copytree(work / "text_coding", kept, dirs_exist_ok=True)
     (ctx["log_dir"] / f"{key}_library_log.txt").write_text(log_text, encoding="utf-8")
     if ran and not (sec.get("hyp") and _section_problems(work, sec)):
         job.step(key, "done", "LASDA library")
@@ -2302,6 +2378,7 @@ def _with_summary(body, sec, lang):
     h = sec.get("hyp")
     text = (f"Tests {h['id']} ({h['statement']}) with {h['test'] or 'the planned test'}." if h
             else f"Draws chart {sec['chart']['id']}: {sec['chart'].get('question', '')}" if sec.get("chart")
+            else f"Text analysis {sec['text']['id']}: {sec['text']['question']}" if sec.get("text")
             else "Prepares the data and computes the descriptive statistics.")
     return f"{prompts.SUMMARY_MARK[lang]} Summary: {text}\n" + body
 
@@ -2483,6 +2560,8 @@ def _write_requirements(rep, py):
     raw = _load_state(rep.parent / PREP_DIR / "data_profile_raw.json").get("datasets", [])   # what Step 3 has to read
     pkgs = ANALYSIS_PACKAGES + (["scikit-learn"] if "lasda_predict(" in script else []) + \
         sorted({formats.PACKAGES[d["ext"]][1] for d in raw if d.get("ext") in formats.PACKAGES})
+    prep = next((p.read_text(encoding="utf-8", errors="ignore") for p in (rep.parent / PREP_DIR).glob("prepare_data.py")), "")
+    pkgs = list(dict.fromkeys(pkgs + packages.versions_of(script) + packages.versions_of(prep)))
     code = ("import importlib.metadata as m\n"
             f"for p in {pkgs!r}:\n"
             "    try: print(f'{p}=={m.version(p)}')\n"

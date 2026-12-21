@@ -220,6 +220,14 @@ def build(path, cfg):
             _kv(doc, "Causal assumption accepted", "yes" if x.get("assumption_accepted") else "no")
             _kv(doc, "Included", "yes" if x.get("enabled", True) else "no")
             more(x)
+        for x in plan.get("text", []):
+            _h(doc, f"Text analysis {x['id']}", 2)
+            for key, v in (("Question", x.get("question", "")), ("Text column", ", ".join(x.get("variables") or [])), ("Method", x.get("method", "")),
+                           ("Text model", x.get("model", "")), ("Themes", "; ".join(x.get("themes") or [])), ("Number of themes", x.get("n_themes") or ""),
+                           ("Group by", x.get("group_by", "")), ("Several themes per text", "yes" if x.get("several", True) else "no"),
+                           ("Included", "yes" if x.get("enabled", True) else "no")):
+                _kv(doc, key, v)
+            more(x)
         for x in plan.get("charts", []):
             _h(doc, f"Chart {x['id']}", 2)
             _kv(doc, "Chart", x.get("question", ""))
@@ -382,6 +390,12 @@ def parse(path):
             elif key.startswith("chart "):
                 plan.setdefault("charts", []).append({"id": head.split(" ", 1)[1].strip(), "question": kv.get("chart", ""),
                                                       "enabled": kv.get("included", "yes").startswith("y")})
+            elif key.startswith("text analysis "):
+                plan.setdefault("text", []).append({
+                    "id": head.split(" ", 2)[2].strip(), "question": kv.get("question", ""), "variables": _split(kv.get("text column")),
+                    "method": kv.get("method", ""), "model": kv.get("text model", ""), "themes": [t.strip() for t in kv.get("themes", "").split(";") if t.strip()],
+                    "n_themes": kv.get("number of themes") or None, "group_by": kv.get("group by", ""), "several": not kv.get("several themes per text", "yes").startswith("n"),
+                    "enabled": kv.get("included", "yes").startswith("y")})
             elif key.startswith("prescriptive "):
                 plan.setdefault("prescriptive", []).append({
                     "id": head.split(" ", 1)[1].strip(), "question": kv.get("question", ""), "outcome": kv.get("outcome", ""),
@@ -417,12 +431,12 @@ def parse(path):
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
                     **{k: kv.get(name.lower(), "") for name, k in HYP_ROLES},
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
-            new = [plan[k][-1] for k in ("charts", "prescriptive", "predictive", "descriptive", "explore", "hypotheses") if plan.get(k)
-                   and plan[k][-1]["id"] == head.split(" ", 1)[-1].strip()]
+            new = [plan[k][-1] for k in ("text", "charts", "prescriptive", "predictive", "descriptive", "explore", "hypotheses") if plan.get(k)
+                   and plan[k][-1]["id"] == head.split(" ")[-1].strip()]
             for x in new[:1]:
                 x.update(data=kv.get("dataset", ""), suggested=kv.get("suggested by the model", "").startswith("y"))
     if plan and (plan["hypotheses"] or plan.get("descriptive") or plan.get("explore") or plan.get("predictive")
-                 or plan.get("prescriptive") or plan.get("charts")):
+                 or plan.get("prescriptive") or plan.get("charts") or plan.get("text")):
         cfg["plan"] = plan
     return cfg
 

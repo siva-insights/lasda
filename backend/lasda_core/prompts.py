@@ -7,7 +7,7 @@ outputs readable by LASDA (data loading, record_result and friends) are added by
 import json
 import re
 
-from . import combine
+from . import combine, texts
 from .codegen import LANG_LABEL
 
 # ---------- The researcher's analysis prompt (editable on the page) ----------
@@ -180,6 +180,8 @@ PLAN_SCHEMA = """{
   ]
 }"""
 
+CHARTS_AT = '  "charts": [\n'   # the text list goes before it when the data has free text
+
 CHECK_REQUESTS = """## Check the researcher's requests
 - Read them generously: fix spelling and loose wording, and match their words to the exact variable names above.
 - If a request cannot be done as asked with these data (a test that does not fit the variable types, e.g. ANOVA or
@@ -204,7 +206,7 @@ INSIGHTS = {
 }
 
 
-def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic"), authoritative=False, several=False):
+def plan_prompt(data_text, analysis_prompt, language, alpha, insights=("descriptive", "diagnostic"), authoritative=False, several=False, with_text=False):
     chosen = "\n".join(f"- {INSIGHTS[k]}" for k in insights if k in INSIGHTS) or (
         "- (none chosen) Plan only what the researcher's hypotheses and instructions ask for, with \"suggested\": false; "
         "everything else is at most a suggestion.")
@@ -233,18 +235,18 @@ A hypothesis the researcher wrote is always tested ("suggested": false), whateve
 - Significance level: {alpha}
 
 {CHECK_REQUESTS}
-
+{texts.RULE if with_text else ""}
 Keep the researcher's hypothesis numbering (ids H1, H2, ...); ids D1, D2, ... for descriptive, E1, E2, ... for
 explore, P1, P2, ... for predictive and R1, R2, ... for prescriptive items. Predictors of a predictive item must be known before the outcome (no
 variable measured after it or computed from it). Use expected_direction "positive" or "negative" when the
 hypothesis predicts the sign of the key quantity, "difference" when it predicts a difference or association without a
 sign, and "none" for exploratory questions. Reply with JSON in exactly this shape:
-{PLAN_SCHEMA}"""
+{PLAN_SCHEMA.replace(CHARTS_AT, texts.SCHEMA + CHARTS_AT) if with_text else PLAN_SCHEMA}"""
 
 
 LANG_RULES = {
-    "python": """- Allowed libraries: pandas, numpy, scipy, statsmodels (statsmodels.formula.api as smf is best for models),
-  matplotlib, plus the Python standard library. Nothing else; do not install anything.
+    "python": """- pandas, numpy, scipy, statsmodels (statsmodels.formula.api as smf is best for models) and matplotlib are there.
+  If the task needs another package, import it: LASDA downloads the relevant package before the code runs (no pip install line).
 - The header already imported numpy as np, pandas as pd, matplotlib.pyplot as plt.
 - record_result(hypothesis_id, test, estimate=, std_error=, statistic=, df=, p_value=, ci_lower=, ci_upper=, n=,
   effect_size=, effect_size_name=, note=)   # pass plain numbers
@@ -255,8 +257,8 @@ LANG_RULES = {
 - Example: m = smf.ols("y ~ x + z", data=df).fit(); ci = m.conf_int().loc["x"]
   record_result("H1", "OLS regression", estimate=m.params["x"], std_error=m.bse["x"], statistic=m.tvalues["x"],
   df=m.df_resid, p_value=m.pvalues["x"], ci_lower=ci[0], ci_upper=ci[1], n=int(m.nobs))""",
-    "r": """- Use base R and the stats, graphics and grDevices packages only (readxl and haven are installed but data is
-  already loaded). Do not install or load other packages; do not use ggplot2 or dplyr.
+    "r": """- Base R and the stats, graphics and grDevices packages are there (the data is already loaded). If the task needs another
+  package, load it with library(): LASDA downloads the relevant package before the code runs (no install.packages line).
 - record_result(hypothesis_id, test, estimate=, std_error=, statistic=, df=, p_value=, ci_lower=, ci_upper=, n=,
   effect_size=, effect_size_name=, note=)
 - save_table(data_frame, "name")   and   save_figure("name", function() { plot(...) })
@@ -266,7 +268,8 @@ LANG_RULES = {
 - Example: m <- lm(y ~ x + z, data = df); s <- summary(m)$coefficients; ci <- confint(m)["x", ]
   record_result("H1", "OLS regression", estimate = s["x", 1], std_error = s["x", 2], statistic = s["x", 3],
   df = m$df.residual, p_value = s["x", 4], ci_lower = ci[1], ci_upper = ci[2], n = nobs(m))""",
-    "stata": """- Use official Stata commands only (Stata 16+); no ssc/net installs, no shell commands.
+    "stata": """- Use official Stata commands where you can (Stata 16+). If the task needs a community command, install it first with
+  "ssc install <name>, replace". No net installs, no shell commands.
 - The first dataset is in memory; others are in frames named after the dataset (frame <name>: ...).
 - Record results with the lasda_result command defined in the header, using r()/e() results, e.g.
   regress y x z
@@ -284,8 +287,8 @@ LANG_RULES = {
 }
 
 CODE_SYSTEM = """You are an expert statistical programmer. You write correct, plain, well-commented analysis code that
-runs on the first try. You never invent variables, never load data again (the header already did), never use the
-internet, never delete or move files, and never install packages. Reply with the code in one fenced code block."""
+runs on the first try. You never invent variables, never load data again (the header already did), never send data to the
+internet and never delete or move files. If a step needs an extra package, import it: LASDA downloads relevant packages. Reply with the code in one fenced code block."""
 
 
 REPAIR_SYSTEM = CODE_SYSTEM
@@ -324,6 +327,15 @@ def section_task(section, alpha, robustness=()):
                 f"{c['id'].lower()}_chart.png\", replace width(1600)). Give it a clear title and label both axes; use only "
                 "variables that exist; aggregate first when there are many rows. Draw only this chart: no tests, no "
                 "record_result.")
+    if section.get("text"):
+        x, key = section["text"], section["text"]["id"].lower()
+        return (f"Carry out this text analysis on the column {x['variables'][0]} of {x.get('data') or 'analysis_data'}: {x['question']}"
+                + (f" Themes to use: {'; '.join(x['themes'])}." if x.get("themes") else "") + (f" Compare by {x['group_by']}." if x.get("group_by") else "")
+                + "\nUse the technique the researcher names in their instruction. Leave out empty texts first. Import the packages it needs. "
+                "Models may be downloaded, but the texts must stay on this computer: no online services. Use SEED wherever there is "
+                f"randomness.\nSave the main result with save_table as \"{key}_themes\" (or another name starting with \"{key}_\"), typical "
+                f"texts as \"{key}_quotes\", one figure \"{key}_themes\" (a plain matplotlib bar chart of the number of texts per theme, not the package's own plots), and every text with its code in OUT / \"{key}_coded_texts.csv\". "
+                "No hypothesis tests, no record_result.")
     h = section.get("hyp")
     if section.get("robust_only"):
         return (f"The main test of {h['id']} ({h['statement']}; {h['test']}) is already done in the previous section, "
@@ -363,6 +375,8 @@ def focused_plan(plan, section):
         return {"approved_data_preparation": section.get("prep_text", "")}
     if section.get("chart"):
         return {"chart": section["chart"].get("question", ""), "variables_mentioned": section["chart"].get("variables", [])}
+    if section.get("text"):
+        return {k: section["text"].get(k) for k in ("id", "question", "variables", "themes", "n_themes", "group_by")}
     base = {"data_preparation": plan.get("data_preparation", ""), "descriptives": plan.get("descriptives", "")}
     h = section.get("hyp")
     if not h:
@@ -582,7 +596,7 @@ def narrative_part_prompt(part, plan, results_text, tables_text, data_summary, i
 
 def item_text_prompt(item, list_key, tables_text, instructions):
     kind = {"explore": "exploratory", "predictive": "forecast" if item.get("kind") == "forecast" else "predictive",
-            "prescriptive": "prescriptive"}.get(list_key, "descriptive")
+            "prescriptive": "prescriptive", "text": "text"}.get(list_key, "descriptive")
     extra = {
         "exploratory": " These are exploratory findings: say which patterns held up in the confirmation half of the data "
                        "(column 'confirmed'), and that they suggest hypotheses to test on new data rather than prove anything.",
@@ -600,6 +614,10 @@ def item_text_prompt(item, list_key, tables_text, instructions):
                         "these are what would happen only if the causal assumption holds"
                         + ("" if item.get("assumption_accepted") else "; the researcher did NOT accept it, so describe them "
                            "as associations, not effects") + ".",
+        "text": " These are themes in texts: say how the texts were coded, which themes are most common (table _themes, percent of "
+                "texts), how they differ between groups if there is a _by_ table (use p_adjusted), quote one or two typical texts "
+                "word for word if there is a _quotes table, and every check marked 'Check' (table _checks). Say that a person should "
+                "read a sample of the coded texts before relying on the themes.",
         "descriptive": ""}[kind]
     return f"""Interpret this {kind} analysis for the report.
 

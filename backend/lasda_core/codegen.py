@@ -23,14 +23,16 @@ PREPARED = "analysis_data"   # the cleaned dataset Step 3 saves and Step 4 analy
 RESULT_COLUMNS = ["hypothesis_id", "test", "estimate", "std_error", "statistic", "df", "p_value",
                   "ci_lower", "ci_upper", "n", "effect_size", "effect_size_name", "note"]
 
+# Packages that send the data to an outside service: LASDA's promise is that the data stays on this computer
+SENDS_DATA = r"^\s*(?:import|from)\s+(openai|anthropic|litellm|cohere|mistralai|groq|replicate|deep_translator|googletrans|google\.(?:generativeai|genai|cloud))\b"
 # Calls a data analysis never needs; a script containing one is sent back to the model before it runs
 FORBIDDEN = {
     "python": [r"\bsubprocess\b", r"\bos\.(system|remove|unlink|rmdir|removedirs|popen|exec\w*)\b", r"\bshutil\.(rmtree|move)\b",
-               r"\b(requests|urllib|socket|httpx|ftplib|smtplib)\b", r"\beval\(", r"\bexec\(", r"\b__import__\(",
+               r"\b(requests|urllib|socket|httpx|ftplib|smtplib)\b", SENDS_DATA, r"(?<!\.)\beval\(", r"(?<!\.)\bexec\(", r"\b__import__\(",
                r"\.unlink\(", r"\brmtree\b", r"pip install"],
     "r": [r"\bsystem2?\s*\(", r"\bunlink\s*\(", r"\bfile\.remove\s*\(", r"\bdownload\.file\s*\(",
           r"\binstall\.packages\s*\(", r"\burl\s*\(", r"\bshell\s*\("],
-    "stata": [r"^\s*(shell|winexec|erase|rm|rmdir)\b", r"^\s*!", r"\bssc\s+install\b", r"\bnet\s+install\b",
+    "stata": [r"^\s*(shell|winexec|erase|rm|rmdir)\b", r"^\s*!", r"\bnet\s+install\b",
               r"\bcopy\s+https?:"],
     "spss": [r"^\s*(HOST|ERASE|SCRIPT|BEGIN\s+PROGRAM)\b"],
 }

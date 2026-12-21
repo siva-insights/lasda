@@ -1030,7 +1030,7 @@
         <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step4Body">
-        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Qualitative: texts such as interviews or open answers; LASDA does not offer this yet.</span></span></h3>
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Texts such as comments or open answers can be analysed here too: ask in 4.4 for the themes or the sentiment in a column. A separate path for qualitative studies (interviews, documents) comes later.</span></span></h3>
         <select id="analysisType" class="lang-select"><option value="quantitative">Quantitative</option><option value="qualitative" disabled>Qualitative (coming later)</option></select></div>
         <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
@@ -1053,9 +1053,9 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. Your hypotheses (2.2), the kinds of analysis (2.3), the checks (4.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. For themes in texts, name the column and, if you like, how: by a language model on your computer, with RoBERTa, or another technique. Your hypotheses (2.2), the kinds of analysis (2.3), the checks (4.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
           <label for="analysisInstructions">Your instruction (optional)</label>
-          <textarea id="analysisInstructions" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan."></textarea>
+          <textarea id="analysisInstructions" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan.&#10;Find the main themes in the column comment and compare them by plan."></textarea>
           <textarea id="template" hidden aria-hidden="true"></textarea>
           <details class="setup-tip more-settings">
             <summary>More settings (significance level, random seed)</summary>
@@ -1114,6 +1114,9 @@
             <div class="list-title">Prescriptive analysis <span class="hint" style="margin:0">what should we do; what-if scenarios and budget allocation for levers you can change</span></div>
             <div id="prescCards"></div>
             <div class="add-row"><button type="button" id="addPrescBtn">+ Add a what-if analysis</button></div>
+            <div class="list-title">Text analysis <span class="hint" style="margin:0">themes, sentiment or your own codes in comments and open answers</span></div>
+            <div id="textCards"></div>
+            <div class="add-row"><button type="button" id="addTextBtn">+ Add a text analysis</button></div>
             <div class="list-title">Charts <span class="hint" style="margin:0">the charts you asked for; drawn by the code model with the analysis</span></div>
             <div id="chartCards"></div>
             <div class="add-row"><button type="button" id="addChartBtn">+ Add a chart</button></div>
@@ -1468,7 +1471,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 42;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 43;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -2070,8 +2073,14 @@
         <button type="button" class="btn-ghost btn-sm push" data-remove>Remove</button></div>
       ${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}
       <div class="grid-2">
-        <div class="span-2"><label>${kind === "charts" ? "The chart, in plain words" : "Question"}</label><input type="text" data-f="question" value="${val("question")}"></div>
-        ${kind === "charts" ? "" : kind === "predictive" ? `
+        ${kind === "text" ? `<input type="hidden" data-f="model" value="${val("model")}">` : ""}<div class="span-2"><label>${kind === "charts" ? "The chart, in plain words" : "Question"}</label><input type="text" data-f="question" value="${val("question")}"></div>
+        ${kind === "charts" ? "" : kind === "text" ? `
+        <div><label>Column with the texts</label><input type="text" data-f="variables" value="${val("variables")}" placeholder="comment"></div>
+        <div><label>How to code ${tip("Language model: a model on your computer drafts a codebook from a sample of the texts and codes every text with it. RoBERTa: a text classifier; with your own themes it judges which fit, without them it groups texts with a similar meaning. Topic model: word patterns, the fastest. Own code: any other technique you name, written by the code model. The texts never leave your computer.", "the ways to code texts", "are")}</label><select data-f="method">${Object.entries(TEXT_METHOD).map(([v, l]) => `<option value="${v}" ${x.method === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="span-2"><label>Your themes <span class="muted">(optional, one per line, "theme: when it applies"; empty: LASDA finds them)</span></label><textarea data-f="themes" style="min-height:56px" placeholder="Delivery: speed, damage or address of a delivery&#10;Price">${esc((x.themes || []).join("\n"))}</textarea></div>
+        <div><label>Number of themes <span class="muted">(optional)</span></label><input type="number" data-f="n_themes" min="2" max="30" value="${x.n_themes || ""}" placeholder="auto"></div>
+        <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
+        <div class="span-2"><label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:500"><input type="checkbox" data-f="several" ${x.several === false ? "" : "checked"}> A text can have several themes</label></div>` : kind === "predictive" ? `
         <div><label>Kind</label><select data-f="kind"><option value="predict" ${x.kind !== "forecast" ? "selected" : ""}>Prediction model (new cases from predictors)</option><option value="forecast" ${x.kind === "forecast" ? "selected" : ""}>Forecast (an outcome over time)</option></select></div>
         <div><label>Outcome</label><input type="text" data-f="outcome" value="${val("outcome")}"></div>
         <div><label data-only="predict">Time order (optional) ${tip("If cases happen over time, give the date: the model is then tested on the latest cases, so it never learns from the future.", "time order")}</label><label data-only="forecast">Date or time variable</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="date variable"></div>
@@ -2088,7 +2097,7 @@
         <div class="span-2 note" style="margin:0"><label style="display:flex;gap:8px;align-items:flex-start;margin:0;font-weight:500"><input type="checkbox" data-f="assumption_accepted" ${x.assumption_accepted ? "checked" : ""} style="margin-top:3px">
           <span>I accept the causal assumption ${tip("A model of past data shows what went together, not what causes what. Reading the scenarios as 'what would happen' is right only if the levers really cause the outcome and the controls include every other cause linked to the levers.", "the causal assumption")}: changing the levers changes the outcome, and the controls cover the other causes that also relate to the levers. <span class="muted">Without it, LASDA reports the numbers as associations, not effects.</span></span></label></div>` : `
         <div class="span-2"><label>Variables (comma separated)</label><input type="text" data-f="variables" value="${val("variables")}"></div>`}
-        ${kind === "predictive" || kind === "prescriptive" || kind === "charts" ? "" : kind === "descriptive" ? `
+        ${["predictive", "prescriptive", "charts", "text"].includes(kind) ? "" : kind === "descriptive" ? `
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
         <div><label>Trend over</label><input type="text" data-f="time_var" value="${val("time_var")}" placeholder="optional date or year"></div>` : `
         <div><label>Kind of pattern</label><select data-f="kind">${[["associations", "Strongest associations"], ["segments", "Segments (clusters)"], ["anomalies", "Unusual cases"], ["drivers", "Top drivers of an outcome"]]
@@ -2114,6 +2123,8 @@
         c.dataset.kind === "descriptive" ? { group_by: f("group_by").trim(), time_var: f("time_var").trim() }
           : c.dataset.kind === "predictive" ? { kind: f("kind"), outcome: f("outcome").trim(), time_var: f("time_var").trim(),
               horizon: f("horizon") ? Number(f("horizon")) : null, agg: f("agg") || "sum" }
+          : c.dataset.kind === "text" ? { method: f("method"), model: f("model"), themes: f("themes").split("\n").map((t) => t.trim()).filter(Boolean),
+              n_themes: f("n_themes") ? Number(f("n_themes")) : null, group_by: f("group_by").trim(), several: f("several") }
           : c.dataset.kind === "prescriptive" ? { outcome: f("outcome").trim(), goal: f("goal"), controls: split(f("controls")),
               scenarios: f("scenarios"), costs: f("costs"), bounds: f("bounds"), budget: f("budget") === "" ? null : Number(f("budget")),
               assumption_accepted: f("assumption_accepted") }
@@ -2132,6 +2143,7 @@
     $("#explCards").innerHTML = ""; (plan.explore || []).forEach((x) => $("#explCards").appendChild(itemCard(x, "explore")));
     $("#predCards").innerHTML = ""; (plan.predictive || []).forEach((x) => $("#predCards").appendChild(itemCard(x, "predictive")));
     $("#prescCards").innerHTML = ""; (plan.prescriptive || []).forEach((x) => $("#prescCards").appendChild(itemCard(x, "prescriptive")));
+    $("#textCards").innerHTML = ""; (plan.text || []).forEach((x) => $("#textCards").appendChild(itemCard(x, "text")));
     $("#chartCards").innerHTML = ""; (plan.charts || []).forEach((x) => $("#chartCards").appendChild(itemCard(x, "charts")));
     S.figures = plan.figures || [];
     S.notes = plan.notes || [];
@@ -2154,6 +2166,7 @@
     return j.result;
   }
   // The planned analyses as one checklist; each row mirrors (and ticks) the Include box of its detail card
+  const TEXT_METHOD = { llm: "Language model on this computer", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", custom: "Own code (another technique)" };
   const EXPLORE_LABEL = { associations: "Strongest associations", segments: "Segments (clusters)", anomalies: "Unusual cases", drivers: "Top drivers" };
   // Every planned item in plain words, read from the detail cards (the cards are the plan the code is written from)
   function planItems() {
@@ -2177,6 +2190,12 @@
       : `Prediction model for ${q(c, "outcome") || "the outcome"} from ${and(q(c, "variables")) || "the other variables"}, scored on cases it has not seen against a simple baseline.`));
     document.querySelectorAll("#prescCards .item-card").forEach((c) => add(c, q(c, "question") || "What-if analysis",
       `What-if: how ${q(c, "outcome") || "the outcome"} changes when ${and(q(c, "variables")) || "the levers"} change (to ${q(c, "goal") === "min" ? "lower" : "raise"} it)${q(c, "budget") ? `, and the best use of a budget of ${q(c, "budget")}` : ""}.`));
+    document.querySelectorAll("#textCards .item-card").forEach((c) => {   // these words are also what LASDA reads the method from when you edit the text
+      const how = { llm: `Coded by a language model on this computer${q(c, "model") ? ` (${q(c, "model")})` : ""}`, classifier: `Coded by a RoBERTa classifier${q(c, "model") ? ` (${q(c, "model")})` : ""}`,
+        topics: "Found with a topic model", custom: "With code written for this request" }[q(c, "method")] || "Coded";
+      const own = q(c, "themes").split("\n").map((t) => t.trim()).filter(Boolean).join("; ");
+      add(c, q(c, "question") || "Find themes in the texts", `${how} in the column ${q(c, "variables") || "with the texts"}${q(c, "group_by") ? `, compared by ${q(c, "group_by")}` : ""}.${own ? ` Themes: ${own}.` : q(c, "n_themes") ? ` Find ${q(c, "n_themes")} themes.` : ""}${c.querySelector('[data-f="several"]').checked ? "" : " One theme per text."}`);
+    });
     document.querySelectorAll("#chartCards .item-card").forEach((c) => add(c, `Chart: ${q(c, "question") || "a chart"}`, ""));
     return rows;
   }
@@ -2264,8 +2283,8 @@
 
   function showWarnings(w) {
     const lang = (document.querySelector('input[name="language"]:checked') || {}).value;
-    if (lang === "stata" && $("#predCards").children.length + $("#descCards").children.length + $("#explCards").children.length + $("#prescCards").children.length)
-      w = w.concat(["Descriptive, explore, predictive and prescriptive items run in Python, R or SPSS; with Stata they are skipped."]);
+    if (lang === "stata" && $("#predCards").children.length + $("#descCards").children.length + $("#explCards").children.length + $("#prescCards").children.length + $("#textCards").children.length)
+      w = w.concat(["Descriptive, explore, predictive, prescriptive and text items do not run in Stata; they are skipped."]);
     const el = $("#planWarnings");
     el.hidden = !w.length;
     el.innerHTML = w.length ? "<b>Check before approving:</b><br>" + w.map(esc).join("<br>") : "";
@@ -2275,7 +2294,7 @@
     return {
       title: $("#planTitle").value, data_preparation: $("#planPrep").value, descriptives: $("#planDesc").value,
       figures: S.figures || [],
-      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"), prescriptive: readItems("prescCards"), charts: readItems("chartCards"),
+      descriptive: readItems("descCards"), explore: readItems("explCards"), predictive: readItems("predCards"), prescriptive: readItems("prescCards"), text: readItems("textCards"), charts: readItems("chartCards"),
       hypotheses: [...document.querySelectorAll(".hyp-card")].map((c) => {
         const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el.type === "checkbox" ? el.checked : el.value; };
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
@@ -3132,11 +3151,12 @@
     $("#hypCards").appendChild(hypCard({ id: "H" + n, statement: "", dependent_variable: "", independent_variables: [], controls: [], test: "", expected_direction: "positive" }));
     planChanged();
   };
-  ["addDescBtn", "addExplBtn", "addPredBtn", "addPrescBtn", "addChartBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
+  ["addTextBtn", "addDescBtn", "addExplBtn", "addPredBtn", "addPrescBtn", "addChartBtn", "addHypBtn"].forEach((id) => $("#" + id).addEventListener("click", () => setTimeout(planChanged)));
   $("#addDescBtn").onclick = () => $("#descCards").appendChild(itemCard({ id: "D" + ($("#descCards").children.length + 1), variables: [] }, "descriptive"));
   $("#addPredBtn").onclick = () => $("#predCards").appendChild(itemCard({ id: "P" + ($("#predCards").children.length + 1), variables: [] }, "predictive"));
   $("#addChartBtn").onclick = () => $("#chartCards").appendChild(itemCard({ id: "C" + ($("#chartCards").children.length + 1), question: "", variables: [] }, "charts"));
   $("#addPrescBtn").onclick = () => $("#prescCards").appendChild(itemCard({ id: "R" + ($("#prescCards").children.length + 1), variables: [], controls: [], scenarios: [] }, "prescriptive"));
+  $("#addTextBtn").onclick = () => $("#textCards").appendChild(itemCard({ id: "T" + ($("#textCards").children.length + 1), variables: [], method: "topics", question: "Which themes are there in the texts?" }, "text"));
   $("#addExplBtn").onclick = () => $("#explCards").appendChild(itemCard({ id: "E" + ($("#explCards").children.length + 1), variables: [], kind: "associations" }, "explore"));
   $("#recheckBtn").onclick = () => recheck().catch((e) => setNote($("#planNote"), e.message, "error"));
   $("#approveBtn").onclick = approve;

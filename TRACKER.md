@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-19 (steps open one at a time; Download Config in Steps 3-6; merging only when the instruction says so)
+Last updated: 2026-12-21 (text analysis in Step 4; extra packages are downloaded)
 
 ## Where things stand
 
@@ -25,7 +25,20 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (steps that open and close, Download Config, no merge tick box)
+## Done in the last block (themes in texts, extra packages)
+
+- Siva: the prompts said "do not install anything". Now: import what the task needs, LASDA downloads the relevant package (Python, R; Stata
+  `ssc install`). Well-known ones by themselves, others only if named in the instruction; core packages stay pinned (`packages.py`).
+- Siva: themes in texts under Quantitative, same steps, replicable code: `text` items T1.. (`texts.py`, `lasda_text`): local language model,
+  RoBERTa, topic model, or own code (BERTopic, ...). 4.1 Qualitative stays "coming later" (interviews, documents).
+- Checked with real models on 158 made-up comments with 4 known themes: gemma4:e2b refine 11 s, coding about 40 s, report 12 s, kappa 0.72;
+  roberta-base-zeroshot precision 0.98 to 1.00, recall 0.84 to 0.87; BERTopic by qwen2.5-coder:7b 143 s with downloads.
+- Learned: small models loop on nested JSON lists (blanks until cut off): one key per text.
+- Also: "Also:" lines and charts the user did not ask for are dropped or only suggested; a chart or text part that filters the data works on
+  its own copy; free-text values are no longer in the data description unless example rows are allowed. API_LEVEL = 43. 181 tests.
+- Not built: coding texts with a cloud model (texts would leave the computer; Siva to decide).
+
+## Block before (steps that open and close, Download Config, no merge tick box)
 
 - Siva: no tick box for merging: the instruction decides. Not asked for = not merged; 4.5 says what is left out and the sentence to
   add. The model's own suggestions that would need a merge are dropped. (Replaces the tick box of the block below.)

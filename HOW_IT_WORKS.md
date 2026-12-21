@@ -81,6 +81,19 @@ left out (`waiting`) and a warning gives the sentence to add (`how_to_ask`). A m
 variables can be put under each other (`source_file`). `/analysis/check-plan` redoes this on approval. The tables are in
 `data_preparation/output/`, one CSV each.
 
+**Text analysis (Step 4).** `texts.py` (rules, no model) decides from the researcher's words whether texts are to be analysed, which
+column, which method and which themes; the plan's `text` items (T1, ...) run through `lasda_text` in the tested library. *Language model*:
+a local model drafts a codebook from up to 100 texts, codes every text in batches of 10, and codes 50 texts a second time (Cohen's kappa).
+*RoBERTa*: with themes, `roberta-base-zeroshot` judges each theme for each text; for sentiment a sentiment model; without themes, texts are
+grouped by meaning. *Topic model*: TF-IDF and NMF, the number of topics by coherence. *Own code*: any technique the researcher names, written by
+the code model. The codes are kept in `analysis/text_coding/T1.json` (hashes, no texts), so the script gives the same codes again without a
+model; delete the file to code anew. Texts never leave the computer: a cloud model writing the report gets no quotes, only counts, and the
+coded texts are never in the zip.
+
+**Packages.** `packages.py` reads the imports of the code before it runs and installs what is missing (uv for Python, CRAN for R). Well-known
+packages install by themselves; others only if the researcher's instruction names them, because models sometimes invent package names.
+LASDA's own packages keep their versions. Packages that send data to an online service are refused.
+
 **Thinking (Step 1).** `llm.thinking` asks which settings a model offers (Ollama: `/api/show`; Claude: its effort levels); the
 page shows a slider only then, and the choice goes with every call (`LLMConfig.think`). The default is the model's own.
 Test and warm-up calls use the least. After a page reload, the page offers
@@ -98,6 +111,8 @@ Test and warm-up calls use the least. After a page reload, the page offers
 | `lasda_core/codegen.py` | The fixed script parts LASDA writes itself (data loading, `save_table`, `record_result`), running scripts in each language |
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
 | `lasda_core/combine.py` | Several data files: which file each analysis uses, and the merges offered to the researcher |
+| `lasda_core/texts.py` | Text analysis: when it is asked for, the column, method and themes |
+| `lasda_core/packages.py` | Extra packages: found in the code, downloaded before it runs |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |
 | `lasda_core/library/lasda_tests.py` and `.R` | LASDA's tested statistics library (tests, describe, explore, predict, forecast, prescribe), the same in Python and R |
 | `lasda_core/dashboard.py` | Step 6: dashboard plan, checks, dashboard.py, build |
@@ -156,6 +171,11 @@ The cleaned CSV links Step 3 to Step 4, so each step can use a different languag
 - **Does LASDA merge my files?** Only if your instruction says so (4.4), e.g. "Merge purchases.csv into customers.csv by
   customer_id". Without that, an analysis that needs both files is left out and 4.5 tells you what to write. You can also
   merge and clean files in Step 3. With Stata, merge in Step 3.
+- **Can LASDA find themes in comments or open answers?** Yes, in Step 4 under Quantitative: write in 4.4 e.g. "Find the main themes in
+  the column comment, coded by a language model, and compare them by plan", "Code the comments with RoBERTa. Themes: price, delivery" or
+  "Sentiment of the reviews". It runs in Python on your computer. The first use of RoBERTa downloads about 1 GB (packages and model).
+- **Can the code use other packages?** Yes. LASDA downloads well-known Python and R packages when the code needs them; for a less known one,
+  name it in your instruction.
 - **How do I save my inputs and go on later?** Click Download Config (bottom right of Steps 3 to 6): a Word file with everything you
   entered, the refined instructions and edited prompts included. Load Config in Step 2 fills it all in again.
 - **Can I trust the results?** Language models can make mistakes. You are responsible for testing the code and checking

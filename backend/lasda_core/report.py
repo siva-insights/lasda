@@ -401,7 +401,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         if items_text.get(x["id"]):
             _para(doc, items_text[x["id"]], allowed, flagged)
         key = x["id"].lower() + "_"
-        first = ("test", "models", "forecast", "scenarios", "optimum", "importance", "checks", "model")   # the answer first
+        first = ("themes", "quotes", "test", "models", "forecast", "scenarios", "optimum", "importance", "checks", "model")   # the answer first
         mine = sorted((t for t in tables if t["name"].lower().startswith(key)),
                       key=lambda t: (first.index(t["name"].lower()[len(key):]) if t["name"].lower()[len(key):] in first else 9, t["name"]))
         for t in mine:
@@ -479,6 +479,15 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         for x in meta["charts"]:
             if x.get("enabled", True):
                 show_item(x, False)
+    if [x for x in meta.get("text") or [] if x.get("enabled", True)]:
+        _heading(doc, "Themes in the texts (qualitative)", level=2)
+        how = {"llm": "A language model on the researcher's computer drafted a codebook from a sample of the texts (or used the themes the "
+                      "researcher named) and then coded every text with it; a sample was coded a second time to see whether the codes agree.",
+               "classifier": "A RoBERTa model on the researcher's computer coded the texts.", "topics": "Topics were found in word patterns (TF-IDF, NMF).",
+               "custom": "The code for this analysis was written for the researcher's request."}
+        for x in meta["text"]:
+            show_item(x, False, how.get(x.get("method"), "") + (f" Model: {x['model']}." if x.get("model") else "")
+                      + " Automatic coding makes mistakes: read a sample of the coded texts, and check that no quote identifies a person.")
     if meta.get("explore"):
         _heading(doc, "Exploratory patterns (no hypothesis)", level=2)
         for x in meta["explore"]:
