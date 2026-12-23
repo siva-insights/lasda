@@ -1513,7 +1513,7 @@ def _ask_model(model, system, prompt, schema, options, length=2500):
             "options": {"temperature": 0, "seed": SEED, "num_predict": length, **{k: v for k, v in options.items() if k == "num_ctx" and v}}}
     if options.get("think") is not None:
         body["think"] = options["think"]
-    url = os.environ.get("LASDA_OLLAMA_URL", "http://localhost:11434") + "/api/chat"
+    url = os.environ.get("LASDA_OLLAMA_URL", "http://127.0.0.1:11434") + "/api/chat"
     for again in (True, False):
         try:
             with request.urlopen(request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=900) as r:

@@ -1768,11 +1768,16 @@
 
   // ---------- Step 2 ----------
   const size = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
-  async function browse() {
+  async function browse() {   // the helper opens the folder window; the page waits for it and says so
+    const buttons = [$("#browseBtn"), $("#scanBtn")];
+    buttons.forEach((b) => { b.disabled = true; });
+    setNote($("#dataNote"), "A folder window has opened: choose your data folder there. Can't see it? It may be behind this browser window; look for it in the taskbar.", "progress");
     try {
       const d = await api("/browse-folder", {});
+      setNote($("#dataNote"), "");
       if (d.path) { $("#folder").value = d.path; persist(); scan(); }
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+    buttons.forEach((b) => { b.disabled = false; });
   }
   async function scan() {
     const folder = $("#folder").value.trim();

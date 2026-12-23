@@ -6,7 +6,8 @@ from pathlib import Path
 
 LASDA_VERSION = "0.1.0"
 PORT = int(os.environ.get("LASDA_PORT", "8765"))
-OLLAMA_URL = os.environ.get("LASDA_OLLAMA_URL", "http://localhost:11434")
+# 127.0.0.1, not "localhost": on Windows "localhost" is tried as IPv6 first, and each call then waits about 2 s before it falls back
+OLLAMA_URL = os.environ.get("LASDA_OLLAMA_URL", "http://127.0.0.1:11434")
 
 # Everything LASDA installs or keeps lives here (the managed Python, uv, job logs)
 APP_DIR = Path(os.environ.get("LASDA_HOME", Path.home() / ".lasda"))

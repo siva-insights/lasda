@@ -196,14 +196,37 @@ def thinking(provider, model):
     if provider != "ollama" or not model:
         return none
     if model not in _THINKING:
-        try:
-            d = requests.post(f"{OLLAMA_URL}/api/show", json={"model": model}, timeout=10).json()
-        except (requests.RequestException, ValueError):
+        d = show(model)
+        if not d:
             return none
         t = d.get("thinking") or {}
         values = t.get("values") or ([False, True] if "thinking" in (d.get("capabilities") or []) else [])
         _THINKING[model] = {"values": values if len(values) > 1 else [], "default": t.get("default", values[-1] if values else None)}
     return _THINKING[model]
+
+
+_SHOWN = {}
+
+
+def show(model):
+    """What Ollama says about an installed model (asked once per model: on some computers each answer takes a while)."""
+    if model not in _SHOWN:
+        try:
+            r = requests.post(f"{OLLAMA_URL}/api/show", json={"model": model}, timeout=10)
+            if getattr(r, "ok", True) is False:
+                return {}
+            _SHOWN[model] = r.json()
+        except (requests.RequestException, ValueError):
+            return {}
+    return _SHOWN[model]
+
+
+def models_detail(names):
+    """{"sizes": {model: billions of parameters}, "thinking": {model: settings}} for the installed models, asked side by side."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max(1, min(8, len(names)))) as pool:
+        got = list(pool.map(lambda m: (model_size_b(m), thinking("ollama", m)), names))
+    return {"sizes": {m: g[0] for m, g in zip(names, got)}, "thinking": {m: g[1] for m, g in zip(names, got)}}
 
 
 _WINDOW = {}                # model -> the context window it is loaded with
@@ -348,8 +371,7 @@ def ollama_models_detail():
 def model_size_b(model):
     """Approximate size in billions of parameters, from Ollama's details or the model name (e.g. qwen3:8b, gemma4:e2b)."""
     try:
-        r = requests.post(f"{OLLAMA_URL}/api/show", json={"model": model}, timeout=5)
-        ps = ((r.json().get("details") or {}).get("parameter_size") or "") if r.ok else ""
+        ps = (show(model).get("details") or {}).get("parameter_size") or ""
         m = re.match(r"([0-9.]+)\s*([BM])", ps)
         if m:
             return round(float(m.group(1)) / (1000 if m.group(2) == "M" else 1), 1)

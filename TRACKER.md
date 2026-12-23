@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-21 (text analysis in Step 4, local or cloud; extra packages are downloaded)
+Last updated: 2026-12-23 (Windows: slow model list, Browse window behind the browser)
 
 ## Where things stand
 
@@ -25,7 +25,16 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (themes in texts, extra packages)
+## Done in the last block (Windows: model list, Browse)
+
+- Siva tested on Windows: the installed models showed late, and the page "got stuck" on Browse.
+  Model list: the helper asked Ollama at "localhost" (Windows tries IPv6 first and waits about 2 s per call) and twice per model, one after
+  another. Now 127.0.0.1, one /api/show per model (kept), all at once: 6 models with a 1.5 s answer each, 18 s -> 1.5 s.
+  Browse: the PowerShell folder dialog could open behind the browser while the page waited without a word. Now its owner is a shown,
+  invisible, always-on-top window, the page says where to look, and the path comes back as UTF-8. Not yet checked on Windows by me.
+- Seen once: two forecast tests crashed (signal 11) when all test files ran at the same time; they pass alone. Watch it.
+
+## Block before (themes in texts, extra packages)
 
 - Siva: the prompts said "do not install anything". Now: import what the task needs, LASDA downloads the relevant package (Python, R; Stata
   `ssc install`). Well-known ones by themselves, others only if named in the instruction; core packages stay pinned (`packages.py`).

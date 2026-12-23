@@ -288,8 +288,7 @@ def ollama_models():
     running, installed = llm.ollama_status()
     return {"running": running, "installed": installed, "ollama_installed": running or llm.ollama_installed(),
             "recommended": llm.recommended_models(),
-            "sizes": {m: llm.model_size_b(m) for m in installed},
-            "thinking": {m: llm.thinking("ollama", m) for m in installed}}
+            **llm.models_detail(installed)}
 
 
 class PullRequest(BaseModel):
@@ -352,11 +351,16 @@ def browse_folder():
             r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose the data folder for LASDA")'],
                                capture_output=True, text=True, timeout=600)
         elif IS_WINDOWS:
-            ps = ("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                  "$f.Description = 'Choose the data folder for LASDA'; "
-                  "if ($f.ShowDialog((New-Object System.Windows.Forms.Form -Property @{TopMost=$true})) -eq 'OK') { $f.SelectedPath }")
+            # The helper runs in the background, so Windows may open the dialog behind the browser. Its owner is an invisible window
+            # that stays on top, so the dialog shows on top too. The path comes back as UTF-8 (folder names with accents or Chinese).
+            ps = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; "
+                  "[System.Windows.Forms.Application]::EnableVisualStyles(); "
+                  "$o = New-Object System.Windows.Forms.Form -Property @{TopMost=$true; ShowInTaskbar=$false; Opacity=0; "
+                  "FormBorderStyle='None'; StartPosition='CenterScreen'}; $o.Show(); $o.Activate(); "
+                  "$f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = 'Choose the data folder for LASDA'; "
+                  "$f.ShowNewFolderButton = $false; if ($f.ShowDialog($o) -eq 'OK') { $f.SelectedPath }; $o.Close()")
             r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
-                               timeout=600, **_no_window())
+                               encoding="utf-8", errors="replace", timeout=600, **_no_window())
         else:
             r = subprocess.run(["zenity", "--file-selection", "--directory"], capture_output=True, text=True, timeout=600)
     except Exception as e:
