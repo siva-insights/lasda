@@ -24,15 +24,15 @@ SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves
 
 The helper is a small app with its own window (same design and logo as the page). It shows that it is open and
 running, what it is doing, its components (Ollama, which it starts by itself; LASDA's own Python, which it installs
-by itself once, about 290 MB; R; Stata) and your local models: a recommended **code model** and **writing model** for
-this computer's memory, with install and delete. It checks GitHub for new builds and, unless switched off, updates
+by itself once, about 290 MB; R; Stata) and your local models: install any Ollama model by name, and delete it. It checks GitHub for new builds and, unless switched off, updates
 itself when no analysis is running (as the OLSEDG Helper does); the page shows the update status at the top right.
 
 ## How it works
 
-1. **LLM Setup.** Install the LASDA Helper and choose local or cloud models: a light, accurate **code model** (writes
-   and fixes code) and an **interpretation model** with good maths and statistics (plans, reviews and interprets; it
-   never changes approved code, it only flags problems). Click Validate setup.
+1. **LLM Setup.** Install the LASDA Helper and choose local or cloud. **Local:** one model on your computer does every step
+   (refines your instructions, writes and fixes the code, codes texts, writes the report). **Cloud:** a **code model** (writes and
+   fixes code) and an **interpretation model** (plans, reviews and interprets). A model never changes approved code; it only flags
+   problems. Click Validate setup.
 2. **Data & hypotheses.** 2.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
    CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; every sheet, see Preview), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**

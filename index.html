@@ -785,18 +785,11 @@
           <div id="localBox" style="margin-top:16px">
             <div class="grid-2">
               <div>
-                <label for="localModel">Code model <span class="tooltip" tabindex="0" role="button" aria-label="What is the code model?">?<span class="tooltip-text" role="tooltip">Writes the analysis code and fixes it when a test run fails. A smaller, fast model works.</span></span></label>
+                <label for="localModel">Model <span class="tooltip" tabindex="0" role="button" aria-label="What does the model do?">?<span class="tooltip-text" role="tooltip">One model on this computer does every step: it refines your instructions, writes and fixes the code, codes texts and writes the report. It never changes your approved code; it flags problems.</span></span></label>
                 <select id="localModel"></select>
-                <p class="hint" style="margin-top:6px">Writes and fixes all the code (preprocessing, analysis, charts). Light and accurate.</p>
-              </div>
-              <div>
-                <label for="localWriter">Interpretation model <span class="tooltip" tabindex="0" role="button" aria-label="What is the interpretation model?">?<span class="tooltip-text" role="tooltip">Plans the analysis, checks the code against the plan and writes the report text. Pick one that is good at statistics. It never changes the code; it only points out problems.</span></span></label>
-                <select id="localWriter"></select>
-                <p class="hint" style="margin-top:6px">Plans, reviews and interprets: needs good maths and statistics. It never changes your approved code; it flags problems.</p>
               </div>
             </div>
             <p id="localModelInfo" class="hint"></p>
-            <div id="sizeWarning" class="note is-warn" hidden></div>
           </div>
 
           <div id="cloudBox" style="margin-top:16px" hidden>
@@ -1483,7 +1476,7 @@
   function persist() {
     const keep = {
       mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), overwrite: $("#overwrite").checked, prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
-      localWriter: $("#localWriter").value || saved.localWriter, provider: $("#cloudProvider").value,
+      provider: $("#cloudProvider").value,
       think: saved.think, cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
       analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
@@ -1628,7 +1621,7 @@
 
   // ---------- Step 1 ----------
   // Thinking: shown under a model that offers a choice (the helper asks Ollama; Claude has five levels). Two stops are off and on.
-  const THINK_FOR = ["localModel", "localWriter", "cloudModel", "cloudWriter"];
+  const THINK_FOR = ["localModel", "cloudModel", "cloudWriter"];
   const thinkWord = (v) => v === true ? "On" : v === false ? "Off" : v === "xhigh" ? "Extra high" : v[0].toUpperCase() + v.slice(1);
   THINK_FOR.forEach((id) => {
     document.getElementById(id).insertAdjacentHTML("afterend", `<div class="think" id="${id}Think" hidden><label for="${id}ThinkAt">Thinking</label>
@@ -1658,7 +1651,7 @@
     return { provider: $("#cloudProvider").value, model: $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudModel") };
   }
   function writerConfig() {   // the writing model (plan and report text)
-    if (radio("mode") === "local") return { provider: "ollama", model: $("#localWriter").value || $("#localModel").value, think: thinkOf("localWriter") };
+    if (radio("mode") === "local") return llmConfig();   // one local model does every step
     return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudWriter") };
   }
   // Installed models only, as in SEDG; models are installed in the LASDA Helper app
@@ -1667,36 +1660,22 @@
     const refresh = ' <a href="#" id="refreshModels">Refresh list</a>';
     try {
       const d = await api("/ollama/models");
-      const rec = d.recommended;
       const fill = (sel, want, prefer) => {
         sel.innerHTML = d.installed.length ? d.installed.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("") : '<option value="">No models installed</option>';
         const pick = [want, prefer].find((m) => m && d.installed.includes(m)) || d.installed[0] || "";
         sel.value = pick;
       };
       S.modelSizes = d.sizes || {};
-      fill($("#localModel"), $("#localModel").value || saved.localModel, rec.code.name);
-      fill($("#localWriter"), $("#localWriter").value || saved.localWriter, d.installed.includes(rec.writing.name) ? rec.writing.name : $("#localModel").value);
-      S.thinkLocal = d.thinking || {}; showThinking("localModel"); showThinking("localWriter");
-      const pair = `Recommended for this computer (${rec.memory_gb} GB): <span class="token">${esc(rec.code.name)}</span> for code and <span class="token">${esc(rec.writing.name)}</span> for interpretation.`;
+      fill($("#localModel"), $("#localModel").value || saved.localModel);
+      S.thinkLocal = d.thinking || {}; showThinking("localModel");
       info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
-        : !d.installed.length ? "No models are installed yet. Install them in the LASDA Helper app (LLM Models). " + pair + refresh
-        : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (LLM Models). ` + pair + refresh);
+        : !d.installed.length ? "No models are installed yet. Install one in the LASDA Helper app (LLM Models)." + refresh
+        : `${d.installed.length} model${d.installed.length === 1 ? "" : "s"} installed on this computer. Install more in the LASDA Helper app (LLM Models).` + refresh);
       if (fromLink) invalidate();
-      sizeWarning();
       persist();
     } catch (e) {
       info.innerHTML = "Open the LASDA Helper to see the models installed on this computer." + refresh;
     }
-  }
-  // Small local models are slow (many repair rounds) and weaker at statistics: say so before the user starts
-  function sizeWarning() {
-    const small = [["#localModel", "code"], ["#localWriter", "interpretation"]]
-      .map(([id, role]) => [ $(id).value, role, (S.modelSizes || {})[$(id).value] ])
-      .filter(([m, , b]) => m && b && b < 6.5);
-    const el = $("#sizeWarning");
-    el.hidden = !small.length || radio("mode") !== "local";
-    el.textContent = small.map(([m, role, b]) => `${m} (about ${b}B parameters) is small for the ${role} model.`).join(" ") +
-      " Expect slower runs (more repair rounds) and weaker plans and interpretation; about 7B or larger works much better.";
   }
   async function loadCloudModels() {
     const key = $("#apiKey").value.trim(), provider = $("#cloudProvider").value;
@@ -2068,7 +2047,7 @@
         ${kind === "text" ? `<input type="hidden" data-f="model" value="${val("model")}"><input type="hidden" data-f="provider" value="${val("provider")}">` : ""}<div class="span-2"><label>${kind === "charts" ? "The chart, in plain words" : "Question"}</label><input type="text" data-f="question" value="${val("question")}"></div>
         ${kind === "charts" ? "" : kind === "text" ? `
         <div><label>Column with the texts</label><input type="text" data-f="variables" value="${val("variables")}" placeholder="comment"></div>
-        <div><label>How to code ${tip("Language model: your interpretation model (Step 1) drafts a codebook from a sample of the texts and codes every text with it. A local model reads them on your computer; a cloud model gets the texts of this column. RoBERTa: a text classifier; with your own themes it judges which fit, without them it groups texts with a similar meaning. Topic model: word patterns, the fastest. Own code: any other technique you name, written by the code model. RoBERTa, topic model and own code run on your computer.", "the ways to code texts", "are")}</label><select data-f="method">${Object.entries(TEXT_METHOD).map(([v, l]) => `<option value="${v}" ${x.method === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div><label>How to code ${tip("Language model: the model chosen in Step 1 drafts a codebook from a sample of the texts and codes every text with it. A local model reads them on your computer; a cloud model gets the texts of this column. RoBERTa: a text classifier; with your own themes it judges which fit, without them it groups texts with a similar meaning. Topic model: word patterns, the fastest. Own code: any other technique you name, written by the code model. RoBERTa, topic model and own code run on your computer.", "the ways to code texts", "are")}</label><select data-f="method">${Object.entries(TEXT_METHOD).map(([v, l]) => `<option value="${v}" ${x.method === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div class="span-2"><label>Your themes <span class="muted">(optional, one per line, "theme: when it applies"; empty: LASDA finds them)</span></label><textarea data-f="themes" style="min-height:56px" placeholder="Delivery: speed, damage or address of a delivery&#10;Price">${esc((x.themes || []).join("\n"))}</textarea></div>
         <div><label>Number of themes <span class="muted">(optional)</span></label><input type="number" data-f="n_themes" min="2" max="30" value="${x.n_themes || ""}" placeholder="auto"></div>
         <div><label>Compare groups of</label><input type="text" data-f="group_by" value="${val("group_by")}" placeholder="optional"></div>
@@ -2163,7 +2142,7 @@
   }
   // The planned analyses as one checklist; each row mirrors (and ticks) the Include box of its detail card
   const PROVIDER_NAME = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google", openrouter: "OpenRouter" };
-  const TEXT_METHOD = { llm: "Language model (your interpretation model)", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", lda: "LDA topic model", custom: "Own code (another technique)" };
+  const TEXT_METHOD = { llm: "Language model (the one chosen in Step 1)", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", lda: "LDA topic model", custom: "Own code (another technique)" };
   const EXPLORE_LABEL = { associations: "Strongest associations", segments: "Segments (clusters)", anomalies: "Unusual cases", drivers: "Top drivers" };
   // Every planned item in plain words, read from the detail cards (the cards are the plan the code is written from)
   function planItems() {
@@ -2373,7 +2352,7 @@
   async function ready(needs) {
     if (needs.data && !S.profile) { alert("First choose your data: in Step 2 paste or browse to the folder, then tick Use for the files to work with."); go(2); return false; }
     if (needs.llm && !S.validated) {
-      await validate();   // the models chosen in Step 1 (or the recommended ones) are checked now
+      await validate();   // the models chosen in Step 1 are checked now
       if (!S.validated) { alert("The model setup is not ready yet: see the checks in Step 1."); go(1); return false; }
     }
     return true;
@@ -3111,8 +3090,7 @@
     if (e.target.name === "language" || e.target.name === "prepLanguage") languageChanged(e.target.name);
     if (e.target.id === "stataPath") checkLanguage("language", "analysis");
     if (e.target.id === "prepStataPath") checkLanguage("prepLanguage", "prep");
-    if (["localModel", "localWriter", "cloudProvider", "cloudModel", "cloudWriter"].includes(e.target.id)) invalidate();
-    if (["localModel", "localWriter"].includes(e.target.id) || e.target.name === "mode") sizeWarning();
+    if (["localModel", "cloudProvider", "cloudModel", "cloudWriter"].includes(e.target.id)) invalidate();
     persist();
   });
   document.addEventListener("input", (e) => {
@@ -3208,7 +3186,7 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "analysisInstructions", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["think", "mode", "localModel", "localWriter", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary"];
+    const keepKeys = ["think", "mode", "localModel", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
     ["lasda_last_run", "lasda_last_code"].forEach((k) => localStorage.removeItem(k));
@@ -3274,7 +3252,7 @@
     const prepText = $("#prepPlanEditor").hidden ? "" : $("#prepRefined").value, local = cfg.provider === "ollama";
     const think = (id) => saved.think && saved.think[id] && saved.think[id].model === $("#" + id).value ? saved.think[id].at : null;
     return {
-      data_ready: $("#dataReady").value, code_think: think(local ? "localModel" : "cloudModel"), writer_think: think(local ? "localWriter" : "cloudWriter"),
+      data_ready: $("#dataReady").value, code_think: think(local ? "localModel" : "cloudModel"), writer_think: local ? null : think("cloudWriter"),
       prep_instruction: prepText, prep_corrections: prepText && S.prepDraft ? S.prepDraft.corrections || [] : [], corrections: $("#planEditor").hidden ? [] : S.corrections || [],
       edited_prompts: { ...S.prepOverrides, ...S.codeOverrides }, report_template: S.template || null,
       dash_instruction: $("#dashInstruction").value, dash_plan: $("#dashPlanEditor").hidden ? null : readDashPlan(),
@@ -3317,7 +3295,7 @@
     applyMode(); applyLanguage();
     const setSel = (id, v) => { const sel = $(id); if (!v) return; if (![...sel.options].some((o) => o.value === v)) sel.insertAdjacentHTML("afterbegin", `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; };
     if (c.mode === "cloud") { $("#cloudProvider").value = c.provider; setSel("#cloudModel", c.model); setSel("#cloudWriter", c.writing_model || c.model); }
-    else { setSel("#localModel", c.model); setSel("#localWriter", c.writing_model || c.model); }
+    else setSel("#localModel", c.model);
     $("#stataPath").value = c.stata_path || ""; $("#prepStataPath").value = c.stata_path || "";
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
     $("#maxAttempts3").value = $("#maxAttempts").value;
@@ -3329,7 +3307,7 @@
       const add = textLines(c.charts).map((x) => `Chart: ${x}`).filter((x) => !$("#analysisInstructions").value.includes(x));
       $("#analysisInstructions").value = [$("#analysisInstructions").value.trim(), ...add].filter(Boolean).join("\n");
     }
-    const thinks = c.mode === "cloud" ? ["cloudModel", "cloudWriter"] : ["localModel", "localWriter"];
+    const thinks = c.mode === "cloud" ? ["cloudModel", "cloudWriter"] : ["localModel", "localModel"];
     [c.code_think, c.writer_think].forEach((v, i) => { if (v != null) { saved.think = { ...saved.think, [thinks[i]]: { model: $("#" + thinks[i]).value, at: v } }; showThinking(thinks[i]); } });
     document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = (c.insights || []).includes(i.value); });
     document.querySelectorAll("#cleaningBox input").forEach((i) => { i.checked = (c.cleaning || []).includes(i.value); });
@@ -3687,7 +3665,7 @@
   function issueTechnicalDetails() {
     const lines = [`- LASDA version: ${LASDA_VERSION}`, `- Page: ${location.host || "local file"}`, `- Browser: ${navigator.userAgent}`];
     const mode = document.querySelector('input[name="mode"]:checked')?.value || "?";
-    const model = mode === "local" ? `${document.getElementById("localModel").value} (code), ${document.getElementById("localWriter").value} (writing)`
+    const model = mode === "local" ? `${document.getElementById("localModel").value} (every step)`
       : `${document.getElementById("cloudProvider").value} / ${document.getElementById("cloudModel").value} (code), ${document.getElementById("cloudWriter").value} (writing)`;
     lines.push(`- LLM: ${mode} / ${model || "not selected"}`, `- Analysis language: ${document.querySelector('input[name="language"]:checked')?.value || "?"}`);
     lines.push(`- Helper: ${document.getElementById("helperPill").classList.contains("is-on") ? "connected" : "not connected"}`);

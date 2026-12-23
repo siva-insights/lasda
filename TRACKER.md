@@ -35,7 +35,8 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   prompt names smf). A yes/no text outcome must be made 0/1 before a logistic model (rule in the prompt). save_table takes a fitted
   model or its summary. The error line was read inside a header helper (save_table), so LASDA said "before this part" and gave up:
   it now takes the line that called it.
-- Open: Siva to decide on one model vs two, per-task models in Step 1, and the recommended models per memory size. 193 tests.
+- Siva decided: local mode has ONE model for every step (Step 1 shows one dropdown, "Model"); no model recommendations anywhere for
+  now (page and helper window), "we are in the development phase, we don't want to hurry". Cloud keeps two dropdowns. 193 tests.
 
 ## Block before (Windows: model list, Browse)
 

@@ -109,12 +109,10 @@
       <div class="card-head">LLM Models</div>
       <div class="card-body">
         <div class="add" style="margin:0 0 12px">
-          <input id="newModel" list="suggest" placeholder="Model name, e.g. llama3.1:8b (ollama.com/library)" aria-label="Model name">
-          <datalist id="suggest"></datalist>
+          <input id="newModel" placeholder="Model name, e.g. llama3.1:8b (ollama.com/library)" aria-label="Model name">
           <button class="primary" id="installBtn">Install</button>
         </div>
         <p class="hint" id="memory"></p>
-        <div class="rec" id="rec"></div>
         <div class="sub-head">Manage models</div>
         <div id="models"></div>
       </div>
@@ -201,15 +199,11 @@
     const rec = s.recommended, installed = s.models.map((m) => m.name);
     const has = (n) => installed.includes(n) || installed.includes(n + ":latest");
     const pulling = s.jobs.filter((j) => j.kind === "model_pull" && j.status === "running");
-    $("#memory").textContent = `This computer has ${rec.memory_gb} GB of memory. ${rec.note}`;
-    const recBox = (role, m) => `<div class="box"><div class="role">${role}</div><div class="name">${esc(m.name)}</div><div class="detail">${esc(m.size)} download</div>
-      <div style="margin-top:8px">${has(m.name) ? `<span class="detail" style="color:var(--success);font-weight:600">✓ Installed</span>` : `<button class="primary" data-pull="${esc(m.name)}">Install</button>`}</div></div>`;
-    $("#rec").innerHTML = recBox("Recommended code model", rec.code) + recBox("Recommended interpretation model", rec.writing);
+    $("#memory").textContent = `This computer has ${rec.memory_gb} GB of memory. Type the name of an Ollama model and click Install.`;
     $("#models").innerHTML = (pulling.map((j) => `<div class="row"><span class="dot wait"></span><div class="grow"><div class="name">Downloading…</div>
         <div class="detail">${esc(j.stage)}</div><div class="progress"><div style="width:${Math.round((j.progress || 0) * 100)}%"></div></div></div></div>`).join("")) +
       (s.models.length ? s.models.map((m) => `<div class="row"><span class="dot ok"></span><div class="grow"><div class="name">${esc(m.name)}</div><div class="detail">${m.size_gb} GB</div></div>
-        <button class="danger" data-del="${esc(m.name)}">Delete</button></div>`).join("") : `<p class="hint">${s.ollama.running ? "No models installed yet. Install the recommended pair above." : s.ollama.installed ? "Ollama is starting; models appear here when it runs." : "Install Ollama (Components, above) to download models."}</p>`);
-    $("#suggest").innerHTML = rec.others.map((m) => `<option value="${esc(m)}">`).join("");
+        <button class="danger" data-del="${esc(m.name)}">Delete</button></div>`).join("") : `<p class="hint">${s.ollama.running ? "No models installed yet. Type a model name above and click Install." : s.ollama.installed ? "Ollama is starting; models appear here when it runs." : "Install Ollama (Components, above) to download models."}</p>`);
   }
 
   async function refresh() { try { render(await api("/helper/state")); } catch (e) { /* the server is starting */ } }

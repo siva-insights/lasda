@@ -17,8 +17,9 @@ text. Every number comes from code that runs on your computer.
   refuses requests from other websites (it checks the browser's Origin header).
 - **The helper** is a desktop app (pywebview window) that CI builds with PyInstaller. It updates itself from GitHub
   releases. Its window (`helper.html`) shows Components (Ollama, Python, R, Stata, SPSS) and LLM Models.
-- **Two model roles.** The *code model* writes and fixes code. The *interpretation model* plans, reviews and writes
-  the report text. In cloud mode the cloud models do all of it; no local model is needed.
+- **Model roles.** The *code model* writes and fixes code. The *interpretation model* plans, reviews and writes the report
+  text. Local mode has one model for both (two local models take turns in memory on a laptop, which is slow); cloud mode can
+  use two. Step 1 recommends no model for now (development phase).
 
 ## The six steps, and what runs in each
 
