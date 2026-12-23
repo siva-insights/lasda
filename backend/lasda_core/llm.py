@@ -20,7 +20,10 @@ DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 KEEP_ALIVE = "30m"
 # Longest reply a local model may write (tokens). Small models sometimes repeat themselves endlessly; without a cap a
 # single call can run for many minutes. A plan, a code section or the report text all fit well within this.
-MAX_REPLY_TOKENS = 6000   # keep a local model in memory between calls (loading it again costs 5-30 seconds)
+MAX_REPLY_TOKENS = 6000
+# A model that thinks first spends its tokens on thinking before the answer (Qwen3.5:9b: 4,800 on a one-line question), and both
+# count against the limit: it gets room for that. Thinking that goes round in circles is stopped by looping() as well.
+MAX_THINKING_TOKENS = 32000
 
 # Suggested local models by memory: a light, accurate code model, and an interpretation model with good maths and
 # statistics reasoning (it plans, reviews results and writes the interpretation; it never changes code).
@@ -216,7 +219,7 @@ def show(model):
             if getattr(r, "ok", True) is False:
                 return {}
             _SHOWN[model] = r.json()
-        except (requests.RequestException, ValueError):
+        except Exception:   # no answer: the details are only a help, never a reason to stop
             return {}
     return _SHOWN[model]
 
@@ -283,6 +286,10 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
     levels = thinking("ollama", cfg.model)["values"] if quick or cfg.think is not None else []
     if levels and (quick or cfg.think in levels):
         body["think"] = levels[0] if quick else cfg.think
+    known = _SHOWN.get(cfg.model, {})   # filled by the model list in Step 1; no extra call here, so Stop always works at once
+    thinks = body.get("think") not in (False, None) or (body.get("think") is None and not quick and "thinking" in (known.get("capabilities") or []))
+    if thinks:
+        body["options"]["num_predict"] = MAX_REPLY_TOKENS + MAX_THINKING_TOKENS
     if isinstance(want_json, dict):
         body["format"] = want_json        # a JSON schema: the reply must have exactly this shape
     elif want_json:
@@ -295,7 +302,7 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
         raise LLMError(f"Model {cfg.model} is not downloaded in Ollama.")
     if r.status_code != 200:
         raise LLMError(f"Ollama error {r.status_code}: {r.text[:300]}")
-    parts, tokens = [], 0
+    parts, tokens, thinking_text, last = [], 0, [], {}
     with r:
         for line in r.iter_lines():
             if job is not None and job.stop_flag:
@@ -306,10 +313,14 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
             if msg.get("error"):
                 raise LLMError(msg["error"])
             piece = (msg.get("message") or {}).get("content", "")
-            if not piece and (msg.get("message") or {}).get("thinking"):   # it is working, though nothing is written yet
+            thought = (msg.get("message") or {}).get("thinking")
+            if not piece and thought:   # it is working, though nothing is written yet
                 tokens += 1
+                thinking_text.append(thought)
                 if on_progress and tokens % 20 == 0:
                     on_progress(tokens)
+                if tokens % 50 == 0 and looping("".join(thinking_text[-400:])):
+                    raise LoopDetected(cfg.model)
             if piece:
                 parts.append(piece)
                 tokens += 1
@@ -318,9 +329,11 @@ def _ollama(cfg, system, user, want_json, seed, timeout, job=None, on_progress=N
                 if tokens % 25 == 0 and looping("".join(parts[-400:])):
                     raise LoopDetected(cfg.model)   # closing the stream stops the generation in Ollama
             if msg.get("done"):
+                last = msg
                 break
+    if not "".join(parts).strip() and last.get("done_reason") == "length":
+        raise LLMError(f"{cfg.model} spent all its room on thinking and gave no answer. Turn its Thinking down or off in Step 1, or choose another model.")
     return "".join(parts)
-
 
 def warm(cfg):
     """Load a local model into memory in the background, so the next call starts at once."""

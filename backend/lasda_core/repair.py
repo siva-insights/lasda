@@ -88,11 +88,19 @@ def name_hint(name, datasets):
 
 # ---------- The statement that failed ----------
 
+def _script_line(log_text, script):
+    """The line of the script itself where the error happened. When a helper defined in the header (save_table, ...) fails, the
+    last frame is inside that helper: the line that called it ("in <module>") is the one that matters."""
+    top = re.findall(re.escape(script) + r'", line (\d+), in <module>', log_text or "")
+    hits = top or re.findall(re.escape(script) + r'", line (\d+)', log_text or "")   # a syntax error has no "in"
+    return int(hits[-1]) if hits else None
+
+
 def _python_block(body, log_text, offset, script):
-    hits = re.findall(re.escape(script) + r'", line (\d+)', log_text or "")
-    if not hits:
+    line = _script_line(log_text, script)
+    if line is None:
         return None
-    n = int(hits[-1]) - offset
+    n = line - offset
     try:
         tree = ast.parse(body)
     except SyntaxError:
@@ -106,8 +114,8 @@ def _python_block(body, log_text, offset, script):
 
 def outside(language, log_text, offset, script):
     """True when the error is before this part, in the code LASDA wrote to load the data: no repair of the part can help."""
-    hits = re.findall(re.escape(script) + r'", line (\d+)', log_text or "") if language == "python" and offset else []
-    return bool(hits) and int(hits[-1]) <= offset
+    line = _script_line(log_text, script) if language == "python" and offset else None
+    return line is not None and line <= offset
 
 
 def statement_with(language, body, call):

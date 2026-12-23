@@ -247,7 +247,10 @@ sign, and "none" for exploratory questions. Reply with JSON in exactly this shap
 LANG_RULES = {
     "python": """- pandas, numpy, scipy, statsmodels (statsmodels.formula.api as smf is best for models) and matplotlib are there.
   If the task needs another package, import it: LASDA downloads the relevant package before the code runs (no pip install line).
-- The header already imported numpy as np, pandas as pd, matplotlib.pyplot as plt.
+- The header already imported numpy as np, pandas as pd, statsmodels.api as sm, statsmodels.formula.api as smf and
+  matplotlib.pyplot as plt.
+- A yes/no outcome stored as text ("yes"/"no", "True"/"False") must be turned into 0/1 before a logistic model,
+  e.g. data["y01"] = (data["churned"] == "yes").astype(int); say which value is 1.
 - record_result(hypothesis_id, test, estimate=, std_error=, statistic=, df=, p_value=, ci_lower=, ci_upper=, n=,
   effect_size=, effect_size_name=, note=)   # pass plain numbers
 - save_table(dataframe, "name")   and   save_figure(fig, "name")   (fig from plt.subplots())

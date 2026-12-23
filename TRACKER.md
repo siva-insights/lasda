@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-23 (LASDA library switch in 4.4; Find data files removed; Windows fixes)
+Last updated: 2026-12-23 (local model comparison; fixes for thinking models and model-written code)
 
 ## Where things stand
 
@@ -25,7 +25,19 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
 
-## Done in the last block (Windows: model list, Browse)
+## Done in the last block (local model comparison)
+
+- Siva asked which local model is best, and whether one light model can do it all (two models on a laptop take turns in memory).
+  Compared the five installed models, each alone in both roles (refine with traps, own code with the library off, report sentences),
+  on 400 made-up customers. Results in the reply of 2026-12-23; one dataset, one run each.
+- Found and fixed on the way: thinking models (Qwen3.5:9b) spent the whole 6,000-token reply on thinking and gave nothing back: thinking
+  models get 32,000 more, thinking loops are stopped, and a plain message if it still runs out. The header now imports sm and smf (the
+  prompt names smf). A yes/no text outcome must be made 0/1 before a logistic model (rule in the prompt). save_table takes a fitted
+  model or its summary. The error line was read inside a header helper (save_table), so LASDA said "before this part" and gave up:
+  it now takes the line that called it.
+- Open: Siva to decide on one model vs two, per-task models in Step 1, and the recommended models per memory size. 193 tests.
+
+## Block before (Windows: model list, Browse)
 
 - Siva tested on Windows: the installed models showed late, and the page "got stuck" on Browse.
   Model list: the helper asked Ollama at "localhost" (Windows tries IPv6 first and waits about 2 s per call) and twice per model, one after

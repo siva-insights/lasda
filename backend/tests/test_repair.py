@@ -178,3 +178,16 @@ def test_one_window_per_model_and_stop_works_while_waiting(monkeypatch):
     with pytest.raises(StopRequested):
         llm.chat(CFG, "s", "u", job=job)
     assert time.time() - t < 3
+
+
+def test_an_error_inside_a_header_helper_is_the_calling_line():
+    """save_table (defined in LASDA's header, line 41) fails on the model's line 174: that line is the one to repair."""
+    log = ('Traceback (most recent call last):\n  File "/x/work/H1/analysis.py", line 174, in <module>\n    save_table(m.summary(), "h1_model")\n'
+           '  File "/x/work/H1/analysis.py", line 41, in save_table\n    pd.DataFrame(table).to_csv(OUT / "tables" / f"{name}.csv")\n'
+           '  File "/lib/pandas/core/frame.py", line 635, in __init__\nValueError: DataFrame constructor not properly called!')
+    body = "m = fit()\nsave_table(m.summary(), 'h1_model')\n"
+    assert not repair.outside("python", log, 172, "analysis.py")
+    assert repair.failing_block("python", body, log, 172, "analysis.py") == (1, 2)
+    assert repair.outside("python", log.replace("line 174", "line 30"), 172, "analysis.py")   # really in the header: no repair helps
+    syntax = '  File "/x/analysis.py", line 175\n    x = (\nSyntaxError: unexpected EOF'
+    assert repair.failing_block("python", "a = 1\nb = 2\nc = 3\n", syntax, 172, "analysis.py") == (2, 3)
