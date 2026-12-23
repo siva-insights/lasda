@@ -867,9 +867,8 @@
         </div>
         <label for="folder">Data folder</label>
         <div class="row">
-          <input type="text" id="folder" class="grow" placeholder="/Users/you/Research/study1   or   C:\Users\you\Research\study1">
+          <input type="text" id="folder" class="grow" placeholder="Paste the folder path, e.g. C:\Users\you\Research\study1, or click Browse">
           <button type="button" id="browseBtn">Browse…</button>
-          <button type="button" id="scanBtn">Find data files</button>
         </div>
         <div id="filesBox" hidden>
           <div class="table-wrap">
@@ -1769,19 +1768,19 @@
   // ---------- Step 2 ----------
   const size = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
   async function browse() {   // the helper opens the folder window; the page waits for it and says so
-    const buttons = [$("#browseBtn"), $("#scanBtn")];
+    const buttons = [$("#browseBtn")];
     buttons.forEach((b) => { b.disabled = true; });
     setNote($("#dataNote"), "A folder window has opened: choose your data folder there. Can't see it? It may be behind this browser window; look for it in the taskbar.", "progress");
     try {
       const d = await api("/browse-folder", {});
       setNote($("#dataNote"), "");
-      if (d.path) { $("#folder").value = d.path; persist(); scan(); }
+      if (d.path) { $("#folder").value = d.path; S.scanned = d.path; persist(); scan(); }
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
     buttons.forEach((b) => { b.disabled = false; });
   }
   async function scan() {
     const folder = $("#folder").value.trim();
-    if (!folder) { setNote($("#dataNote"), "Enter or browse to a folder.", "warn"); return; }
+    if (!folder) { setNote($("#dataNote"), "Paste the folder path, or click Browse.", "warn"); return; }
     setNote($("#dataNote"), "");
     try {
       const d = await api("/data/scan", { folder });
@@ -2368,7 +2367,7 @@
 
   // ---------- No step depends on another: each action checks what it needs, and does it when it can ----------
   async function ready(needs) {
-    if (needs.data && !S.profile) { alert("First load your data: in Step 2 choose the folder and click Load data preview."); go(2); return false; }
+    if (needs.data && !S.profile) { alert("First choose your data: in Step 2 paste or browse to the folder, then tick Use for the files to work with."); go(2); return false; }
     if (needs.llm && !S.validated) {
       await validate();   // the models chosen in Step 1 (or the recommended ones) are checked now
       if (!S.validated) { alert("The model setup is not ready yet: see the checks in Step 1."); go(1); return false; }
@@ -3139,8 +3138,11 @@
   document.addEventListener("click", (e) => { if (e.target.id === "refreshModels") { e.preventDefault(); refreshLocalModels(true); } });
   $("#validateBtn").onclick = validate;
   $("#browseBtn").onclick = browse;
-  $("#scanBtn").onclick = scan;
-  $("#folder").addEventListener("keydown", (e) => { if (e.key === "Enter") scan(); });
+  // A typed or pasted folder path is read at once: on paste, Enter, or leaving the box (each folder once)
+  const scanTyped = () => { const f = $("#folder").value.trim(); if (f && f !== S.scanned) { S.scanned = f; scan(); } };
+  $("#folder").addEventListener("paste", () => setTimeout(scanTyped));
+  $("#folder").addEventListener("change", scanTyped);
+  $("#folder").addEventListener("keydown", (e) => { if (e.key === "Enter") { S.scanned = $("#folder").value.trim(); scan(); } });
   $("#planBtn").onclick = draftPlan;
   $("#addHypBtn").onclick = () => {
     const n = document.querySelectorAll(".hyp-card").length + 1;

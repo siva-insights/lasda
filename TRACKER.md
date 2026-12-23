@@ -32,6 +32,7 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   another. Now 127.0.0.1, one /api/show per model (kept), all at once: 6 models with a 1.5 s answer each, 18 s -> 1.5 s.
   Browse: the PowerShell folder dialog could open behind the browser while the page waited without a word. Now its owner is a shown,
   invisible, always-on-top window, the page says where to look, and the path comes back as UTF-8. Not yet checked on Windows by me.
+- Siva: "Find data files" removed. A pasted or typed folder path is read on paste, Enter or leaving the box (each folder once).
 - Seen once: two forecast tests crashed (signal 11) when all test files ran at the same time; they pass alone. Watch it.
 
 ## Block before (themes in texts, extra packages)
