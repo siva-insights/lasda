@@ -181,6 +181,11 @@ def settle(plan, prof, words, cfg, authoritative=False):
                 running, names = llm.ollama_status()
                 said = [n for n in names if re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w-]|\.\w)|(?<![\w.-]){re.escape(n.split(':')[0])}(?![\w:-]|\.\w)", mine, re.I)]
                 local = said[0] if said else next((n for n in names if not re.search(r"cod(er|e)|embed|cloud", n, re.I)), "") if asks_local else ""
+                wanted = re.search(r"(?<![\w/.-])([a-z][\w.-]*:[\w.-]*\w|(?:gemma|qwen|llama|mistral|phi|deepseek|gpt-oss)[\w.-]*\d[\w.-]*)", mine, re.I)
+                if wanted and not said:   # a model named that is not on this computer: say so, never swap it silently
+                    plan.setdefault("corrections", []).append({
+                        "asked": f"{x['id']}: coding by {wanted.group(1)}", "done": f"coded by {local or cfg.model}",
+                        "why": f"{wanted.group(1)} is not installed on this computer. Install it in the LASDA Helper (LLM Models), then refine again."})
                 if local:
                     x.update(model=local, provider="ollama")
                 elif asks_local:

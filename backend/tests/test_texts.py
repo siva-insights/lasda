@@ -90,7 +90,9 @@ def test_a_local_llm_stays_local_in_cloud_mode(folder, monkeypatch):
         _, out = refine(folder, monkeypatch, f"Find the topics in comment {said}.", cfg=cloud)          # a model named: that one, local
         assert (out["plan"]["text"][0]["model"], out["plan"]["text"][0]["provider"]) == (model, "ollama"), said
     _, out = refine(folder, monkeypatch, "Find the topics in comment with qwen3:8b.")                     # local mode, another local model
-    assert out["plan"]["text"][0]["model"] == "qwen3:8b"
+    assert out["plan"]["text"][0]["model"] == "qwen3:8b" and not out["plan"]["corrections"]
+    _, out = refine(folder, monkeypatch, "Find the topics in comment with llama3.1:70b.")                 # not installed: said, not hidden
+    assert out["plan"]["text"][0]["model"] == "fake" and "llama3.1:70b is not installed" in out["plan"]["corrections"][0]["why"]
     monkeypatch.setattr(texts.llm, "ollama_status", lambda: (False, []))
     _, out = refine(folder, monkeypatch, words, cfg=cloud)
     assert out["plan"]["text"][1]["method"] == "topics" and "not sent to the cloud" in out["plan"]["corrections"][-1]["why"]
