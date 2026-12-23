@@ -2252,7 +2252,7 @@ def _library_call(h, language, robustness):
 def _item_body(kind, x, language):
     """The library call for a descriptive, explore or predictive item, with its one-line summary."""
     if kind == "text":
-        how = {"llm": f"coded by {x['model']}, " + (f"a cloud model ({x['provider']}): the texts are sent to it" if texts.cloud(x) else "a language model on this computer"), "classifier": "coded by a RoBERTa model on this computer"}.get(
+        how = {"lda": "found with an LDA topic model", "llm": f"coded by {x['model']}, " + (f"a cloud model ({x['provider']}): the texts are sent to it" if texts.cloud(x) else "a language model on this computer"), "classifier": "coded by a RoBERTa model on this computer"}.get(
             x["method"], "found in word patterns (topic model)")
         return f"# Summary: Themes in {x['variables'][0]}, {how} (LASDA library; {' '.join(x['question'].split())}).\n{texts.call(x)}\n"
     mark = prompts.SUMMARY_MARK[language]

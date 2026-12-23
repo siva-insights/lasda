@@ -1426,6 +1426,7 @@ def lasda_prescribe(item_id, data, outcome, levers, controls=(), scenarios=None,
 #                computer (Ollama), or the cloud model the researcher chose (options={'provider': ...}); the texts are then sent to it
 #   "classifier" a RoBERTa model: with your own themes it decides which fit each text; without themes it groups similar texts
 #   "topics"     word patterns (TF-IDF and NMF topics), the lightest way
+#   "lda"        LDA topic model (latent Dirichlet allocation on word counts)
 # The codes are kept in text_coding/<item>.json (no texts in it), so running the script again gives exactly the same codes.
 
 _NO_TEXT = {"", "na", "n/a", "nan", "none", "null", "-", "--", ".", "no comment", "nothing"}
@@ -1684,10 +1685,14 @@ def _group_by_meaning(texts, model, n_themes):
                     ("Same groups when 20% of the texts are left out (adjusted Rand, 0 to 1)", round(ari, 3), "ok" if ari >= 0.5 else "Check: the groups change with the sample")]
 
 
-def _topics(texts, n_themes):
-    """Topics from word patterns (NMF on TF-IDF); the number of topics by coherence: do a topic's words occur together."""
-    from sklearn.decomposition import NMF
-    X = _vectoriser(len(texts)).fit_transform(texts)
+def _topics(texts, n_themes, lda=False):
+    """Topics from word patterns (NMF on TF-IDF, or LDA on word counts); the number of topics by coherence: do a topic's words
+    occur together."""
+    from sklearn.decomposition import NMF, LatentDirichletAllocation
+    vec = _vectoriser(len(texts))
+    if lda:   # LDA models word counts, not weights
+        vec.set_params(use_idf=False, norm=None, sublinear_tf=False)
+    X = vec.fit_transform(texts)
     B = (X > 0).astype(float)
     df, n = _np.asarray(B.sum(0)).ravel(), len(texts)
 
@@ -1703,6 +1708,10 @@ def _topics(texts, n_themes):
         return float(_np.mean(vals))
 
     def fit(k, rows=None):
+        if lda:
+            m = LatentDirichletAllocation(k, learning_method="batch", max_iter=50, random_state=SEED).fit(X if rows is None else X[rows])
+            W = m.transform(X)
+            return m, _np.where(W.max(1) > 1.5 / k, W.argmax(1), -1)   # a text no topic stands out in has none
         m = NMF(k, init="nndsvda", random_state=SEED, max_iter=600).fit(X if rows is None else X[rows])
         W = m.transform(X) * _np.linalg.norm(m.components_, axis=1)
         return m, _np.where(W.max(1) > 1e-6, W.argmax(1), -1)
@@ -1807,10 +1816,12 @@ def lasda_text(item_id, data, text, method="topics", question="", themes=(), n_t
             if method == "classifier":
                 book, codes, checks, saved["how"] = _by_classifier(uniq, themes, model, several, n_themes)
             else:
-                lab, k, checks = _topics(uniq, n_themes)
-                words = _keywords([t for t, j in zip(uniq, lab) if j >= 0], [j for j in lab if j >= 0], k)
+                lab, k, checks = _topics(uniq, n_themes, lda=method == "lda")
+                found = sorted({int(j) for j in lab if j >= 0})
+                lab = _np.array([found.index(j) if j >= 0 else -1 for j in lab])   # topics no text belongs to are left out
+                words = _keywords([t for t, j in zip(uniq, lab) if j >= 0], [j for j in lab if j >= 0], len(found))
                 book, codes = [(_name(w), "Typical words: " + ", ".join(w)) for w in words], [[int(j)] if j >= 0 else [] for j in lab]
-                saved["how"] = "word patterns (TF-IDF and NMF topics)"
+                saved["how"] = "an LDA topic model (latent Dirichlet allocation)" if method == "lda" else "word patterns (TF-IDF and NMF topics)"
             saved.update(codebook=book, codes={_hash(t): c for t, c in zip(uniq, codes)}, checks=checks)
         keep()
     else:

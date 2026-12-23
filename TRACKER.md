@@ -34,6 +34,9 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   invisible, always-on-top window, the page says where to look, and the path comes back as UTF-8. Not yet checked on Windows by me.
 - Siva: switch "Use the LASDA library for common analyses" in 4.4 (on by default, with ?). Off: the code model writes every part,
   including descriptive, explore, predictive, prescriptive and text items (also in Stata then). 186 tests.
+- Siva: "topics with LDA, and also with a local LLM": each way named is its own text item (T1, T2), side by side. LDA is now in the library
+  (method "lda"; written by the code model it gave a raw word-weight grid). In cloud mode "LLM" = the cloud model; local only if the words
+  say local or name an installed model (Siva). Real run (gemma4:e2b): both in 49 s. 192 tests.
 - Siva: "Find data files" removed. A pasted or typed folder path is read on paste, Enter or leaving the box (each folder once).
 - Seen once: two forecast tests crashed (signal 11) when all test files ran at the same time; they pass alone. Watch it.
 

@@ -57,9 +57,11 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    the sentence to add, with how many rows would match.
    **Themes in texts:** say so in 4.4, e.g. "Find the main themes in the column comment and compare them by plan", "Code the
    comments with RoBERTa. Themes: price, delivery, staff" or "Sentiment of the reviews". LASDA codes every text
-   (with your interpretation model, local or cloud, a RoBERTa classifier or a topic model; name another technique, e.g. BERTopic, and the code model writes
+   (with your interpretation model, local or cloud, an LDA topic model, a RoBERTa classifier or a topic model; name another technique, e.g. BERTopic, and the code model writes
    it) and gives the themes, how common they are, typical quotes, group comparisons and checks of the coding, with code that gives
-   the same codes when run again. Read a sample of `t1_coded_texts.csv` before you rely on them. Text analysis runs in Python.
+   the same codes when run again. Read a sample of `t1_coded_texts.csv` before you rely on them. Name two ways ("with LDA, and also with a local LLM")
+   and you get both, side by side. In cloud mode "LLM" means the cloud model; a model on your computer only if you say "local"
+   or name it ("gemma4:e2b"). Text analysis runs in Python.
    **Packages:** if the code needs another well-known Python or R package, LASDA downloads it; a less known one if you name it.
    **Use the LASDA library** (4.4, on by default): LASDA's own tested code runs the common analyses; the code model writes only
    what the library cannot do. Switch it off and the code model writes every part (LASDA still runs and checks it).

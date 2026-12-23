@@ -52,6 +52,7 @@ def refine(folder, monkeypatch, words, raw=None, cfg=CFG, language="python", **k
     ("Sentiment of the comments by plan", "classifier", {"themes": texts.SENTIMENT, "several": False, "group_by": "plan"}),
     ("Classify the comments with facebook/bart-large-mnli, themes: price; delivery", "classifier", {"model": "facebook/bart-large-mnli"}),
     ("Run a topic model on comment", "topics", {}),
+    ("Find the topics in comment with an LDA topic model", "lda", {}),
     ("Find topics in the comments with BERTopic", "custom", {})])
 def test_what_the_researcher_wrote_decides(folder, monkeypatch, words, method, extra):
     """A small model leaves the text list empty, or fills it with its own inventions: the words count."""
@@ -64,6 +65,35 @@ def test_what_the_researcher_wrote_decides(folder, monkeypatch, words, method, e
         assert {k: x[k] for k in extra} == extra and (extra.get("group_by") or not x["group_by"])
         assert not out["warnings"]
     assert method != "custom" or "BERTopic" in x["question"]
+
+
+@pytest.mark.parametrize("raw", [{}, {"text": [{"id": "T1", "question": "Topics with LDA", "variables": ["comment"]}]},
+                                 {"text": [{"id": "T1", "variables": ["comment"]}, {"id": "T2", "question": "Topics by an LLM", "variables": ["comment"]}]}])
+def test_two_ways_of_coding_the_same_texts(folder, monkeypatch, raw):
+    words = "The column comment has interview answers. Find the topics with an LDA topic model, and also use an LLM to find the topics."
+    _, out = refine(folder, monkeypatch, words, raw)
+    got = [(x["id"], x["method"], x["enabled"], x["variables"]) for x in out["plan"]["text"]]
+    assert got == [("T1", "lda", True, ["comment"]), ("T2", "llm", True, ["comment"])] and "LDA" not in out["plan"]["text"][1]["question"]
+
+
+def test_a_local_llm_stays_local_in_cloud_mode(folder, monkeypatch):
+    words = "Find the topics in comment with an LDA model, and also with a local LLM."
+    monkeypatch.setattr(texts.llm, "ollama_status", lambda: (True, ["qwen2.5-coder:7b", "gemma4:e2b"]))
+    _, out = refine(folder, monkeypatch, words, cfg=LLMConfig("anthropic", "claude-opus-5-5", "k"))
+    t1, t2 = out["plan"]["text"]
+    assert (t1["method"], t2["method"], t2["model"], t2["provider"]) == ("lda", "llm", "gemma4:e2b", "ollama")
+    cloud = LLMConfig("anthropic", "claude-opus-5-5", "k")
+    _, out = refine(folder, monkeypatch, "Find the topics in comment with an LLM.", cfg=cloud)          # "LLM" in cloud mode: the cloud model
+    assert (out["plan"]["text"][0]["model"], out["plan"]["text"][0]["provider"]) == ("claude-opus-5-5", "anthropic")
+    monkeypatch.setattr(texts.llm, "ollama_status", lambda: (True, ["qwen2.5-coder:7b", "gemma4:e2b", "qwen3:8b"]))
+    for said, model in (("with qwen3:8b", "qwen3:8b"), ("with qwen3", "qwen3:8b"), ("with gemma4 on my laptop", "gemma4:e2b")):
+        _, out = refine(folder, monkeypatch, f"Find the topics in comment {said}.", cfg=cloud)          # a model named: that one, local
+        assert (out["plan"]["text"][0]["model"], out["plan"]["text"][0]["provider"]) == (model, "ollama"), said
+    _, out = refine(folder, monkeypatch, "Find the topics in comment with qwen3:8b.")                     # local mode, another local model
+    assert out["plan"]["text"][0]["model"] == "qwen3:8b"
+    monkeypatch.setattr(texts.llm, "ollama_status", lambda: (False, []))
+    _, out = refine(folder, monkeypatch, words, cfg=cloud)
+    assert out["plan"]["text"][1]["method"] == "topics" and "not sent to the cloud" in out["plan"]["corrections"][-1]["why"]
 
 
 def test_text_analysis_only_when_asked_for(folder, monkeypatch):
@@ -132,6 +162,15 @@ def _run(folder, tmp, call):
     ok, log = codegen.run_script(Job("t"), "python", script, sys.executable, 300)
     assert ok, log[-1500:]
     return log, tmp / "output" / "tables"
+
+
+def test_lda_topics(folder, tmp_path):
+    log, tables = _run(folder, tmp_path / "w", "lasda_text('T1', analysis_data, 'comment', method='lda', question='q', n_themes=3, group_by='plan')")
+    themes, quotes = pd.read_csv(tables / "t1_themes.csv"), pd.read_csv(tables / "t1_quotes.csv")
+    coded = pd.read_csv(tables.parent / "t1_coded_texts.csv")
+    assert {"theme", "definition", "texts", "percent"} <= set(themes.columns) and set(quotes["quote"]) <= set(coded["comment"])
+    truth = coded["comment"].map(lambda t: "parcel" if "parcel" in t else "agent" if "agent" in t else "dollars")
+    assert pd.crosstab(coded["themes"], truth).max(axis=1).sum() / len(coded) > 0.8 and (tables / "t1_by_plan.csv").exists()
 
 
 def test_coding_by_a_language_model(folder, tmp_path):

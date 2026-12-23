@@ -2163,7 +2163,7 @@
   }
   // The planned analyses as one checklist; each row mirrors (and ticks) the Include box of its detail card
   const PROVIDER_NAME = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google", openrouter: "OpenRouter" };
-  const TEXT_METHOD = { llm: "Language model (your interpretation model)", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", custom: "Own code (another technique)" };
+  const TEXT_METHOD = { llm: "Language model (your interpretation model)", classifier: "RoBERTa classifier", topics: "Topic model (word patterns)", lda: "LDA topic model", custom: "Own code (another technique)" };
   const EXPLORE_LABEL = { associations: "Strongest associations", segments: "Segments (clusters)", anomalies: "Unusual cases", drivers: "Top drivers" };
   // Every planned item in plain words, read from the detail cards (the cards are the plan the code is written from)
   function planItems() {
@@ -2190,7 +2190,7 @@
     document.querySelectorAll("#textCards .item-card").forEach((c) => {   // these words are also what LASDA reads the method from when you edit the text
       const cloud = q(c, "provider") && q(c, "provider") !== "ollama";
       const how = { llm: cloud ? `Coded by the cloud language model ${q(c, "model")} (the texts are sent to ${PROVIDER_NAME[q(c, "provider")] || q(c, "provider")})` : `Coded by a language model on this computer${q(c, "model") ? ` (${q(c, "model")})` : ""}`, classifier: `Coded by a RoBERTa classifier${q(c, "model") ? ` (${q(c, "model")})` : ""}`,
-        topics: "Found with a topic model", custom: "With code written for this request" }[q(c, "method")] || "Coded";
+        topics: "Found with a topic model", lda: "Found with an LDA topic model", custom: "With code written for this request" }[q(c, "method")] || "Coded";
       const own = q(c, "themes").split("\n").map((t) => t.trim()).filter(Boolean).join("; ");
       add(c, q(c, "question") || "Find themes in the texts", `${how} in the column ${q(c, "variables") || "with the texts"}${q(c, "group_by") ? `, compared by ${q(c, "group_by")}` : ""}.${own ? ` Themes: ${own}.` : q(c, "n_themes") ? ` Find ${q(c, "n_themes")} themes.` : ""}${c.querySelector('[data-f="several"]').checked ? "" : " One theme per text."}`);
     });

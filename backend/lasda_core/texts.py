@@ -12,15 +12,17 @@ from . import llm
 ASKS = re.compile(r"\b(themes?|thematic\w*|theming|topics?|topic model\w*|qualitativ\w*|sentiments?|content analysis|text (?:analy\w+|mining|classif\w+)|"
                   r"open[- ]?(?:ended|answers?|text)|free[- ]?text|codebook|(?:cod(?:e|ing)|classify\w*|categori[sz]e|label|summari[sz]e) (?:\w+ ){0,3}"
                   r"(?:texts?|comments?|reviews?|answers?|responses?|feedback|posts?|tweets?|transcripts?|interviews?))\b", re.I)
-CUSTOM = re.compile(r"\b(bertopic|lda|latent dirichlet|vader|textblob|spacy|gensim|word2vec|lexicon|n-?grams?|word ?clouds?|named entit\w+|"
+CUSTOM = re.compile(r"\b(bertopic|vader|textblob|spacy|gensim|word2vec|lexicon|n-?grams?|word ?clouds?|named entit\w+|"
                     r"readability|summari[sz]\w+|code written for this request)\b", re.I)
 METHODS = (("classifier", re.compile(r"\b(\w*bert\w*|transformers?|classifiers?|zero[- ]?shot|hugging ?face)\b", re.I)),
            ("llm", re.compile(r"\b(llms?|language models?|gpt\S*|claude|gemma\S*|qwen\S*|llama\S*|mistral\S*|ollama|ai)\b", re.I)),
+           ("lda", re.compile(r"\b(lda|latent dirichlet\w*( allocation)?)\b", re.I)),
            ("topics", re.compile(r"\b(topic model\w*|nmf|tf-?idf|key ?words?|word patterns?)\b", re.I)))
+LOCAL = re.compile(r"\b(local(ly)?|offline|ollama|on (my|this|the) (own )?(computer|laptop|machine|pc|mac))\b", re.I)
 MODEL_ID = re.compile(r"(?<![\w/.])([A-Za-z0-9][\w.-]*/[A-Za-z][\w.-]*)(?![\w/])")
 NUMBERS = {w: i for i, w in enumerate("two three four five six seven eight nine ten eleven twelve".split(), start=2)}
 SENTIMENT = ["positive", "neutral", "negative"]
-LABEL = {"llm": "a language model", "classifier": "a RoBERTa classifier", "topics": "word patterns (topic model)",
+LABEL = {"llm": "a language model", "classifier": "a RoBERTa classifier", "topics": "word patterns (topic model)", "lda": "an LDA topic model",
          "custom": "code written for this request"}
 
 
@@ -75,6 +77,20 @@ def _method(words):
     return min(first)[1] if first else ""
 
 
+def _all_methods(words):
+    """Every way of coding the researcher names, in their order: [(method, name)]. "an LDA topic model" is one (LDA)."""
+    found = [(m.start(), "custom", m.group(0)) for m in CUSTOM.finditer(words) if "code written" not in m.group(0).lower()]
+    spans = [(m.start(), m.end()) for m in CUSTOM.finditer(words)]
+    found += [(m.start(), name, "") for name, pat in METHODS for m in pat.finditer(words)          # "BERTopic" is not also "BERT"
+              if not (name == "topics" and (found or METHODS[2][1].search(words))) and not any(a <= m.start() < b or m.start() <= a < m.end() for a, b in spans)]
+    seen, out = set(), []
+    for _, method, name in sorted(found):
+        if (method, name.lower()) not in seen:
+            seen.add((method, name.lower()))
+            out.append((method, name))
+    return out
+
+
 def _themes(words):
     """Themes the researcher lists: "themes: price, delivery and staff"."""
     m = re.search(r"\b(?:themes?|categories|codes|labels)\b(?:\s+(?:are|like|such as|namely))?\s*:\s*([^\n]+)|\b(?:themes?|categories|codes)\s+(?:such as|like|namely)\s+([^\n.]+)",
@@ -117,15 +133,24 @@ def settle(plan, prof, words, cfg, authoritative=False):
     if wants and not cols:
         warnings.append("Text analysis needs a column with free text (comments, open answers), and LASDA found none in the data.")
     asking = "\n".join(s for s in sentences(words) if ASKS.search(s) or _method(s)) or (words or "")
+    several_ways = _all_methods(asking) if not authoritative else []
+    if len(several_ways) > 1:   # "with LDA, and also with an LLM": one analysis per way, side by side
+        base = items[0] if items else normalize([{"id": "T1"}])[0]
+        items[:] = [dict(items[n] if n < len(items) else dict(base, question=""), id=f"T{n + 1}", _way=way, suggested=False, enabled=True)
+                    for n, way in enumerate(several_ways)]
+        for x in items:   # a question that names another way belongs to that one
+            if any(name and name.lower() in x["question"].lower() for m, name in several_ways if (m, name) != x["_way"]):
+                x["question"] = ""
     for n, x in enumerate(items):
-        if n and not authoritative and not x["suggested"] and x["variables"] == items[0]["variables"]:   # the same request twice
+        way = x.pop("_way", None)
+        if n and not way and not authoritative and not x["suggested"] and x["variables"] == items[0]["variables"]:   # the same request twice
             x.update(suggested=True, enabled=False)
         mine = next((s for s in (words or "").splitlines() if s.strip().startswith(x["id"] + ".")), "") or asking
         names = [c for _, c in cols]
         said = [c for c in names if c.lower() in mine.lower() or c.lower().replace("_", " ") in mine.lower()]
         if said or not x["variables"] or x["variables"][0] not in names:
             x["variables"] = (said or [c for c in names if _in(c, mine)] or names)[:1]
-        x["method"] = _method(mine) or ""
+        x["method"] = way[0] if way else _method(mine) or ""
         hf = [m for m in MODEL_ID.findall(mine) if not re.search(r"\.(csv|xlsx?|sav|dta|txt|zip)\b", m, re.I)]
         if hf and x["method"] in ("", "classifier"):
             x["method"], x["model"] = "classifier", hf[0]
@@ -149,12 +174,27 @@ def settle(plan, prof, words, cfg, authoritative=False):
             x["group_by"] = next((c for c in facts if m and c not in x["variables"] and re.search(rf"\b{re.escape(c)}s?\b|\b{re.escape(c.replace('_', ' '))}s?\b", m.group(1), re.I)), "")
         if x["method"] in ("", "llm"):
             x.update(method="llm", model=cfg.model, provider=cfg.provider)
+            # "LLM" means the model chosen in Step 1 (cloud in cloud mode). A model on this computer only when the researcher says
+            # so ("a local LLM", "on my computer") or names an installed one ("gemma4:e2b", "qwen3").
+            asks_local = cfg.provider != "ollama" and LOCAL.search(mine)
+            if asks_local or re.search(r"[\w.-]+:[\w.-]+|\b(gemma|qwen|llama|mistral|phi|deepseek|gpt-oss)\w*", mine, re.I):
+                running, names = llm.ollama_status()
+                said = [n for n in names if re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w-]|\.\w)|(?<![\w.-]){re.escape(n.split(':')[0])}(?![\w:-]|\.\w)", mine, re.I)]
+                local = said[0] if said else next((n for n in names if not re.search(r"cod(er|e)|embed|cloud", n, re.I)), "") if asks_local else ""
+                if local:
+                    x.update(model=local, provider="ollama")
+                elif asks_local:
+                    plan.setdefault("corrections", []).append({
+                        "asked": f"{x['id']}: coding by a local language model", "done": LABEL["topics"],
+                        "why": "No local model is installed" + ("" if running else " or Ollama is not running")
+                               + ". Install one in the LASDA Helper (LLM Models); your texts are not sent to the cloud model instead."})
+                    x.update(method="topics", model="", provider="")
         if not x["question"] or "in plain words" in x["question"].lower():
             x["question"] = (f"How positive or negative are the texts in {', '.join(x['variables'])}?" if x["themes"] == SENTIMENT else
                              f"Which themes are there in {', '.join(x['variables'])}?")
-        named = CUSTOM.search(mine)
-        if x["method"] == "custom" and named and named.group(0).lower() not in x["question"].lower() and "code written" not in named.group(0).lower():
-            x["question"] = f"{x['question'].rstrip('.')}{'' if x['question'].rstrip().endswith('?') else '.'} Use {named.group(0)}."   # the code model must know the technique
+        named = way[1] if way else (CUSTOM.search(mine).group(0) if CUSTOM.search(mine) else "")
+        if x["method"] == "custom" and named and named.lower() not in x["question"].lower() and "code written" not in named.lower():
+            x["question"] = f"{x['question'].rstrip('.')}{'' if x['question'].rstrip().endswith('?') else '.'} Use {named}."   # the code model must know the technique
     plan["text"] = [x for x in items if x["variables"]]
     return warnings
 

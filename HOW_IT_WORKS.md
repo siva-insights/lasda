@@ -84,7 +84,9 @@ variables can be put under each other (`source_file`). `/analysis/check-plan` re
 column, which method and which themes; the plan's `text` items (T1, ...) run through `lasda_text` in the tested library. *Language model*:
 the interpretation model of Step 1, local or cloud, drafts a codebook from up to 100 texts, codes every text in batches of 10, and codes 50 texts a second time (Cohen's kappa).
 *RoBERTa*: with themes, `roberta-base-zeroshot` judges each theme for each text; for sentiment a sentiment model; without themes, texts are
-grouped by meaning. *Topic model*: TF-IDF and NMF, the number of topics by coherence. *Own code*: any technique the researcher names, written by
+grouped by meaning. *Topic model*: TF-IDF and NMF, the number of topics by coherence. *LDA*: latent Dirichlet allocation on word counts,
+the same way. Each way the researcher names gets its own item (T1 LDA, T2 language model, ...). "LLM" is the interpretation model of Step 1;
+in cloud mode a local model only when the words say local or name an installed model. *Own code*: any technique the researcher names, written by
 the code model. The codes are kept in `analysis/text_coding/T1.json` (hashes, no texts), so the script gives the same codes again without a
 model; delete the file to code anew. With a cloud model the texts of that column are sent to its provider, and 4.5 says so; the script
 reads the key from the environment variable `LASDA_API_KEY` (LASDA sets it for the run only, it is never in a file). The other methods run on

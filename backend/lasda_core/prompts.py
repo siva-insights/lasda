@@ -353,8 +353,11 @@ def section_task(section, alpha, robustness=()):
                 + (f" Themes to use: {'; '.join(x['themes'])}." if x.get("themes") else "") + (f" Compare by {x['group_by']}." if x.get("group_by") else "")
                 + "\nUse the technique the researcher names in their instruction. Leave out empty texts first. Import the packages it needs. "
                 "Models may be downloaded, but the texts must stay on this computer: no online services. Use SEED wherever there is "
-                f"randomness.\nSave the main result with save_table as \"{key}_themes\" (or another name starting with \"{key}_\"), typical "
-                f"texts as \"{key}_quotes\", one figure \"{key}_themes\" (a plain matplotlib bar chart of the number of texts per theme, not the package's own plots), and every text with its code in OUT / \"{key}_coded_texts.csv\". "
+                f"randomness.\nSave, in this shape: save_table with \"{key}_themes\": one row per theme, columns theme (a short name, e.g. its "
+                f"top 3 words), definition (its top words or a sentence), texts (how many texts have it), percent. save_table with "
+                f"\"{key}_quotes\": columns theme, quote, with up to 3 real texts per theme. One figure \"{key}_themes\": a plain matplotlib "
+                f"bar chart of the percent of texts per theme (not the package's own plots). And every text with its theme: "
+                f"pd.DataFrame(...).to_csv(OUT / \"{key}_coded_texts.csv\", index=False) with columns row, the text, themes. "
                 "No hypothesis tests, no record_result.")
     h = section.get("hyp")
     if section.get("robust_only"):

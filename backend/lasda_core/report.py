@@ -483,7 +483,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         _heading(doc, "Themes in the texts (qualitative)", level=2)
         how = {"llm": "A language model drafted a codebook from a sample of the texts (or used the themes the "
                       "researcher named) and then coded every text with it; a sample was coded a second time to see whether the codes agree.",
-               "classifier": "A RoBERTa model on the researcher's computer coded the texts.", "topics": "Topics were found in word patterns (TF-IDF, NMF).",
+               "classifier": "A RoBERTa model on the researcher's computer coded the texts.", "topics": "Topics were found in word patterns (TF-IDF, NMF).", "lda": "Topics were found with an LDA topic model (latent Dirichlet allocation).",
                "custom": "The code for this analysis was written for the researcher's request."}
         for x in meta["text"]:
             show_item(x, False, how.get(x.get("method"), "") + (f" Model: {x['model']}" + (f" ({x['provider']}, a cloud service: the texts were sent to it)" if x.get("method") == "llm" and x.get("provider", "") not in ("", "ollama") else " (on the researcher's computer)") + "." if x.get("model") else "")
