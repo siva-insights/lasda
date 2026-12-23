@@ -284,6 +284,7 @@
     .panel.is-closed > .panel-head .step-num, .panel.is-closed .panel-toggle { margin-top: 0; }
     .panel.is-closed > .panel-body, .panel.is-closed .panel-desc, .panel.is-closed .panel-head-actions { display: none; }
     .panel-toggle { flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-height: 30px; margin-top: 1px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--text-3); }
+    .lib-row { gap: 6px; margin: 0 0 12px; }
     .config-row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); }
     .panel-toggle .chev { width: 18px; height: 18px; transition: transform 0.18s var(--ease-out); }
     .panel:not(.is-closed) > .panel-head .panel-toggle .chev { transform: rotate(180deg); }
@@ -1048,6 +1049,8 @@
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. For themes in texts, name the column and, if you like, how: by a language model (the one you chose in Step 1), with RoBERTa, or another technique. Your hypotheses (2.2), the kinds of analysis (2.3), the checks (4.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
+          <div class="row lib-row"><label class="row" style="margin:0;font-weight:500"><input type="checkbox" class="switch" id="useLibrary" checked> Use the LASDA library for common analyses</label>
+            <span class="tooltip" tabindex="0" role="button" aria-label="What is the LASDA library?">?<span class="tooltip-text" role="tooltip">On: LASDA's own tested code runs the common analyses (regressions, t-tests, ANOVA, chi-square, mixed models, descriptive, explore, predict, forecast, what-if, themes in texts), so the numbers are right and it is fast. The code model writes only what the library cannot do: other tests, the charts you ask for, techniques you name. Off: the code model writes the code for every part; LASDA still runs and checks it.</span></span></div>
           <label for="analysisInstructions">Your instruction (optional)</label>
           <textarea id="analysisInstructions" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan.&#10;Find the main themes in the column comment and compare them by plan."></textarea>
           <textarea id="template" hidden aria-hidden="true"></textarea>
@@ -1486,7 +1489,7 @@
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
       cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value,
-      insights: insightKeys(), instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
+      insights: insightKeys(), useLibrary: $("#useLibrary").checked, instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -1968,7 +1971,7 @@
       prep_instructions: $("#prepInstructions").value, cleaning: cleaningKeys(), insights: insightKeys(),
       hypotheses: $("#hypotheses").value, instructions: $("#instructions").value, analysis_instructions: $("#analysisInstructions").value,
       alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
-      include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null,
+      include_samples: $("#includeSamples").checked, stata_path: $("#stataPath").value || null, use_library: $("#useLibrary").checked,
       template: $("#template").value || null, robustness: robustnessKeys(), charts: "",
       data_dir: severalTables() ? S.prep.run_dir : "",
     };
@@ -2205,7 +2208,8 @@
     (S.notes || []).forEach((n) => out.push(`Also: ${n}`));
     const checks = checkedLabels("#robustBox input");
     if (checks.length && rows.some((r) => r.c.classList.contains("hyp-card"))) out.push(`Robustness checks for every hypothesis: ${checks.join("; ")}.`);
-    out.push(`Significance level ${$("#alpha").value}. Code language: ${LANG_NAME[radio("language")] || "Python"}.`);
+    out.push(`Significance level ${$("#alpha").value}. Code language: ${LANG_NAME[radio("language")] || "Python"}.` +
+      ($("#useLibrary").checked ? "" : " The code model writes every part (LASDA library off)."));
     return out.join("\n");
   }
   const refinedDirty = () => $("#refinedText").value !== S.refinedText;
@@ -3096,6 +3100,7 @@
     ["analysisName", "stataPath", "prepStataPath", "folder", "hypotheses", "instructions", "analysisInstructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
     $("#maxAttempts3").value = $("#maxAttempts").value;
     if (saved.alpha) $("#alpha").value = saved.alpha;
+    $("#useLibrary").checked = saved.useLibrary !== false;
     if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
     showChoices();
     applyMode(); applyLanguage();
@@ -3203,7 +3208,7 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "analysisInstructions", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["think", "mode", "localModel", "localWriter", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite"];
+    const keepKeys = ["think", "mode", "localModel", "localWriter", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
     ["lasda_last_run", "lasda_last_code"].forEach((k) => localStorage.removeItem(k));
@@ -3276,7 +3281,7 @@
       analysis_name: $("#analysisName").value.trim(), mode: radio("mode"), provider: cfg.provider, model: cfg.model, writing_model: writerConfig().model,
       language: radio("language"), prep_language: radio("prepLanguage"), stata_path: $("#stataPath").value || $("#prepStataPath").value, folder: $("#folder").value.trim(), files,
       include_samples: $("#includeSamples").checked, alpha: parseFloat($("#alpha").value), seed: parseInt($("#seed").value || "42", 10),
-      max_attempts: triesPerError(), hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
+      max_attempts: triesPerError(), use_library: $("#useLibrary").checked, hypotheses: $("#hypotheses").value, instructions: $("#instructions").value,
       analysis_instructions: $("#analysisInstructions").value,
       instruction: !$("#planEditor").hidden ? $("#refinedText").value : "",
       plan: editorPlan && editorPlan.hypotheses && editorPlan.hypotheses.length ? editorPlan : null, approved_at: S.approvedAt || null,
@@ -3316,6 +3321,7 @@
     $("#stataPath").value = c.stata_path || ""; $("#prepStataPath").value = c.stata_path || "";
     ["alpha", "seed", "maxAttempts"].forEach((k) => { const v = c[{ maxAttempts: "max_attempts" }[k] || k]; if (v != null) $("#" + k).value = String(v); });
     $("#maxAttempts3").value = $("#maxAttempts").value;
+    $("#useLibrary").checked = c.use_library !== false;
     $("#hypotheses").value = c.hypotheses || ""; $("#instructions").value = c.instructions || ""; $("#analysisInstructions").value = c.analysis_instructions || "";
     if (c.template) $("#template").value = c.template;
     $("#prepInstructions").value = c.prep_instructions || "";

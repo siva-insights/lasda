@@ -112,6 +112,8 @@ def build(path, cfg):
     _kv(doc, "Random seed", cfg.get("seed", 42))
     _kv(doc, "Repair attempts per section", cfg.get("max_attempts", 4))
     _kv(doc, "Robustness checks", "; ".join(cfg.get("robustness") or []))
+    if cfg.get("use_library") is False:
+        _kv(doc, "LASDA library", "off: the code model writes every part")
     _kv(doc, "Insights", "; ".join(cfg.get("insights") or []))
 
     _kv(doc, "Cleaning", "; ".join(cfg.get("cleaning") or []))
@@ -332,6 +334,7 @@ def parse(path):
             cfg["seed"] = int(_num(kv.get("random seed"), 42))
             cfg["max_attempts"] = int(_num(kv.get("repair attempts per section"), 4))
             cfg["robustness"] = [x.strip() for x in kv.get("robustness checks", "").split(";") if x.strip()]
+            cfg["use_library"] = not kv.get("lasda library", "").startswith("off")
             cfg["cleaning"] = [x.strip() for x in kv.get("cleaning", "").split(";") if x.strip()]
             cfg["insights"] = [x.strip() for x in kv.get("insights", "").split(";") if x.strip()]
         elif level == 1 and key in ("what the model changed (preprocessing)", "what the model changed (analysis)"):

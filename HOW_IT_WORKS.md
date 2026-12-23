@@ -90,6 +90,11 @@ model; delete the file to code anew. With a cloud model the texts of that column
 reads the key from the environment variable `LASDA_API_KEY` (LASDA sets it for the run only, it is never in a file). The other methods run on
 the computer, and a cloud model writing the report then gets counts, not quotes. The coded texts are never in the zip.
 
+**The LASDA library switch (4.4).** On (default): hypotheses with a library model and the descriptive, explore, predictive,
+prescriptive and text items run as library calls; the code model writes the rest. Off (`use_library` false): the code model writes
+every part from the plan (`section_task` with `item`), each test-run and repaired; it is kept in generation.json, so Fix this part
+follows it, and in the config file.
+
 **Packages.** `packages.py` reads the imports of the code before it runs and installs what is missing (uv for Python, CRAN for R). Well-known
 packages install by themselves; others only if the researcher's instruction names them, because models sometimes invent package names.
 LASDA's own packages keep their versions. Packages that send data to an online service are refused.

@@ -61,6 +61,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    it) and gives the themes, how common they are, typical quotes, group comparisons and checks of the coding, with code that gives
    the same codes when run again. Read a sample of `t1_coded_texts.csv` before you rely on them. Text analysis runs in Python.
    **Packages:** if the code needs another well-known Python or R package, LASDA downloads it; a less known one if you name it.
+   **Use the LASDA library** (4.4, on by default): LASDA's own tested code runs the common analyses; the code model writes only
+   what the library cannot do. Switch it off and the code model writes every part (LASDA still runs and checks it).
    4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
    names it. Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
    the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included

@@ -442,6 +442,7 @@ class AnalysisSettings(BaseModel):
     insights: list[str] = ["descriptive", "diagnostic"]   # which kinds of insight the researcher asked for
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
     charts: str = ""                 # 4.4: the charts the researcher wants, one per line
+    use_library: bool = True         # 4.4: LASDA's tested library writes what it can; off: the code model writes every part
     data_dir: str = ""               # the analysis folder with the prepared data (several files: Step 4 works in it)
 
     def run_language(self):
@@ -739,7 +740,7 @@ def analysis_code_prompts(req: RunRequest):
     if not engine.has_data(run_dir):
         _fail("Prepare the data first (Step 3, or use the file as it is): the prompt starts with the code that loads it.")
     return engine.analysis_code_prompts(cfg, _writer(req, cfg), engine.without_waiting(engine.normalize_plan(req.plan)), req.run_language(), run_dir,
-                                        req.alpha, req.seed, req.analysis_prompt(), req.robustness)
+                                        req.alpha, req.seed, req.analysis_prompt(), req.robustness, use_library=req.use_library)
 
 
 @app.post("/analysis/generate", dependencies=guard)
@@ -767,7 +768,7 @@ def analysis_generate(req: RunRequest):
                                       req.analysis_prompt(), req.robustness, req.stata_path,
                                       max(1, min(req.max_attempts, 10)), info_config=info, run_dir=run_dir,
                                       spss=req.language == "spss", new_folder=req.new_folder,
-                                      prompt_overrides=req.prompt_overrides)
+                                      prompt_overrides=req.prompt_overrides, use_library=req.use_library)
         OPENABLE.update({result["run_dir"], result["replication_dir"], result["script"], result["code_zip"]})
         return result
 
@@ -948,7 +949,7 @@ INFO_KEYS = {"alpha", "analysis_instructions", "analysis_name", "approved_at", "
              "folder", "hypotheses", "include_samples", "insights", "instruction", "instructions", "language",
              "max_attempts", "mode", "model", "plan", "prep", "prep_corrections", "prep_instruction",
              "prep_instructions", "prep_language", "provider", "report_instructions", "report_template",
-             "robustness", "seed", "stata_path", "template", "writer_think", "writing_model"}
+             "robustness", "seed", "stata_path", "template", "use_library", "writer_think", "writing_model"}
 
 
 def _clean_info(d):

@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-23 (Windows: slow model list, Browse window behind the browser)
+Last updated: 2026-12-23 (LASDA library switch in 4.4; Find data files removed; Windows fixes)
 
 ## Where things stand
 
@@ -32,6 +32,8 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   another. Now 127.0.0.1, one /api/show per model (kept), all at once: 6 models with a 1.5 s answer each, 18 s -> 1.5 s.
   Browse: the PowerShell folder dialog could open behind the browser while the page waited without a word. Now its owner is a shown,
   invisible, always-on-top window, the page says where to look, and the path comes back as UTF-8. Not yet checked on Windows by me.
+- Siva: switch "Use the LASDA library for common analyses" in 4.4 (on by default, with ?). Off: the code model writes every part,
+  including descriptive, explore, predictive, prescriptive and text items (also in Stata then). 186 tests.
 - Siva: "Find data files" removed. A pasted or typed folder path is read on paste, Enter or leaving the box (each folder once).
 - Seen once: two forecast tests crashed (signal 11) when all test files ran at the same time; they pass alone. Watch it.
 

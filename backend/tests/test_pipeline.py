@@ -262,6 +262,31 @@ def test_charts_in_the_plan(data_dir, fake_llm):
     assert any(x.text == "Charts you asked for" for x in docx.Document(rep["report"]).paragraphs)
 
 
+def test_library_switched_off(data_dir, fake_llm, monkeypatch):
+    """4.4 "Use the LASDA library" off: the code model writes every part, the library's own lines are nowhere."""
+    cfg = LLMConfig("ollama", "fake")
+    prof = profiler.profile(data_dir, ["customers.csv"])
+    run_dir = Path(engine.use_data_as_is(Job("t"), prof, "customers.csv")["run_dir"])
+    plan = engine.normalize_plan(PLAN)
+    asked = []
+    real = engine.chat
+    monkeypatch.setattr(engine, "chat", lambda c, s, u, **k: (asked.append(u), real(c, s, u, **k))[1])
+    fake_llm["code"] = ('# Summary: Written by the code model.\nimport statsmodels.formula.api as smf\n'
+                        'm = smf.ols("spend ~ satisfaction", data=analysis_data).fit()\nci = m.conf_int().loc["satisfaction"]\n'
+                        'record_result("H1", "OLS regression", estimate=m.params["satisfaction"], std_error=m.bse["satisfaction"], '
+                        'p_value=m.pvalues["satisfaction"], ci_lower=ci[0], ci_upper=ci[1], n=int(m.nobs))\n'
+                        'save_table(analysis_data.groupby("region")["spend"].describe().reset_index(), "d1_by_region")')
+    prompts_shown = engine.analysis_code_prompts(cfg, cfg, plan, "python", run_dir, 0.05, 42, "", [], use_library=False)["sections"]
+    assert [x["by"] for x in prompts_shown] == ["model", "model"]
+    res = engine.generate_code(Job("t"), cfg, cfg, plan, "python", 0.05, 42, {}, "p", [], run_dir=run_dir, use_library=False)
+    assert not res["failed"] and "lasda_test(" not in res["code"] and "lasda_describe(" not in res["code"]
+    assert any("Carry out this descriptive analysis" in u for u in asked) and any("Test hypothesis H1" in u for u in asked)
+    out = engine.apply_analysis(Job("t"), run_dir)
+    assert {x["id"]: x["decision"] for x in out["items"]}["D1"] == "Done" and out["decisions"][0]["estimate"] > 0
+    on = engine.analysis_code_prompts(cfg, cfg, plan, "python", run_dir, 0.05, 42, "", [])["sections"]
+    assert [x["by"] for x in on] == ["library", "library"]
+
+
 def test_chart_lines_and_make_plan_rules():
     from lasda_core import prompts
     assert prompts.chart_lines("- Spend by region\n2) Churn over time\n\nC3: Pie of plans") == ["Spend by region", "Churn over time", "Pie of plans"]

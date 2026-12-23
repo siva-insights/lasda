@@ -317,6 +317,19 @@ equivalent), and the first record_result call reports the planned key quantity. 
 Reply with JSON: {{"matches": true or false, "issue": "one sentence describing the mismatch, or empty"}}"""
 
 
+ITEM_WHAT = {"descriptive": "descriptive analysis", "explore": "exploratory analysis (no hypothesis)", "predictive": "predictive analysis",
+             "prescriptive": "what-if (prescriptive) analysis", "text": "text analysis"}
+ITEM_HOW = {
+    "descriptive": "Report n, mean and SD (or counts and %) of each variable, by group or over time if the plan says so.\n",
+    "explore": "Find the patterns the plan asks for; check each in a second random half of the data and say which hold up.\n",
+    "predictive": "Hold out the latest or a random 20% of the cases as a test set; compare the model with a baseline that ignores the "
+                  "predictors, on the test set only; use no predictor that is measured after the outcome.\n",
+    "prescriptive": "Fit a regression of the outcome on the levers and the controls; predict each what-if scenario for every case and "
+                    "average, with 95% bootstrap intervals; say these are effects only if the causal assumption holds.\n",
+    "text": "Code the texts as the plan says, keep empty texts out, and save each text with its themes in OUT / \"<id>_coded_texts.csv\".\n",
+}
+
+
 def section_task(section, alpha, robustness=()):
     if section.get("kind") in ("prepare", "eda", "eda_extra"):
         return prep_task(section["kind"], section.get("prep_text", ""))
@@ -327,6 +340,13 @@ def section_task(section, alpha, robustness=()):
                 f"{c['id'].lower()}_chart.png\", replace width(1600)). Give it a clear title and label both axes; use only "
                 "variables that exist; aggregate first when there are many rows. Draw only this chart: no tests, no "
                 "record_result.")
+    if section.get("item"):   # the LASDA library is switched off: the code model writes this analysis too
+        x, kind = section["item"], section.get("kind_name", "")
+        fields = {k: v for k, v in x.items() if k not in ("id", "suggested", "enabled", "why", "waiting") and v not in ("", None, [], {})}
+        return (f"Carry out this {ITEM_WHAT.get(kind, kind)} on {x.get('data') or 'analysis_data'}: {x.get('question', '')}\n"
+                f"Details from the approved plan: {json.dumps(fields, ensure_ascii=False)}\n{ITEM_HOW.get(kind, '')}"
+                f"Save every table with save_table and every figure with save_figure, with names that start with \"{x['id'].lower()}_\" "
+                f"(e.g. \"{x['id'].lower()}_table\"). Use SEED wherever there is randomness. No hypothesis tests, no record_result.")
     if section.get("text"):
         x, key = section["text"], section["text"]["id"].lower()
         return (f"Carry out this text analysis on the column {x['variables'][0]} of {x.get('data') or 'analysis_data'}: {x['question']}"
@@ -375,6 +395,8 @@ def focused_plan(plan, section):
         return {"approved_data_preparation": section.get("prep_text", "")}
     if section.get("chart"):
         return {"chart": section["chart"].get("question", ""), "variables_mentioned": section["chart"].get("variables", [])}
+    if section.get("item"):
+        return {"analysis": section["item"]}
     if section.get("text"):
         return {k: section["text"].get(k) for k in ("id", "question", "variables", "themes", "n_themes", "group_by")}
     base = {"data_preparation": plan.get("data_preparation", ""), "descriptives": plan.get("descriptives", "")}

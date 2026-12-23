@@ -827,7 +827,7 @@ def prep_code_prompt(cfg, interp, prof, language, prep, seed):
             "prompt": prompts.section_prompt(language, head, "", {}, _prep_section(prof, prep), 0.05, "", ())}
 
 
-def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, analysis_prompt, robustness):
+def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, analysis_prompt, robustness, use_library=True):
     """4.5: every prompt the code model gets for this plan. Before any code exists each part starts from LASDA's header
     alone (hypotheses and charts are written side by side); a robustness part also gets its main test's code."""
     prepared = _prepared_profile(Path(run_dir) / PREP_DIR)
@@ -838,7 +838,7 @@ def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, ana
         "prompt": prompts.section_prompt(language, head, prior, plan, sec, alpha, analysis_prompt, robust)})
     for h in [h for h in plan["hypotheses"] if h.get("enabled", True)]:
         title = f"Hypothesis {h['id']}"
-        if language in ("python", "r") and h.get("model") in selection.MODELS and h["model"] != "custom":
+        if use_library and language in ("python", "r") and h.get("model") in selection.MODELS and h["model"] != "custom":
             out.append({"key": h["id"], "title": title, "by": "library", "code": library_call(h, language, robustness).strip(),
                         "note": "LASDA's tested statistics library runs this part, robustness checks included; no model is "
                                 "asked. Only if the library call fails does the code model write it, with the prompt below "
@@ -857,6 +857,8 @@ def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, ana
             model(x["id"], title, {"key": x["id"], "title": title, "text": x})
         elif kind == "text" and language != "python":
             out.append({"key": x["id"], "title": title, "by": "skipped", "note": NOT_TEXT})
+        elif not use_library:
+            model(x["id"], title, {"key": x["id"], "title": title, "item": x, "kind_name": kind})
         elif language not in ("python", "r"):
             out.append({"key": x["id"], "title": title, "by": "skipped", "note": "Not available for Stata yet."})
         else:
@@ -1178,8 +1180,8 @@ def _prepared_profile(rep):
 
 def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha, seed, brief, analysis_prompt,
                   robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None,
-                  spss=False, new_folder=False, prompt_overrides=None):
-    """Step 4a: write and test-run the analysis code. It reads the cleaned dataset Step 3 saved, so the analysis
+                  spss=False, new_folder=False, prompt_overrides=None, use_library=True):
+    """Step 4a: write and test-run the analysis code. use_library: LASDA's tested library writes what it can (else the code model writes all). It reads the cleaned dataset Step 3 saved, so the analysis
     language can differ from the preparation language."""
     tool = _tool(language, stata_user_path)
     run_dir = Path(run_dir)
@@ -1247,7 +1249,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     def one(h):
         sec = {"key": h["id"], "title": f"Hypothesis {h['id']}", "hyp": h}
         try:
-            if language in ("python", "r") and h.get("model") in selection.MODELS and h["model"] != "custom":
+            if use_library and language in ("python", "r") and h.get("model") in selection.MODELS and h["model"] != "custom":
                 code, ok, problem = _library_section(ctx, sec, setup_code, robustness)
                 if ok:
                     return h["id"], (code, True, "", 1)
@@ -1280,7 +1282,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     job.check_stop()
     # Descriptive, explore and predictive items: LASDA library calls built from the approved plan (no model involved)
     item_code, item_sections = "", []
-    if any(k == "predictive" and x.get("kind") != "forecast" for k, x in items):   # installed once, on first use
+    if use_library and any(k == "predictive" and x.get("kind") != "forecast" for k, x in items):   # installed once, on first use
         {"python": env_manager.ensure_predict_support, "r": env_manager.ensure_r_predict_support}.get(language, lambda: None)()
     for kind, x in items:
         sec = {"key": x["id"], "title": f"{ITEM_LABEL[kind]} {x['id']}", "item": x}
@@ -1288,9 +1290,11 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             job.step(x["id"], "skipped", NOT_TEXT)
             item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed", "problem": NOT_TEXT})
             continue
-        if kind == "charts" or (kind == "text" and x["method"] == "custom"):   # written by the code model, test-run like a hypothesis
+        by_model = kind == "charts" or (kind == "text" and x["method"] == "custom") or not use_library
+        if by_model:   # written by the code model, test-run like a hypothesis
+            what = {"chart": x} if kind == "charts" else {"text": x} if kind == "text" and x["method"] == "custom" else {"item": x, "kind_name": kind}
             try:
-                code, ok, problem, tries = _section(ctx, {"key": x["id"], "title": sec["title"], "chart" if kind == "charts" else "text": x}, setup_code)
+                code, ok, problem, tries = _section(ctx, {"key": x["id"], "title": sec["title"], **what}, setup_code)
             except StopRequested:
                 raise
             except Exception as e:
@@ -1304,7 +1308,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             if not ok:
                 failed[x["id"]] = problem
             continue
-        unavailable = "Not available for Stata yet." if language not in ("python", "r") else ""
+        unavailable = "Not available for Stata yet: switch off Use the LASDA library (4.4) to have the code model write it." if language not in ("python", "r") else ""
         if unavailable:
             job.step(x["id"], "skipped", unavailable)
             item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed", "problem": unavailable})
@@ -1366,7 +1370,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
                                           encoding="utf-8")
     _write_code_readme(run_dir, prep_state, language, script.name, spss)
     state = {"language": language, "spss": spss, "stata_path": stata_user_path, "alpha": alpha, "seed": seed, "models": models,
-             "local": cfg.is_local, "attempts": attempts, "failed": failed, "robustness": robustness,
+             "local": cfg.is_local, "attempts": attempts, "failed": failed, "robustness": robustness, "use_library": use_library,
              "sections": [{k: v for k, v in x.items() if k != "code"} for x in sections], "names": names,
              "info_config": info_config, "brief": brief, "generated_sha": _sha(text), "generated_at": _now()}
     _save_state(log_dir / "generation.json", state)
@@ -1431,7 +1435,7 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
     if h:
         sec = {"key": key, "title": title, "hyp": h}
         if body.strip():
-            call = next((ln.strip() for ln in body.splitlines() if ln.strip().startswith("lasda_test(")), "")
+            call = next((ln.strip() for ln in body.splitlines() if ln.strip().startswith("lasda_test(")), "") if state.get("use_library", True) else ""
             planned = library_call(h, language, ctx["robustness"]).strip() if h.get("model") else ""
             if call and call == planned:   # LASDA's tested call, as the plan made it: keep it, change only what is asked
                 sec["keep"] = call
@@ -1446,8 +1450,9 @@ def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attem
             new += rcode if rok else ""
         elif ok and current != current_main:   # the robustness checks that were there stay
             new += current[len(current_main):] if current.startswith(current_main) else ""
-    elif item[0] == "charts" or (item[0] == "text" and item[1]["method"] == "custom"):
-        sec = {"key": key, "title": title, "chart" if item[0] == "charts" else "text": item[1]}
+    elif item[0] == "charts" or (item[0] == "text" and item[1]["method"] == "custom") or not state.get("use_library", True):
+        sec = {"key": key, "title": title, **({"chart": item[1]} if item[0] == "charts" else {"text": item[1]} if item[0] == "text" and item[1]["method"] == "custom"
+                                              else {"item": item[1], "kind_name": item[0]})}
         if body.strip():
             sec.update(start_body=body, start_problem=problem, run_first=run_first)
         new, ok, last, _ = _section(ctx, sec, "")
@@ -2020,8 +2025,8 @@ def _section_problems(rep, sec):
     if sec.get("chart"):
         figs = list((rep / "output" / "figures").glob(f"{sec['chart']['id'].lower()}_*.png"))
         return [] if figs else [f'The chart was not saved: call save_figure with the name "{sec["chart"]["id"].lower()}_chart".']
-    if sec.get("text"):
-        key = sec["text"]["id"].lower()
+    if sec.get("text") or sec.get("item"):
+        key = (sec.get("text") or sec["item"])["id"].lower()
         return [] if list((rep / "output" / "tables").glob(f"{key}_*.csv")) else [f'No result was saved: call save_table with a name that starts with "{key}_".']
     if not sec.get("hyp"):
         if not (rep / "output" / "tables" / "descriptives.csv").exists():
@@ -2168,7 +2173,7 @@ def _section(ctx, sec, prior):
             b, fixed = codegen.autofix_python(b)
             if fixed:
                 job.say(f"{sec['title']}: fixed stray indentation in the model's code")
-        if lang == "python" and (sec.get("text") or sec.get("chart")):
+        if lang == "python" and (sec.get("text") or sec.get("chart") or sec.get("item")):
             b = _own_copy(b, [d for d, _ in ctx.get("datasets") or []], key)
         return _with_dataset_guard(b, lang) if sec.get("kind") == "prepare" else b
 
@@ -2396,6 +2401,7 @@ def _with_summary(body, sec, lang):
     text = (f"Tests {h['id']} ({h['statement']}) with {h['test'] or 'the planned test'}." if h
             else f"Draws chart {sec['chart']['id']}: {sec['chart'].get('question', '')}" if sec.get("chart")
             else f"Text analysis {sec['text']['id']}: {sec['text']['question']}" if sec.get("text")
+            else f"{ITEM_LABEL[sec['kind_name']]} {sec['item']['id']}: {sec['item'].get('question', '')}" if sec.get("item")
             else "Prepares the data and computes the descriptive statistics.")
     return f"{prompts.SUMMARY_MARK[lang]} Summary: {text}\n" + body
 
