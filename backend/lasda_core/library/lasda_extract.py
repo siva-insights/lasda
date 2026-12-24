@@ -1,0 +1,194 @@
+# LASDA extraction library for Python (written and tested by LASDA; do not change).
+#
+# lasda_trends(...) downloads Google Trends interest over time for a list of search terms or topics. It is slow on purpose:
+# Google Trends has no official open API (pytrends reads the public website), and it answers fast requests with
+# "429 Too Many Requests". So LASDA waits between requests, waits much longer after a 429, saves every finished term at once,
+# and a stopped run goes on where it ended. It never rotates IP addresses, proxies or browser identities to get round
+# Google's limits.
+import json
+import os
+import random
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pandas as _pd
+
+COMPANY = r"\b(company|corporation|business|organization|manufacturer|retailer|brand)\b"
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _say(text):
+    print(text, flush=True)
+
+
+def _wait(seconds, why):
+    """Sleep, saying so every few minutes (the run log shows that LASDA is waiting, not stuck)."""
+    _say(f"{why}: waiting {seconds / 60:.1f} minutes (until {datetime.now() + timedelta(seconds=seconds):%H:%M}).")
+    left = float(seconds)
+    while left > 0:
+        step = min(300.0, left)
+        time.sleep(step)
+        left -= step
+        if left > 1:
+            _say(f"  still waiting, {left / 60:.0f} minutes left")
+
+
+def _is_429(exc):
+    text = f"{type(exc).__name__} {exc}".lower()
+    return "429" in text or "too many requests" in text or "toomanyrequests" in text
+
+
+class _Trends:
+    """One connection to Google Trends, with LASDA's own retries (pytrends' own retry code fails with newer urllib3)."""
+
+    def __init__(self, hl, tz, timeout):
+        from pytrends.request import TrendReq
+        self.make = lambda: TrendReq(hl=hl, tz=tz, timeout=timeout, retries=0)
+
+    def suggestions(self, term):
+        return self.make().suggestions(keyword=term)
+
+    def interest(self, terms, timeframe, geo):
+        t = self.make()
+        t.build_payload(kw_list=list(terms), timeframe=timeframe, geo=geo)
+        df = t.interest_over_time()
+        if df is None or df.empty:
+            return _pd.DataFrame()
+        return df.drop(columns=[c for c in ("isPartial",) if c in df.columns]).reset_index().rename(columns={df.index.name or "index": "date"})
+
+
+def _topic(conn, term, prefer):
+    """The Google Trends topic for a term ("Bed Bath & Beyond", Online retail company, /m/07z_r3), preferring the kind of
+    entity asked for (companies, by default). Returns (what to search, title, type, topic id)."""
+    found = conn.suggestions(term) or []
+    pattern = re.compile(prefer or COMPANY, re.I)
+    exact = [s for s in found if str(s.get("title", "")).strip().lower() == term.strip().lower()]
+    for group in (exact, found):
+        for s in group:
+            if s.get("mid") and pattern.search(str(s.get("type", ""))):
+                return s["mid"], s.get("title", term), s.get("type", ""), s["mid"]
+    if found and found[0].get("mid"):
+        return found[0]["mid"], found[0].get("title", term), found[0].get("type", "") + " (no match for the kind asked for)", found[0]["mid"]
+    return term, term, "no topic found: searched as the exact term", ""
+
+
+def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="term", prefer="", comparable=False, anchor="",
+                 batch=4, pace=(180, 360), cooldown=(1800, 43200), name="google_trends", hl="en-US", tz=360, timeout=(20, 60)):
+    """Google Trends interest over time (0-100) for each term.
+
+    search: "term" sends each term exactly as written; "topic" first finds Google's topic for it (e.g. the company rather
+    than the word) and searches that. prefer: the kind of topic to prefer, as a regular expression (default: companies).
+    comparable: False gives each term its own 0-100 scale (100 = its own busiest week). True puts the terms on one scale:
+    they are sent in groups of `batch` together with `anchor`, and each group is rescaled so that the anchor matches.
+    Saves output/<name>.csv (one row per date, one column per term) and output/<name>_terms.csv (what was searched for
+    each term, and how it went). Finished terms are kept in output/<name>_saved/, so a stopped run goes on from there."""
+    terms = list(dict.fromkeys(str(t).strip() for t in terms if str(t).strip()))
+    if not terms:
+        raise ValueError("No search terms were given.")
+    if comparable and not str(anchor).strip():
+        raise ValueError("Comparable scores need an anchor term (a stable, well-known term searched in every group).")
+    timeframe = f"{start} {end}"
+    out = OUT / f"{name}.csv"
+    saved = OUT / f"{name}_saved"
+    saved.mkdir(parents=True, exist_ok=True)
+    pause_file = saved / "cooldown.json"
+    conn = _Trends(hl, tz, timeout)
+    if comparable:   # the anchor goes into every group by itself
+        terms = [t for t in terms if t.lower() != str(anchor).strip().lower()]
+    units = [terms[i:i + batch] for i in range(0, len(terms), batch)] if comparable else [[t] for t in terms]
+    done = [k for k in range(1, len(units) + 1) if (saved / f"unit_{k}.json").exists()]
+    left = len(units) - len(done)
+    _say(f"Google Trends: {len(terms)} term(s), {geo or 'worldwide'}, {timeframe}, "
+         f"{'one scale with the anchor ' + repr(anchor) if comparable else 'each term on its own 0-100 scale'}. "
+         f"{len(done)} of {len(units)} request(s) already saved; about {left * sum(pace) / 2 / 60:.0f} minutes of waiting between requests.")
+    asked = 0
+    for k, unit in enumerate(units, start=1):
+        file = saved / f"unit_{k}.json"
+        if file.exists():
+            continue
+        if pause_file.exists():   # Google refused recently: wait out the cooldown first, also after a restart
+            until = datetime.fromisoformat(json.loads(pause_file.read_text())["until"])
+            if until > _now():
+                _wait((until - _now()).total_seconds(), "Google asked LASDA to slow down earlier")
+        if asked:
+            _wait(random.uniform(*pace), "Pause between requests, so Google does not block this computer")
+        asked += 1
+        _say(f"Request {k} of {len(units)}: {', '.join(unit)}")
+        info, strikes, tries = [], 0, 0
+        while True:
+            try:
+                info = []
+                for term in unit + ([anchor] if comparable else []):
+                    if search == "topic":
+                        query, title, kind, mid = _topic(conn, term, prefer)
+                        time.sleep(random.uniform(2, 5))
+                    else:
+                        query, title, kind, mid = term, term, "exact term", ""
+                    info.append({"term": term, "searched_as": title, "topic_type": kind, "topic_id": mid, "query": query})
+                frame = conn.interest([x["query"] for x in info], timeframe, geo)
+                break
+            except Exception as exc:   # noqa: BLE001  one failed request must not end the run
+                if _is_429(exc):
+                    strikes += 1
+                    wait = min(cooldown[0] * 2 ** (strikes - 1), cooldown[1])
+                    if strikes > 4:
+                        raise RuntimeError("Google Trends keeps refusing requests from this computer (429 Too Many Requests). "
+                                           f"{k - 1} of {len(units)} request(s) are saved. Run it again later: it goes on from there.")
+                    pause_file.write_text(json.dumps({"until": (_now() + timedelta(seconds=wait)).isoformat()}))
+                    _wait(wait, "Google answered 429 Too Many Requests")
+                    continue
+                tries += 1
+                if tries >= 3:
+                    frame = None
+                    info = [{"term": t, "searched_as": "", "topic_type": "", "topic_id": "", "query": "", "error": str(exc)[:300]} for t in unit]
+                    _say(f"  Could not get {', '.join(unit)}: {exc}")
+                    break
+                _wait(30 * tries, f"Request failed ({str(exc)[:120]})")
+        pause_file.unlink(missing_ok=True)
+        rows = []
+        if frame is not None and not frame.empty:
+            frame = frame.rename(columns={x["query"]: x["term"] for x in info})
+            rows = frame.assign(date=frame["date"].astype(str)).to_dict("records")
+        file.write_text(json.dumps({"unit": unit, "info": info, "rows": rows, "fetched_at": _now().isoformat()}, ensure_ascii=False))
+        _say(f"  saved ({len(rows)} dates)" if rows else "  no data (Google Trends has too few searches for this term)")
+    _combine(units, saved, out, name, comparable, anchor)
+
+
+def _combine(units, saved, out, name, comparable, anchor):
+    """One table from the saved requests: a date column and one column per term (with comparable scores, rescaled to the
+    anchor of the first group)."""
+    table, meta, ref = None, [], None
+    for k, unit in enumerate(units, start=1):
+        got = json.loads((saved / f"unit_{k}.json").read_text())
+        part = _pd.DataFrame(got["rows"])
+        factor = 1.0
+        if comparable and not part.empty:
+            level = part[anchor].astype(float).mean()
+            if ref is None:
+                ref = level
+            factor = ref / level if level else float("nan")
+        for x in got["info"]:
+            if x["term"] == anchor and comparable:
+                continue
+            status = x.get("error") or ("ok" if not part.empty and x["term"] in part else "no data")
+            meta.append({"term": x["term"], "searched_as": x["searched_as"], "topic_type": x["topic_type"], "topic_id": x["topic_id"],
+                         "request": k, "scale_factor": round(factor, 4) if comparable else "", "status": status, "fetched_at": got["fetched_at"]})
+        if part.empty:
+            continue
+        keep = part[["date"] + [t for t in unit if t in part]].copy()
+        for t in unit:
+            if t in keep:
+                keep[t] = (keep[t].astype(float) * factor).round(2) if comparable else keep[t]
+        table = keep if table is None else table.merge(keep, on="date", how="outer")
+    if table is None:
+        raise RuntimeError("Google Trends returned no data for any of the terms.")
+    table = table.sort_values("date")
+    table.to_csv(out, index=False)
+    _pd.DataFrame(meta).to_csv(OUT / f"{name}_terms.csv", index=False)
+    note = " Scores are on one scale, relative to the anchor." if comparable else " Each term has its own 0-100 scale."
+    _say(f"Saved {out.name}: {len(table)} dates x {table.shape[1] - 1} terms.{note}")

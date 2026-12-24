@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-23 (local model comparison; fixes for thinking models and model-written code)
+Last updated: 2026-12-24 (Step 2 Extract data planned; Google Trends library done)
 
 ## Where things stand
 
@@ -24,6 +24,18 @@ Plus **Bunny**, the help chat (an animated rabbit at the bottom right of the pag
 
 Folder per analysis: `LASDA_outputs/<Name>_<date>/` with `data_preparation/`, `analysis/`, `dashboard/`, README.md,
 report, Info, zips (folder names unchanged by the Preprocess wording).
+
+## Next: Step 2, Extract data (agreed with Siva, building)
+
+- Siva: a new Step 2 after LLM Setup, for people who cannot get data out of a source themselves. First two sources: **Google Trends**
+  and **a web page** ("the user gives the URL and the command, and our tool writes the code"). Siva will share an earlier web
+  scraping project; Google Trends follows Siva's ~/Desktop/ra_task notebook (pytrends, weekly, topic or exact term, 4 + anchor for
+  one scale, 3-6 min between requests, long waits after 429, resume). No VPN, proxy or user-agent rotation (blocked anyway, and
+  against Google's terms).
+- Done: `library/lasda_extract.py` `lasda_trends` (terms or topics, own or one scale with an anchor, pauses, 429 cooldown kept in a
+  file, resume from saved requests, terms table) and tests/test_extract.py (a stand-in for Google). One live request works (Nokia, US,
+  2021-2024: 210 weeks, 3 s). pytrends installs on first use.
+- To decide with Siva: the page design (sent 2026-12-24), pacing default, where the extracted file is saved.
 
 ## Done in the last block (local model comparison)
 
