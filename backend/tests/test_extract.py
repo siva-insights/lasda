@@ -37,7 +37,10 @@ class FakeTrends:
         return [{"mid": "/m/x1", "title": keyword + " (film)", "type": "Film"},
                 {"mid": "/m/07z_r3", "title": "Bed Bath & Beyond", "type": "Online retail company"}] if "BED BATH" in keyword else \
                [{"mid": "/m/05b5c", "title": "Nokia", "type": "Telecommunications company"},           # the one people search for
-                {"mid": "/g/11nr3k8dyz", "title": "Nokia Corp", "type": "Company"}] if "NOKIA CORP" in keyword else []
+                {"mid": "/g/11nr3k8dyz", "title": "Nokia Corp", "type": "Company"}] if "NOKIA CORP" in keyword else \
+               [{"mid": "/m/05z1_", "title": "Python", "type": "Programming language"},
+                {"mid": "/m/0hmyfsv", "title": "Python Software Foundation", "type": "Organization"},
+                {"mid": "/m/05tb5", "title": "Python", "type": "Snake"}] if keyword == "Python" else []
 
 
 @pytest.fixture
@@ -87,11 +90,11 @@ def test_google_keeps_refusing(lib):
 
 def test_topics_prefer_companies(lib):
     space, out = lib
-    space["lasda_trends"](["BED BATH & BEYOND INC", "Nokia"], search="topic", pace=(0, 0))
+    space["lasda_trends"](["BED BATH & BEYOND INC", "Nokia"], search="topic", prefer="company", pace=(0, 0))
     terms = pd.read_csv(out / "google_trends_terms.csv").set_index("term")
     assert terms.loc["BED BATH & BEYOND INC", "searched_as"] == "Bed Bath & Beyond" and terms.loc["BED BATH & BEYOND INC", "topic_id"] == "/m/07z_r3"
     assert terms.loc["Nokia", "topic_type"].startswith("no topic found") and "BED BATH & BEYOND INC" in pd.read_csv(out / "google_trends.csv")
-    space["lasda_trends"](["NOKIA CORP"], search="topic", pace=(0, 0), name="nokia")
+    space["lasda_trends"](["NOKIA CORP"], search="topic", prefer="company", pace=(0, 0), name="nokia")
     assert pd.read_csv(out / "nokia_terms.csv").loc[0, "topic_id"] == "/m/05b5c"     # not the rare "Nokia Corp" that matches the name exactly
 
 
@@ -185,3 +188,17 @@ def test_terms_from_a_file_column(tmp_path, monkeypatch):
     pd.DataFrame({"conm": ["NOKIA CORP", "BLACKBERRY LTD", "NOKIA CORP", None], "gvkey": [1, 2, 1, 3]}).to_csv(tmp_path / "firms.csv", index=False)
     assert extract.terms_from_file(tmp_path, "firms.csv")["columns"] == ["conm", "gvkey"]
     assert extract.terms_from_file(tmp_path, "firms.csv", "conm")["terms"] == ["NOKIA CORP", "BLACKBERRY LTD"]
+
+
+
+def test_topics_of_any_kind(lib):
+    """Not every study is about companies: without a kind, Google's first (most searched) topic; with one, that kind."""
+    space, out = lib
+    for prefer, want in (("", "/m/05z1_"), ("snake", "/m/05tb5"), ("company", "/m/0hmyfsv"), ("film", "/m/05z1_")):
+        space["lasda_trends"](["Python"], search="topic", prefer=prefer, pace=(0, 0), name=f"p_{prefer or 'none'}")
+        row = pd.read_csv(out / f"p_{prefer or 'none'}_terms.csv").iloc[0]   # company covers organizations, as in Siva's notebook
+        assert row["topic_id"] == want and (prefer != "film" or "no topic of the kind" in row["topic_type"])   # none of that kind: said so
+    s, _ = extract.settle({"search": "topic", "prefer": "disease"}, "worldwide since 2019, as diseases", ["flu"])
+    assert (s["search"], s["prefer"]) == ("topic", "disease")
+    s, _ = extract.settle({"search": "topic", "prefer": "company"}, "Google's topics for these words", ["flu"])
+    assert s["prefer"] == ""                                                                         # a kind nobody named is not used

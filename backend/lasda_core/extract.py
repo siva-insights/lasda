@@ -43,7 +43,7 @@ def prompt(words, terms):
   {date.today():%Y-%m-%d}.
 - search: "topic" when they mean the company, brand, person or thing (Google's topic, which covers all ways of writing it);
   "term" when they want the exact words searched. When unsure: "term".
-- prefer: for topics, the kind of thing (e.g. "company"), else "".
+- prefer: for topics, the kind of thing the researcher names (e.g. "company", "disease", "person", "city"), else "".
 - comparable: true only if they want the terms on one common scale (comparable, relative to each other, with an anchor).
 - anchor: the anchor term they name for one scale, else "".
 Reply with JSON: {json.dumps({k: "..." for k in SCHEMA["properties"]})}"""
@@ -80,7 +80,7 @@ def settle(raw, words, terms):
         s["search"] = "term"
     elif re.search(r"\b(topics?|entit(y|ies)|as (a |the )?compan(y|ies)|the compan(y|ies)|brands?)\b", low):
         s["search"] = "topic"
-        s["prefer"] = s["prefer"] or ("company" if re.search(r"compan|firm|business|brand", low) else "")
+        s["prefer"] = "company" if re.search(r"compan|firm|business|brand", low) else s["prefer"] if s["prefer"].lower() in low else ""
     if s["search"] == "term":
         s["prefer"] = ""
     wants_scale = bool(re.search(r"\b(one|same|common) scale\b|\bcomparab\w*|\brelative to each other\b|\banchor\b", low))

@@ -63,15 +63,18 @@ class _Trends:
 
 
 def _topic(conn, term, prefer):
-    """The Google Trends topic for a term ("Bed Bath & Beyond", Online retail company, /m/07z_r3), preferring the kind of
-    entity asked for (companies, by default). Returns (what to search, title, type, topic id)."""
+    """The Google Trends topic for a term ("Bed Bath & Beyond", Online retail company, /m/07z_r3). Google lists the most
+    searched first: without a kind asked for, that one; with a kind ("company", "disease", "person"), the first of that kind
+    (an exact name can be a rare entity). Returns (what to search, title, type, topic id)."""
     found = conn.suggestions(term) or []
-    pattern = re.compile(prefer or COMPANY, re.I)
-    for s in found:   # Google lists the most searched first: the first of the kind asked for (an exact name can be a rare entity)
-        if s.get("mid") and pattern.search(str(s.get("type", ""))):
-            return s["mid"], s.get("title", term), s.get("type", ""), s["mid"]
+    if str(prefer or "").strip():
+        pattern = re.compile(COMPANY if prefer.strip().lower() in ("company", "companies", "firm", "firms") else re.escape(prefer.strip()), re.I)
+        for s in found:
+            if s.get("mid") and pattern.search(str(s.get("type", ""))):
+                return s["mid"], s.get("title", term), s.get("type", ""), s["mid"]
     if found and found[0].get("mid"):
-        return found[0]["mid"], found[0].get("title", term), found[0].get("type", "") + " (no match for the kind asked for)", found[0]["mid"]
+        miss = " (no topic of the kind asked for: Google's first)" if str(prefer or "").strip() else ""
+        return found[0]["mid"], found[0].get("title", term), found[0].get("type", "") + miss, found[0]["mid"]
     return term, term, "no topic found: searched as the exact term", ""
 
 
@@ -80,8 +83,9 @@ def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="te
                  timeout=(20, 60)):
     """Google Trends interest over time (0-100) for each term.
 
-    search: "term" sends each term exactly as written; "topic" first finds Google's topic for it (e.g. the company rather
-    than the word) and searches that. prefer: the kind of topic to prefer, as a regular expression (default: companies).
+    search: "term" sends each term exactly as written; "topic" first finds Google's topic for it (the thing rather than the
+    word: the company, the disease, the person) and searches that. prefer: the kind of topic to prefer, e.g. "company" or
+    "disease" (empty: the topic Google lists first, the most searched).
     comparable: False gives each term its own 0-100 scale (100 = its own busiest week). True puts the terms on one scale:
     they are sent in groups of `batch` together with `anchor`, and each group is rescaled so that the anchor matches.
     pace: seconds to wait between requests (at random within the range). After a 429 or a failed request the pause doubles,

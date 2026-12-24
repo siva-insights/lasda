@@ -37,7 +37,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
 2. **Extract data** (optional). For data you cannot download yourself. Now: **Google Trends**. Choose the folder for the data,
    give the search terms (one per line, or a column of a file in that folder), and say what you want ("weekly, US, 2021 to 2024,
    as companies; on one scale with the anchor Costco") → **Refine my instruction**: the model turns it into settings (country,
-   period, exact words or Google's topic, own or common scale), shown with the time the run takes → **Approve & write the code**
+   period, exact words or Google's topic, of any kind or one you name such as company or disease, own or common scale), shown with the time the run takes → **Approve & write the code**
    → **Run**. LASDA waits 1 to 2 minutes between requests, longer if Google asks it to slow down, keeps what it already has, and
    goes on where it stopped when you click Run again. The data file (one column per term) goes into your folder with a terms table
    and the code; **Use in Step 3** opens it there. A web page comes next.

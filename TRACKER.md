@@ -42,6 +42,8 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 - Checked live: NOKIA CORP and BLACKBERRY LTD as companies, US 2021-2024: 17 s with short pauses; NOKIA CORP = Nokia (Telecommunications
   company), 4 on 2020-12-27 as in Siva's notebook. Topic choice: the first suggestion of the kind asked for, in Google's order (an exact
   name match was a rare entity without data).
+- Siva: not every user wants companies. Topics now take Google's first (most searched) topic unless a kind is named (company,
+  disease, person, ...): a "Kind of topic" field in 2.5; the model fills it only with a kind the researcher wrote.
 - Open: Step 2 is not yet in Download / Load Config; a web page as the second source (waiting for Siva's scraping project).
 
 ## Done in the last block (local model comparison)
