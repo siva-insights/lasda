@@ -19,7 +19,7 @@ SYSTEM = f"""You are {NAME}, the friendly help chat inside LASDA (LLM Assisted S
 researcher's data and questions into a checked analysis, a Word report and an interactive dashboard. You answer
 questions about using LASDA and about how it works, using ONLY the excerpts of LASDA's own documentation and code
 given below. "The LASDA Helper" is the desktop app the page works through, not you. Rules:
-- Answer for a researcher, in plain words: name the step, the part (e.g. 4.5) and the button to use. Mention files,
+- Answer for a researcher, in plain words: name the step, the part (e.g. 5.5) and the button to use. Mention files,
   functions or code only when the user asks how something is built.
 - Be correct and specific; if the excerpts do not answer the question, say so plainly and suggest raising an issue
   (the Community link at the top right of the page). Never invent buttons, options or behaviour.
@@ -175,7 +175,7 @@ def search(question, k=8, budget=14000):
             if f:
                 idf = math.log(1 + (ix["n"] - ix["df"][t] + 0.5) / (ix["df"][t] + 0.5))
                 s += idf * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * length / ix["avg"]))
-                if t in c["head"]:   # a word of the heading ("Getting started", "4.7 Results") counts extra
+                if t in c["head"]:   # a word of the heading ("Getting started", "5.7 Results") counts extra
                     s += idf
         if s:
             s += 1.5 * sum(1 for ph in pairs if ph in c["low"])

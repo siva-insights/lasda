@@ -55,7 +55,7 @@ _FILLER = {"analysis", "analyse", "analyze", "show", "data", "please", "with", "
 
 
 def _asked_for(plan, own_words):
-    """The planned items the researcher's own words (2.2 and 4.4) ask for. Small models mark their own ideas as asked for, so
+    """The planned items the researcher's own words (3.2 and 5.4) ask for. Small models mark their own ideas as asked for, so
     each sentence counts once: those a hypothesis answers are used up, and another item needs one that is left."""
     def text(x):
         parts = [x.get(k) for k in ("statement", "question", "group_by", "time_var", "outcome", "dependent_variable")]
@@ -568,7 +568,7 @@ def _main_table(plan, prof):
 
 
 def check_tables(job, run_dir, plan, prof, words=""):
-    """4.5, after the researcher edited the plan, and on approval: the tables again, then names and models. No model is asked."""
+    """5.5, after the researcher edited the plan, and on approval: the tables again, then names and models. No model is asked."""
     job.define_steps([("combine", "Checking the data each analysis needs")])
     job.step("combine", "running")
     prof = {**prof, "datasets": list(combine.tables(prof).values())}
@@ -718,7 +718,7 @@ def normalize_prep(prep):
 
 
 def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, cleaning, seed, include_samples=False):
-    """3.4: the interpretation model turns the researcher's words into a preparation plan for them to review (3.5)."""
+    """4.4: the interpretation model turns the researcher's words into a preparation plan for them to review (4.5)."""
     job.define_steps([("plan", f"Drafting the preprocessing plan ({interp.describe()})")])
     job.step("plan", "running", "waiting for the model")
     raw, _ = chat_json(interp, prompts.PREP_PLAN_SYSTEM,
@@ -733,13 +733,13 @@ def make_prep_plan(job, interp: LLMConfig, prof, hypotheses, prep_instructions, 
 def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, prep_instructions, cleaning, hypotheses,
                        seed, include_samples=False, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None,
                        prep=None, reuse_dir=None, prompt_override=None):
-    """Step 3a: the interpretation model plans the preparation from the researcher's words; the code model writes the
+    """Step 4a: the interpretation model plans the preparation from the researcher's words; the code model writes the
     preparation code, and LASDA test-runs and repairs it until it builds the cleaned dataset. Nothing is analysed."""
     info_config = info_config or {}
     closed = [d["file"] for d in prof["datasets"] if not d.get("error") and language not in formats.languages(d["file"])]
     if closed:
-        raise RuntimeError(f"{codegen.LANG_LABEL[language]} cannot open {', '.join(closed)} directly. Choose Python in 3.2: the "
-                           "preprocessed data is a CSV file, so Step 4 can still use any language.")
+        raise RuntimeError(f"{codegen.LANG_LABEL[language]} cannot open {', '.join(closed)} directly. Choose Python in 4.2: the "
+                           "preprocessed data is a CSV file, so Step 5 can still use any language.")
     tool = codegen.spss_python() if language == "spss" else _tool(language, stata_user_path)   # SPSS: None = untested
     names = analysis_info.file_names(info_config.get("analysis_name"))
     if reuse_dir and (Path(reuse_dir) / PREP_DIR / "lasda_log" / "prepare.json").exists():
@@ -814,13 +814,13 @@ def _prep_section(prof, prep):
             "raw_cols": raw_cols}
 
 
-# ---------- The exact code prompts, shown before any code is written (3.5, 4.5) ----------
+# ---------- The exact code prompts, shown before any code is written (4.5, 5.5) ----------
 # Built with the same calls generate_prep_code and generate_code make, so what the page shows is what is sent.
 PRIOR_NOT_YET = "(the code written just before for this hypothesis's main test: it is put here once it has been written)"
 
 
 def prep_code_prompt(cfg, interp, prof, language, prep, seed):
-    """3.5: the one prompt the code model gets for the preprocessing code."""
+    """4.5: the one prompt the code model gets for the preprocessing code."""
     prep, _ = fix_prep_names(normalize_prep(prep or {}), prof)
     head = codegen.header(language, prof, _models(cfg, interp), seed, 0.05)
     return {"system": prompts.CODE_SYSTEM,
@@ -828,7 +828,7 @@ def prep_code_prompt(cfg, interp, prof, language, prep, seed):
 
 
 def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, analysis_prompt, robustness, use_library=True):
-    """4.5: every prompt the code model gets for this plan. Before any code exists each part starts from LASDA's header
+    """5.5: every prompt the code model gets for this plan. Before any code exists each part starts from LASDA's header
     alone (hypotheses and charts are written side by side); a robustness part also gets its main test's code."""
     prepared = _prepared_profile(Path(run_dir) / PREP_DIR)
     head = codegen.header(language, prepared, _models(cfg, writer), seed, alpha)
@@ -891,7 +891,7 @@ def _untested_section(ctx, sec):
 
 
 def use_data_as_is(job, prof, file, seed=42, info_config=None):
-    """Step 3, skipped: the chosen file (or each of several) is a cleaned dataset. LASDA writes the (fixed) code that
+    """Step 4, skipped: the chosen file (or each of several) is a cleaned dataset. LASDA writes the (fixed) code that
     saves it with clean column names, so the analysis reads it like any prepared dataset."""
     info_config = info_config or {}
     files = [file] if isinstance(file, str) else list(file)
@@ -920,7 +920,7 @@ def use_data_as_is(job, prof, file, seed=42, info_config=None):
 
 
 def apply_prep_code(job, run_dir, code=None, timeout=1800):
-    """Step 3b: run the preparation code (as generated, or as the researcher edited it) from a clean start and save
+    """Step 4b: run the preparation code (as generated, or as the researcher edited it) from a clean start and save
     the cleaned dataset. LASDA checks it with fixed rules; nothing is analysed."""
     run_dir = Path(run_dir)
     prep_dir = run_dir / PREP_DIR
@@ -983,7 +983,7 @@ def has_data(run_dir):
 
 def _need_prepared(run_dir):
     if not has_data(run_dir):
-        raise RuntimeError("The preprocessed data is missing. Click Apply the preprocessing code (3.7) first, then fix this error.")
+        raise RuntimeError("The preprocessed data is missing. Click Apply the preprocessing code (4.7) first, then fix this error.")
 
 
 def repair_code(job, cfg: LLMConfig, run_dir, stage, code, max_tries=4, timeout=1800):
@@ -1034,7 +1034,7 @@ def repair_code(job, cfg: LLMConfig, run_dir, stage, code, max_tries=4, timeout=
         full=lambda text, why, log: prompts.script_repair_prompt(language, text, why + "\n\nEnd of the run log:\n" + _tail(log, 25), purpose),
         clean=lambda reply: codegen.extract_code(reply).replace("\r\n", "\n").strip("\n") + "\n")
     job.step("fix", "done" if ok else "failed", "" if ok else "not fixed yet")
-    if stage == "prep" and state.get("failed"):   # 3.6: the code that never ran is replaced by the repaired one
+    if stage == "prep" and state.get("failed"):   # 4.6: the code that never ran is replaced by the repaired one
         (folder / f"prepare_data.{codegen.EXT[language]}").write_text(new, encoding="utf-8")
         _save_state(state_file, {**state, "failed": problem, "summary": codegen.extract_summary(new), "generated_sha": _sha(new)})
     more = {"run_dir": str(run_dir), "script": str(folder / script.name), "language": language, "prep": state.get("prep") or {},
@@ -1043,7 +1043,7 @@ def repair_code(job, cfg: LLMConfig, run_dir, stage, code, max_tries=4, timeout=
 
 
 def earlier_prepared(folder):
-    """Cleaned datasets from earlier LASDA analyses of this data folder, newest first (Step 4 can reuse them)."""
+    """Cleaned datasets from earlier LASDA analyses of this data folder, newest first (Step 5 can reuse them)."""
     out = []
     for root in (Path(folder) / "LASDA_outputs", Path.home() / "Documents" / "LASDA" / Path(folder).name):
         for d in root.glob("*/data_preparation/lasda_log/prepare.json") if root.exists() else []:
@@ -1083,7 +1083,7 @@ def resume(run_dir):
     if (rep / "analysis_plan.json").exists():
         out["plan"] = json.loads((rep / "analysis_plan.json").read_text(encoding="utf-8"))
         out["brief"] = gs.get("brief") or {}
-        if (rep / "analysis_prompt.txt").exists():   # the refined instruction as approved in 4.5
+        if (rep / "analysis_prompt.txt").exists():   # the refined instruction as approved in 5.5
             out["instruction"] = prompts.approved_instruction_of((rep / "analysis_prompt.txt").read_text(encoding="utf-8"))
     if gs:
         ascript = rep / f"analysis.{codegen.EXT[gs['language']]}"
@@ -1181,14 +1181,14 @@ def _prepared_profile(rep):
 def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha, seed, brief, analysis_prompt,
                   robustness, stata_user_path=None, max_attempts=4, timeout=1800, info_config=None, run_dir=None,
                   spss=False, new_folder=False, prompt_overrides=None, use_library=True):
-    """Step 4a: write and test-run the analysis code. use_library: LASDA's tested library writes what it can (else the code model writes all). It reads the cleaned dataset Step 3 saved, so the analysis
+    """Step 5a: write and test-run the analysis code. use_library: LASDA's tested library writes what it can (else the code model writes all). It reads the cleaned dataset Step 4 saved, so the analysis
     language can differ from the preparation language."""
     tool = _tool(language, stata_user_path)
     run_dir = Path(run_dir)
     prep_dir = run_dir / PREP_DIR
     prep_state = _load_state(prep_dir / "lasda_log" / "prepare.json")
     if not prep_state.get("applied_at"):
-        raise RuntimeError("Apply the preprocessing in Step 3 first (or use the data as it is).")
+        raise RuntimeError("Apply the preprocessing in Step 4 first (or use the data as it is).")
     if new_folder:   # "Overwrite outputs" is off: this generation gets its own folder, with a copy of the prepared data
         raw = _load_state(prep_dir / "data_profile_raw.json")
         new = _run_dir(raw.get("folder") or str(run_dir.parent.parent),
@@ -1308,12 +1308,12 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
             if not ok:
                 failed[x["id"]] = problem
             continue
-        unavailable = "Not available for Stata yet: switch off Use the LASDA library (4.4) to have the code model write it." if language not in ("python", "r") else ""
+        unavailable = "Not available for Stata yet: switch off Use the LASDA library (5.4) to have the code model write it." if language not in ("python", "r") else ""
         if unavailable:
             job.step(x["id"], "skipped", unavailable)
             item_sections.append({"key": x["id"], "title": sec["title"], "summary": "", "status": "failed", "problem": unavailable})
             continue
-        if kind == "text" and x["method"] == "llm" and not x["model"]:   # added by hand in 4.5
+        if kind == "text" and x["method"] == "llm" and not x["model"]:   # added by hand in 5.5
             x.update(model=writer.model, provider=writer.provider)
         code, ok, problem = _fixed_section(ctx, sec, setup_code, _item_body(kind, x, language))
         if ok:
@@ -1395,7 +1395,7 @@ def _split_sections(text):
 
 
 def fix_section(job, cfg: LLMConfig, run_dir, key, code=None, note="", max_attempts=4, timeout=1800):
-    """4.6 "Fix this error" / "Fix this part": the code model repairs one section (one hypothesis) until it runs; every
+    """5.6 "Fix this error" / "Fix this part": the code model repairs one section (one hypothesis) until it runs; every
     other part of the analysis code stays exactly as it is. Without a note the part is run first, so the model fixes
     the error it really has. Library items are simply rebuilt from the plan."""
     run_dir = Path(run_dir)
@@ -1493,8 +1493,8 @@ Two steps, each in its own folder; the cleaned dataset links them, so each can b
    It writes the cleaned data to `data_preparation/output/` (analysis_data.csv, or one file per data file used as it is).
 2. `analysis/`: set `DATA_DIR` at the top of `{script_name}` to `data_preparation/output`, then from that folder run:
    `{run}`. The results are written to `analysis/output/` (hypothesis_results.csv, tables/, figures/).
-3. For the LASDA Word report, open LASDA, go to Step 5 (Report) and choose **Use a results folder**, then pick this folder.
-4. The interactive dashboard (if you built one in Step 6): open `dashboard/dashboard.html` in a browser;
+3. For the LASDA Word report, open LASDA, go to Step 6 (Report) and choose **Use a results folder**, then pick this folder.
+4. The interactive dashboard (if you built one in Step 7): open `dashboard/dashboard.html` in a browser;
    `python dashboard/dashboard.py` rebuilds it.
 
 {SPSS_NOTE if spss else ""}`analysis/analysis_plan.json` is the approved plan, `analysis/analysis_prompt.txt` the analysis prompt the code was
@@ -1514,7 +1514,7 @@ def _package_files(run_dir):
     """The code package: both folders and the README, without the data, run outputs or LASDA's scratch folders."""
     run_dir = Path(run_dir)
     out = [run_dir / "README.md"] if (run_dir / "README.md").exists() else []
-    for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):   # dashboard: Step 6 (dashboard.py and dashboard.html)
+    for sub in (PREP_DIR, ANALYSIS_DIR, "dashboard"):   # dashboard: Step 7 (dashboard.py and dashboard.html)
         for f in sorted((run_dir / sub).rglob("*")):
             rel = f.relative_to(run_dir).as_posix()
             is_data = f.name == "analysis_data.csv" or f.name.endswith("_coded_texts.csv") or (f.suffix == ".csv" and f.parent == run_dir / PREP_DIR / "output")
@@ -1547,8 +1547,8 @@ def _find_rep(folder):
 
 
 def apply_analysis(job, run_dir, code=None, timeout=1800, coder=None):
-    """Step 4b: run the analysis code (as generated, or as the researcher edited it) from a clean start, compare the
-    robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Steps 5 and 6 read),
+    """Step 5b: run the analysis code (as generated, or as the researcher edited it) from a clean start, compare the
+    robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Steps 6 and 7 read),
     results_summary.csv and results.xlsx."""
     run_dir = Path(run_dir)
     rep = run_dir / ANALYSIS_DIR
@@ -1691,7 +1691,7 @@ def _results_xlsx(out_dir):
 
 
 def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None, template=None):
-    """Step 5: the interpretation model reads the results Step 4 produced (or results the researcher produced by
+    """Step 6: the interpretation model reads the results Step 5 produced (or results the researcher produced by
     running the code themselves), flags concerns, interprets them, and LASDA builds the Word report and the
     replication package. run_code=True first runs the analysis script from a clean start."""
     rep = _find_rep(folder)
@@ -1717,7 +1717,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
                                    "analysis_instructions": brief_saved.get("analysis_instructions_as_entered", ""),
                                    "approved_at": brief_saved.get("plan_approved_at"),
                                    "include_samples": brief_saved.get("example_rows_shared_with_model")}
-    if instructions is not None:   # report instructions given in Step 5, for the interpretation model
+    if instructions is not None:   # report instructions given in Step 6, for the interpretation model
         brief = {**brief, "instructions": instructions}
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     script = next((rep / f"analysis.{e}" for e in ("py", "R", "do") if (rep / f"analysis.{e}").exists()), None)
@@ -1746,7 +1746,7 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     if not (rep / "output").exists():
         job.step("run", "failed")
         raise RuntimeError("No results in this folder yet (the output folder is missing). Apply the analysis code in "
-                           "Step 4, or run the code yourself first.")
+                           "Step 5, or run the code yourself first.")
     collected = _collect_results(out_dir, rep, state)
     decisions, concerns = collected["decisions"], list(collected["concerns"])
     results = codegen.read_results(rep) or []
@@ -2158,7 +2158,7 @@ def _section(ctx, sec, prior):
     else:
         if sec.get("start_body"):   # "Fix this part" with the researcher's own words about what is wrong
             user = prompts.section_repair_prompt(lang, head, prior, plan, sec, sec["start_body"], sec["start_problem"], "", alpha, robust)
-        elif edited and str(edited.get("prompt") or "").strip():   # the researcher edited the full prompt (3.5 / 4.5): sent as it is
+        elif edited and str(edited.get("prompt") or "").strip():   # the researcher edited the full prompt (4.5 / 5.5): sent as it is
             system, user = str(edited.get("system") or "").strip() or prompts.CODE_SYSTEM, str(edited["prompt"])
             job.say(f"{sec['title']}: using your edited prompt")
         else:
@@ -2566,7 +2566,7 @@ def _write_readme(run_dir, language, meta, decisions):
         "- `LASDA_<name>_Analysis_Info_<date>.docx`: every input of this analysis; load it in LASDA to run it again",
         "- `analysis/researcher_brief.json`: the researcher's hypotheses and instructions exactly as entered",
         "- `analysis/output/`: results produced by the script; `results.json` lists every analysis with its tables and figures",
-        "- `dashboard/` (if built in Step 6): `dashboard.html` (open in any browser) and `dashboard.py` (rebuilds it)",
+        "- `dashboard/` (if built in Step 7): `dashboard.html` (open in any browser) and `dashboard.py` (rebuilds it)",
         "- `lasda_log/` (in each folder): every code attempt, its run log, and every prompt and model reply", "",
         "## Results", "",
         "| Hypothesis | Test | Estimate | p | Decision |", "|---|---|---|---|---|",
@@ -2580,7 +2580,7 @@ def _write_readme(run_dir, language, meta, decisions):
 
 def _write_requirements(rep, py):
     script = next((p.read_text(encoding="utf-8", errors="ignore") for p in rep.glob("analysis.py")), "")
-    raw = _load_state(rep.parent / PREP_DIR / "data_profile_raw.json").get("datasets", [])   # what Step 3 has to read
+    raw = _load_state(rep.parent / PREP_DIR / "data_profile_raw.json").get("datasets", [])   # what Step 4 has to read
     pkgs = ANALYSIS_PACKAGES + (["scikit-learn"] if "lasda_predict(" in script else []) + \
         sorted({formats.PACKAGES[d["ext"]][1] for d in raw if d.get("ext") in formats.PACKAGES})
     prep = next((p.read_text(encoding="utf-8", errors="ignore") for p in (rep.parent / PREP_DIR).glob("prepare_data.py")), "")

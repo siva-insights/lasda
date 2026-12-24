@@ -82,7 +82,7 @@ def fill_template(template, hypotheses, instructions, robustness, alpha, languag
 
 
 def approved_prompt(instruction, alpha, language):
-    """What the code model works from once the researcher approved the refined instruction (4.5): their checked text
+    """What the code model works from once the researcher approved the refined instruction (5.5): their checked text
     plus LASDA's fixed rules. Short on purpose: it goes with every code section."""
     return f"""You are analysing data for a researcher. The instruction below was refined from their words, checked
 against the data and approved by them; follow it.
@@ -102,7 +102,7 @@ against the data and approved by them; follow it.
 
 
 def approved_instruction_of(prompt_text):
-    """The approved refined instruction inside a saved analysis prompt (empty for prompts from before 4.5 existed)."""
+    """The approved refined instruction inside a saved analysis prompt (empty for prompts from before 5.5 existed)."""
     head, tail = "## The approved instruction\n", "\n\n## How to analyse"
     if head not in (prompt_text or ""):
         return ""
@@ -671,7 +671,7 @@ reading. Reply with one JSON object and nothing else."""
 
 
 
-# ---------- Step 3: prepare the data (plan, preparation code, exploratory data analysis, notes) ----------
+# ---------- Step 4: prepare the data (plan, preparation code, exploratory data analysis, notes) ----------
 
 # key: (label on the page, what the preparation does)
 CLEANING = {

@@ -1,5 +1,5 @@
 """Finding and fixing one error in a script: the exact column names, the real error line, and the one statement that
-failed. Pure functions (no model, no files), used by engine.py for every repair in Steps 3 and 4."""
+failed. Pure functions (no model, no files), used by engine.py for every repair in Steps 4 and 5."""
 import ast
 import re
 from difflib import SequenceMatcher

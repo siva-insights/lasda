@@ -2,7 +2,7 @@
 
 When the researcher chooses SPSS, the analysis itself runs in LASDA's tested Python library, so every number in the
 report is computed and checked there. This file gives SPSS users the same analyses as standard SPSS commands, to run
-and compare in SPSS. It reads the cleaned dataset (data_preparation/output/analysis_data.csv) that LASDA saves in Step 3,
+and compare in SPSS. It reads the cleaned dataset (data_preparation/output/analysis_data.csv) that LASDA saves in Step 4,
 or one dataset per file when several files were used as they are."""
 from datetime import datetime
 
@@ -132,7 +132,7 @@ def syntax(plan, prof, alpha=0.05, seed=42, data_dir="../data_preparation/output
         f"* LASDA SPSS syntax ({datetime.now().strftime('%Y-%m-%d %H:%M')}), written by LASDA {LASDA_VERSION} from the approved plan.",
         "* The analysis LASDA reports ran in LASDA's tested Python library (analysis.py); these are the same analyses as",
         "* standard SPSS commands, to run and compare in SPSS. This file was written by rules and not run by LASDA.",
-        "* It reads the cleaned data LASDA saved in Step 3 (data_preparation/output); change the path below if you moved",
+        "* It reads the cleaned data LASDA saved in Step 4 (data_preparation/output); change the path below if you moved",
         "* the folder.",
         f"SET SEED={int(seed)}.",
     ]

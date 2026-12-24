@@ -1,8 +1,8 @@
-"""Several data files in one analysis (Step 4): which file each analysis uses, and how files are linked when an
+"""Several data files in one analysis (Step 5): which file each analysis uses, and how files are linked when an
 analysis needs variables from more than one.
 
 The model only names variables. These rules find the files, the column that links them and whether a file has several
-rows per case; the links are checked on the data. The researcher sees the result in the refined instruction (4.5) and
+rows per case; the links are checked on the data. The researcher sees the result in the refined instruction (5.5) and
 the code of it in the analysis script. Nothing here uses a model."""
 import json
 import re
@@ -246,13 +246,13 @@ def arrange(plan, prof, folder, words=""):
                 warnings.append(f"{x['id']} is left out: {v} is in {ts[t]['file']}, but " + (
                     f"its rows do not match those of {ts[base]['file']}." if found else
                     f"{ts[t]['file']} and {ts[base]['file']} share no column that links their rows.")
-                    + " Merge the files in Step 3, or say in your instruction which columns link them.")
+                    + " Merge the files in Step 4, or say in your instruction which columns link them.")
                 x["waiting"] = ["-"]
                 break
             if not how and found["many"]:   # several rows per case: one number per case is needed
                 if cols[t][col].get("mean") is None:
                     warnings.append(f"{x['id']} is left out: {ts[t]['file']} has several rows per {found['on'][0][0]}, and {v} is "
-                                    "not a number LASDA can average. Summarise it in Step 3 first.")
+                                    "not a number LASDA can average. Summarise it in Step 4 first.")
                     x["waiting"] = ["-"]
                     break
                 how = "mean"
@@ -335,7 +335,7 @@ def _grouped(x, v, base, link, ts, plan, warnings):
 
 
 def in_words(s, ts):
-    """One plain line about a combined table, for the refined instruction (4.5) and the report."""
+    """One plain line about a combined table, for the refined instruction (5.5) and the report."""
     if s["how"] == "stack":
         return (f"{s['name']}: the rows of {' and '.join(ts[t]['file'] for t in s['files'])} under each other; {SOURCE} says which file "
                 "a row came from.")

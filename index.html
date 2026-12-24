@@ -135,7 +135,7 @@
 
     /* Forms */
     label { display: block; margin: 0 0 6px; font-size: var(--text-md); font-weight: 550; color: var(--text-2); line-height: 1.4; }
-    input[type="text"], input[type="number"], input[type="password"], textarea, select {
+    input[type="text"], input[type="number"], input[type="password"], input[type="date"], textarea, select {
       display: block; width: 100%; min-height: 40px; margin: 0; padding: 9px 12px;
       font: inherit; font-size: var(--text-base); line-height: 1.4; color: var(--text);
       background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--r-sm); box-shadow: var(--shadow-xs);
@@ -143,7 +143,7 @@
     input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
     input:focus, textarea:focus, select:focus { outline: 2px solid transparent; border-color: var(--accent); box-shadow: var(--ring); }
     @media (hover: hover) and (pointer: fine) {
-      input[type="text"]:hover:not(:focus), input[type="number"]:hover:not(:focus), input[type="password"]:hover:not(:focus),
+      input[type="text"]:hover:not(:focus), input[type="number"]:hover:not(:focus), input[type="password"]:hover:not(:focus), input[type="date"]:hover:not(:focus),
       textarea:hover:not(:focus), select:hover:not(:focus) { border-color: var(--control-border-hover); }
     }
     textarea { min-height: 110px; resize: vertical; line-height: 1.55; }
@@ -235,7 +235,7 @@
     .nav-brand { flex: none; display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 1rem; letter-spacing: -0.01em; }
     .brand-mark { width: 30px; height: 30px; display: block; }
     .nav-links { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-    .nav-links a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--text-3); text-decoration: none; font-size: var(--text-md); font-weight: 550; white-space: nowrap; }
+    .nav-links a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 8px; border-radius: var(--r-sm); color: var(--text-3); text-decoration: none; font-size: var(--text-md); font-weight: 550; white-space: nowrap; }
     .nav-step { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 6px; background: var(--surface-3); color: var(--text-3); font-size: 0.71875rem; font-weight: 650; }
     .nav-links a.is-done .nav-step { background: var(--success-bg); color: var(--success); }
     .nav-links a.is-current { color: var(--accent-text); background: var(--accent-soft); }
@@ -256,7 +256,9 @@
     .nav-menu button svg { width: 18px; height: 18px; flex: none; color: var(--text-4, var(--text-3)); }
     .nav-menu button:focus-visible { outline-offset: -2px; background: var(--surface-3); }
     @media (hover: hover) and (pointer: fine) { .nav-menu button:hover { background: var(--surface-3); color: var(--text); } }
-    @media (max-width: 1205px) { .site-metrics { display: none; } }   /* below this the step links would need scrolling */
+    @media (max-width: 1240px) { .site-metrics { display: none; } }   /* below this the step links would need scrolling */
+    @media (max-width: 1180px) { .nav-step { display: none; } .nav-links a { padding: 6px 8px; } }   /* seven steps: the names alone */
+    @media (max-width: 1000px) { .nav-links { justify-content: flex-start; } }   /* scrolls from the first step, nothing cut off */
     .helper-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface); font-size: var(--text-xs); font-weight: 550; color: var(--text-3); white-space: nowrap; }
     .helper-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--danger-solid); }
     .helper-pill.is-on { color: var(--success); border-color: var(--success-border); background: var(--success-bg); }
@@ -278,7 +280,7 @@
     .panel-head h2 { font-size: var(--text-lg); line-height: 1.35; font-weight: 650; letter-spacing: -0.012em; }
     .panel-desc { margin: 3px 0 0; font-size: var(--text-md); color: var(--text-3); max-width: 72ch; }
     .panel-body { padding: 20px 24px 24px; }
-    /* Steps 1 to 6 open one at a time; closed, a step is one line with its arrow */
+    /* Steps 1 to 7 open one at a time; closed, a step is one line with its arrow */
     .panel[id^=step] > .panel-head { cursor: pointer; }
     .panel.is-closed > .panel-head { border-bottom: 0; padding: 15px 24px; align-items: center; border-radius: var(--r-xl); }
     .panel.is-closed > .panel-head .step-num, .panel.is-closed .panel-toggle { margin-top: 0; }
@@ -693,11 +695,12 @@
       </a>
       <div class="nav-links">
         <a href="#step1" data-step="1"><span class="nav-step">1</span>LLM Setup</a>
-        <a href="#step2" data-step="2"><span class="nav-step">2</span>Data &amp; hypotheses</a>
-        <a href="#step3" data-step="3"><span class="nav-step">3</span>Preprocess data</a>
-        <a href="#step4" data-step="4"><span class="nav-step">4</span>Analyse</a>
-        <a href="#step5" data-step="5"><span class="nav-step">5</span>Report</a>
-        <a href="#step6" data-step="6"><span class="nav-step">6</span>Dashboard</a>
+        <a href="#step2" data-step="2"><span class="nav-step">2</span>Extract data</a>
+        <a href="#step3" data-step="3"><span class="nav-step">3</span>Data &amp; hypotheses</a>
+        <a href="#step4" data-step="4"><span class="nav-step">4</span>Preprocess data</a>
+        <a href="#step5" data-step="5"><span class="nav-step">5</span>Analyse</a>
+        <a href="#step6" data-step="6"><span class="nav-step">6</span>Report</a>
+        <a href="#step7" data-step="7"><span class="nav-step">7</span>Dashboard</a>
       </div>
       <div class="nav-end">
         <div id="siteMetrics" class="site-metrics is-empty" title="Visits and people who have used LASDA">-- views · -- users</div>
@@ -819,7 +822,7 @@
                 <div class="row"><button type="button" id="loadCloudModelsBtn">Load models</button><span id="cloudNote" class="hint" style="margin:0"></span></div>
               </div>
             </div>
-            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 2, five example rows. If you ask for themes in a text column, it also receives the texts of that column.</div>
+            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 3, five example rows. If you ask for themes in a text column, it also receives the texts of that column.</div>
           </div>
         </div>
 
@@ -830,27 +833,98 @@
       </div>
     </section>
 
-    <!-- ============ Step 2: Data ============ -->
+    <!-- ============ Step 2: Extract data (optional) ============ -->
     <section class="panel is-closed" id="step2" aria-labelledby="step2Title">
       <div class="panel-head">
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
-          <h2 id="step2Title">Data &amp; hypotheses</h2>
+          <h2 id="step2Title">Extract data</h2>
+          <p class="panel-desc">Get data you cannot download yourself. Say what you want; LASDA writes the code, runs it, and saves the data file in a folder you choose, ready for Step 3. Already have your data? Go to Step 3.</p>
+        </div>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+      </div>
+      <div class="panel-body" id="step2Body">
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">2.1</span><label for="extractSource" style="margin:0">What do you want to extract?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What can LASDA extract?">?<span class="tooltip-text" role="tooltip">Google Trends: how often people searched for each term, week by week, for a country and period. A web page: tables or lists from a website (coming next).</span></span></h3>
+        <select id="extractSource" class="lang-select"><option value="trends">Google Trends</option><option value="web" disabled>A web page (coming next)</option></select></div>
+        <p class="hint" style="margin:8px 0 0">Google Trends has no open API: LASDA reads its public website politely, with a pause of 1 to 2 minutes between requests, longer if Google asks it to slow down. Check that Google's terms allow your use.</p>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.2</span><label for="extractFolder" style="margin:0">Folder for the data</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the folder for the data?">?<span class="tooltip-text" role="tooltip">The data file is saved here, with the code that made it (in a folder named after the file). Step 3 can then use this folder.</span></span></h3>
+          <div class="row"><input type="text" id="extractFolder" class="grow" placeholder="Paste the folder path, e.g. C:\Users\you\Research\trends, or click Browse"><button type="button" id="extractBrowseBtn">Browse…</button></div>
+          <div id="extractFolderNote" class="note"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="trendTerms" style="margin:0">Search terms</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are search terms?">?<span class="tooltip-text" role="tooltip">One term per line: company names, products, words. Or take them from a column of a file in the folder above.</span></span></h3>
+          <textarea id="trendTerms" style="min-height:110px" placeholder="Bed Bath &amp; Beyond&#10;BlackBerry&#10;Nokia"></textarea>
+          <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Or take them from a file in the folder:</span>
+            <select id="trendFile" aria-label="File with the search terms" style="width:auto;min-width:180px"><option value="">Choose a file…</option></select>
+            <select id="trendColumn" aria-label="Column with the search terms" style="width:auto;min-width:140px" hidden></select></div>
+          <div id="trendCount" class="hint" role="status" style="margin:6px 0 0"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.4</span><label for="trendWords" style="margin:0">Say what you want</label> <span class="tooltip" tabindex="0" role="button" aria-label="What should I write?">?<span class="tooltip-text" role="tooltip">Country, period, and how to search: the exact words, or Google's topic for each (the company rather than the word). For terms on one common scale, name an anchor: a stable, well-known term searched with every group.</span></span></h3>
+          <textarea id="trendWords" style="min-height:70px" placeholder="Weekly data for the US from 2021 to 2024, as companies.&#10;On one scale with the anchor Costco."></textarea>
+          <div class="actions"><button type="button" class="btn-primary" id="trendPlanBtn">Refine my instruction</button><span id="trendPlanState" class="hint" style="margin:0"></span></div>
+          <div id="trendPlanNote" class="note"></div>
+        </div>
+
+        <div class="sub" id="trendSettingsBox" hidden>
+          <h3 class="sub-title"><span class="sub-tag">2.5</span>Check the settings</h3>
+          <div id="trendNotes" class="corrections" hidden></div>
+          <p id="trendSentence" class="refined-warn" style="font-size:var(--text-md)"></p>
+          <div class="grid-2">
+            <div><label for="trendGeo">Country <span class="muted">(code; empty for worldwide)</span></label><input type="text" id="trendGeo" placeholder="worldwide" maxlength="6"></div>
+            <div><label for="trendSearch">Search</label><select id="trendSearch"><option value="term">The exact words</option><option value="topic">Google's topic for each term</option></select></div>
+            <div><label for="trendStart">From</label><input type="date" id="trendStart" min="2004-01-01"></div>
+            <div><label for="trendEnd">To</label><input type="date" id="trendEnd" min="2004-01-01"></div>
+            <div><label for="trendScale">Scale</label><select id="trendScale"><option value="own">Each term on its own 0-100 scale</option><option value="one">All terms on one scale (with an anchor)</option></select></div>
+            <div id="trendAnchorBox" hidden><label for="trendAnchor">Anchor term</label><input type="text" id="trendAnchor" placeholder="e.g. Costco"></div>
+          </div>
+          <div id="trendTime" class="note" role="status" style="margin-top:12px"></div>
+          <div class="actions"><button type="button" class="btn-primary" id="trendCodeBtn">Approve &amp; write the code</button></div>
+        </div>
+
+        <div class="sub" id="trendRunBox" hidden>
+          <h3 class="sub-title"><span class="sub-tag">2.6</span>Code and run</h3>
+          <label for="trendCode">Extraction code <span class="hint" style="margin:0">(you can edit it; Run uses what is here)</span></label>
+          <textarea id="trendCode" class="mono code-editor" spellcheck="false" style="min-height:220px"></textarea>
+          <div class="actions"><button type="button" class="btn-primary" id="extractRunBtn">Run</button><button type="button" class="btn-stop" id="extractStopBtn" hidden>Stop</button>
+            <span class="hint" style="margin:0">A stopped run goes on where it ended when you click Run again. Keep the LASDA Helper open; you can close this page meanwhile.</span></div>
+          <div id="extractCard" class="status-card" hidden>
+            <div class="status-title" id="extractTitle">Getting the data from Google Trends</div>
+            <div id="extractStage" class="hint" style="margin-top:6px"></div>
+            <div id="extractProgress" class="progress"><div></div></div>
+            <ol id="extractSteps" class="steps"></ol>
+            <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="extractLog" class="log"></pre></details>
+            <div id="extractResult"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Step 3: Data ============ -->
+    <section class="panel is-closed" id="step3" aria-labelledby="step3Title">
+      <div class="panel-head">
+        <span class="step-num" aria-hidden="true">3</span>
+        <div class="panel-head-text">
+          <h2 id="step3Title">Data &amp; hypotheses</h2>
           <p class="panel-desc">Choose your data (CSV, Excel, Stata, SPSS, SAS, R, JSON, Parquet and more, also inside .zip or .gz files) and look at it, then say what you want to know.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="loadConfigBtn">Load Config</button>
           <span class="tooltip" tabindex="0" role="button" aria-label="About Load Config">?
             <span class="tooltip-text" role="tooltip">
-              Choose a Word file made with <strong>Download Config</strong> (Steps 3 to 6) and LASDA fills in everything that was in it: the name, models, languages, data folder and files, hypotheses, all instructions, the refined instructions and edited prompts, the analysis plan, the report template and the dashboard plan. API keys are never in it, so paste yours again.
+              Choose a Word file made with <strong>Download Config</strong> (Steps 4 to 7) and LASDA fills in everything that was in it: the name, models, languages, data folder and files, hypotheses, all instructions, the refined instructions and edited prompts, the analysis plan, the report template and the dashboard plan. API keys are never in it, so paste yours again.
             </span>
           </span>
           <input type="file" id="configFile" accept=".docx" hidden>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step3Body" aria-labelledby="step3Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body" id="step2Body">
-        <h3 class="sub-title"><span class="sub-tag">2.1</span>Select data</h3>
+      <div class="panel-body" id="step3Body">
+        <h3 class="sub-title"><span class="sub-tag">3.1</span>Select data</h3>
         <div style="margin-bottom:16px">
           <label for="analysisName">Analysis name</label>
           <input type="text" id="analysisName" maxlength="60" placeholder="e.g. Customer Loyalty Study">
@@ -866,7 +940,7 @@
         </div>
         <div id="filesBox" hidden>
           <div class="table-wrap">
-            <table class="data"><thead><tr><th class="col-select"><label class="col-all"><input type="checkbox" id="allPreview" aria-label="Preview all files"> Preview</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preview?">?<span class="tooltip-text" role="tooltip">Shows the file below (its variables, or its first rows) so you can check it. Previewing does not add it to the analysis. The box in this heading ticks or clears all files.</span></span></th><th>File</th><th>Type</th><th>Size</th><th class="col-select"><label class="col-all"><input type="checkbox" id="allUse" aria-label="Use all files"> Use for preprocessing / analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is using a file?">?<span class="tooltip-text" role="tooltip">Tick the files LASDA should work with: Step 3 combines and preprocesses them, and Steps 4 to 6 can use each of them. Unticked files are ignored. The box in this heading ticks or clears all files.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
+            <table class="data"><thead><tr><th class="col-select"><label class="col-all"><input type="checkbox" id="allPreview" aria-label="Preview all files"> Preview</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preview?">?<span class="tooltip-text" role="tooltip">Shows the file below (its variables, or its first rows) so you can check it. Previewing does not add it to the analysis. The box in this heading ticks or clears all files.</span></span></th><th>File</th><th>Type</th><th>Size</th><th class="col-select"><label class="col-all"><input type="checkbox" id="allUse" aria-label="Use all files"> Use for preprocessing / analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is using a file?">?<span class="tooltip-text" role="tooltip">Tick the files LASDA should work with: Step 4 combines and preprocesses them, and Steps 5 to 7 can use each of them. Unticked files are ignored. The box in this heading ticks or clears all files.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
           </div>
           <div class="actions">
             <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples"> Show the model five example rows per file</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is showing example rows?">?<span class="tooltip-text" role="tooltip">Lets the model see the first five rows of each file, which helps it understand codes and formats. Off: it sees only variable names, types and summaries. With a cloud model these rows are sent to the provider.</span></span>
@@ -875,15 +949,15 @@
         <div id="dataNote" class="note" style="white-space:pre-line"></div>
         <div id="profileBox"></div>
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">2.2</span>Hypotheses and questions</h3>
-          <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What are hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 4, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
-          <p class="hint">One per line, using the variable names above where you can. Or leave it empty and choose insights in 2.3: LASDA then proposes questions from the data.</p>
+          <h3 class="sub-title"><span class="sub-tag">3.2</span>Hypotheses and questions</h3>
+          <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What are hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 5, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
+          <p class="hint">One per line, using the variable names above where you can. Or leave it empty and choose insights in 3.3: LASDA then proposes questions from the data.</p>
           <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;Q1: How does spending differ by region?"></textarea>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">2.3</span>What insights do you need? <span class="tooltip" tabindex="0" role="button" aria-label="What are the kinds of insight?">?<span class="tooltip-text" role="tooltip">Tells the model which kinds of analysis to plan in Step 4. Each kind you tick gets at least one analysis (LASDA adds one if the model leaves it out). Kinds you do not tick appear only as unticked suggestions.</span></span></h3>
-          <p class="hint">Choose one or more. Hypotheses you wrote in 2.2 are always tested. LASDA may suggest more, which you approve or not in Step 4.</p>
+          <h3 class="sub-title"><span class="sub-tag">3.3</span>What insights do you need? <span class="tooltip" tabindex="0" role="button" aria-label="What are the kinds of insight?">?<span class="tooltip-text" role="tooltip">Tells the model which kinds of analysis to plan in Step 5. Each kind you tick gets at least one analysis (LASDA adds one if the model leaves it out). Kinds you do not tick appear only as unticked suggestions.</span></span></h3>
+          <p class="hint">Choose one or more. Hypotheses you wrote in 3.2 are always tested. LASDA may suggest more, which you approve or not in Step 5.</p>
           <details class="multi" data-multi="Kinds of insight"><summary><span class="sr-only">Kinds of insight: </span><span class="multi-text is-none">Choose…</span></summary>
           <div class="insight-list" id="insightBox">
             <label><input type="checkbox" name="insight" value="explore"><b>Exploratory analysis</b><span class="tooltip" tabindex="0" role="button" aria-label="What is exploratory analysis?">?<span class="tooltip-text" role="tooltip">LASDA searches the data for patterns you did not ask about: which variables go together, natural groups of similar cases, unusual cases, and what drives an outcome most. Every pattern is found in one half of the data and re-checked in the other half. Use it when you do not have hypotheses yet; the patterns are ideas to test later, not proof.</span></span></label>
@@ -894,28 +968,28 @@
           </div>
           </details>
         </div>
-        <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data. Only when you ask for themes in a text column (4.4) does it read those texts.</p>
+        <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data. Only when you ask for themes in a text column (5.4) does it read those texts.</p>
       </div>
     </section>
 
-    <!-- ============ Step 3: Preprocess the data (optional) ============ -->
-    <section class="panel is-closed" id="step3" aria-labelledby="step3Title">
+    <!-- ============ Step 4: Preprocess the data (optional) ============ -->
+    <section class="panel is-closed" id="step4" aria-labelledby="step4Title">
       <div class="panel-head">
-        <span class="step-num" aria-hidden="true">3</span>
+        <span class="step-num" aria-hidden="true">4</span>
         <div class="panel-head-text">
-          <h2 id="step3Title">Preprocess the data</h2>
-          <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Leave 3.1 on Ready to analyse and go to Step 4.</p>
+          <h2 id="step4Title">Preprocess the data</h2>
+          <p class="panel-desc">Combine, clean or reshape your files by describing it in plain words: you get the preprocessed data and the code that made it. Data already clean? Leave 4.1 on Ready to analyse and go to Step 5.</p>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step3Body" aria-labelledby="step3Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body" id="step3Body">
-        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 4 uses the files you ticked in Step 2 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if your instruction in Step 4 says so. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
+      <div class="panel-body" id="step4Body">
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="dataReady" style="margin:0">Is your data ready to analyse?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is clean data?">?<span class="tooltip-text" role="tooltip">Clean means one row per case, the variables you need, and nothing to fix or reshape. Then Step 5 uses the files you ticked in Step 3 as they are (LASDA only tidies the column names). With several files, each stays its own file; LASDA merges them only if your instruction in Step 5 says so. Not sure? Choose Needs preprocessing: LASDA can fix formats, duplicates and labels, merge files and reshape.</span></span></h3>
         <select id="dataReady" class="lang-select"><option value="ready">Ready to analyse</option><option value="prep">Needs preprocessing</option></select></div>
         <div id="asIsState" class="hint" role="status" style="margin:8px 0 0"></div>
 
         <div id="prepFlow" hidden>
         <div class="sub">
-          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">3.2</span><label for="prepLanguage" style="margin:0">Select the preprocessing code language</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing language?">?<span class="tooltip-text" role="tooltip">The language the preprocessing code is written in. It can differ from the analysis language: the preprocessed data is saved as a CSV file that any language reads.</span></span></h3>
+          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.2</span><label for="prepLanguage" style="margin:0">Select the preprocessing code language</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing language?">?<span class="tooltip-text" role="tooltip">The language the preprocessing code is written in. It can differ from the analysis language: the preprocessed data is saved as a CSV file that any language reads.</span></span></h3>
           <select id="prepLanguage" name="prepLanguage" class="lang-select"><option value="python">Python</option><option value="r">R</option><option value="stata">Stata</option><option value="spss">SPSS</option></select></div>
           <div id="prepLangNote" class="note"></div>
           <div id="prepStataBox" style="margin-top:10px" hidden>
@@ -925,14 +999,14 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.3</span>Select standard cleaning <span class="tooltip" tabindex="0" role="button" aria-label="What is standard cleaning?">?<span class="tooltip-text" role="tooltip">Routine fixes you can add with one tick. Nothing is cleaned unless you choose it here or ask for it in 3.4.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">4.3</span>Select standard cleaning <span class="tooltip" tabindex="0" role="button" aria-label="What is standard cleaning?">?<span class="tooltip-text" role="tooltip">Routine fixes you can add with one tick. Nothing is cleaned unless you choose it here or ask for it in 3.4.</span></span></h3>
           <details class="multi" data-multi="Standard cleaning"><summary><span class="sr-only">Standard cleaning: </span><span class="multi-text is-none">Choose…</span></summary>
           <div id="cleaningBox" class="insight-list"></div></details>
-          <p class="hint" style="margin-top:6px">Need other cleaning? Describe it in the instruction below (3.4).</p>
+          <p class="hint" style="margin-top:6px">Need other cleaning? Describe it in the instruction below (4.4).</p>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preprocessing plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. Click Refine my instruction: the model checks it against your files, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 3.5.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">4.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preprocessing plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. Click Refine my instruction: the model checks it against your files, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 3.5.</span></span></h3>
           <textarea id="prepInstructions" style="min-height:90px" placeholder="Merge purchases.csv with survey.csv on respondent_id.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Compute satisfaction as the mean of sat1-sat3."></textarea>
           <div class="actions">
             <button type="button" class="btn-primary" id="prepPlanBtn">Refine my instruction</button>
@@ -943,8 +1017,8 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.5</span><label for="prepRefined" style="margin:0">Check the refined instruction</label></h3>
-          <p class="hint" id="prepPlanWait">The refined instruction appears here once the model has checked your input (3.4).</p>
+          <h3 class="sub-title"><span class="sub-tag">4.5</span><label for="prepRefined" style="margin:0">Check the refined instruction</label></h3>
+          <p class="hint" id="prepPlanWait">The refined instruction appears here once the model has checked your input (4.4).</p>
           <div id="prepPlanEditor" hidden>
             <div id="prepCorrections" class="corrections" role="status"></div>
             <p class="refined-warn"><b>This is exactly what the code is written from.</b> One step per line. You can edit it; your version is then used.</p>
@@ -955,16 +1029,16 @@
             </details>
             <p class="fixed-note">Always done by LASDA: the result is saved as one dataset (analysis_data.csv) with the code that made it; the code is test-run and the result checked (values that collapsed into one, many missing values, look-alike labels, extreme values); your original files are not changed.</p>
             <div class="step-footer">
-              <span class="hint" style="margin:0">Not right? Edit it here, or change your instruction (3.4) and refine again.</span>
+              <span class="hint" style="margin:0">Not right? Edit it here, or change your instruction (4.4) and refine again.</span>
               <button type="button" class="btn-primary btn-lg" id="prepApproveBtn">Approve &amp; generate code</button>
             </div>
           </div>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.6</span>Generate the preprocessing code</h3>
+          <h3 class="sub-title"><span class="sub-tag">4.6</span>Generate the preprocessing code</h3>
           <p class="hint" id="pgenWait">The code model writes the code here when you approve the plan, and LASDA test-runs it.</p>
-          <div class="row"><span class="tries"><label for="maxAttempts3">Tries per error</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are tries per error?">?<span class="tooltip-text" role="tooltip">When the code stops with an error, the code model fixes only the line that failed and LASDA runs it again. This is how many times it may try each error before LASDA stops and shows it to you. Used in Steps 3 and 4.</span></span><input type="number" id="maxAttempts3" value="4" min="1" max="10" step="1"></span><button type="button" id="prepGenBtn" hidden>Generate the code again</button><button type="button" class="btn-stop" id="prepGenStopBtn" hidden>Stop</button></div>
+          <div class="row"><span class="tries"><label for="maxAttempts3">Tries per error</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are tries per error?">?<span class="tooltip-text" role="tooltip">When the code stops with an error, the code model fixes only the line that failed and LASDA runs it again. This is how many times it may try each error before LASDA stops and shows it to you. Used in Steps 4 and 5.</span></span><input type="number" id="maxAttempts3" value="4" min="1" max="10" step="1"></span><button type="button" id="prepGenBtn" hidden>Generate the code again</button><button type="button" class="btn-stop" id="prepGenStopBtn" hidden>Stop</button></div>
           <div id="pgenCard" class="status-card" hidden>
             <div class="status-title" id="pgenTitle">Writing the preprocessing code</div>
             <div id="pgenStage" class="hint" style="margin-top:6px"></div>
@@ -980,7 +1054,7 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">3.7</span>Preprocessed data</h3>
+          <h3 class="sub-title"><span class="sub-tag">4.7</span>Preprocessed data</h3>
           <p class="hint">Runs the code above from a clean start and saves the preprocessed data. Nothing is analysed yet.</p>
           <div class="actions">
             <button type="button" class="btn-primary" id="prepApplyBtn" disabled>Apply the preprocessing code</button>
@@ -1003,27 +1077,27 @@
           </div>
         </div>
         </div>
-        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 3 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
-    <!-- ============ Step 4: Analysis ============ -->
-    <section class="panel is-closed" id="step4" aria-labelledby="step4Title">
+    <!-- ============ Step 5: Analysis ============ -->
+    <section class="panel is-closed" id="step5" aria-labelledby="step5Title">
       <div class="panel-head">
-        <span class="step-num" aria-hidden="true">4</span>
+        <span class="step-num" aria-hidden="true">5</span>
         <div class="panel-head-text">
-          <h2 id="step4Title">Analyse</h2>
-          <p class="panel-desc">LASDA analyses the data from Step 2, or from Step 3 if you preprocessed it. Choose the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
+          <h2 id="step5Title">Analyse</h2>
+          <p class="panel-desc">LASDA analyses the data from Step 3, or from Step 4 if you preprocessed it. Choose the code language and the checks, and let the model draft a plan. You approve the plan; the code model writes the code and LASDA runs it. You get two files: the replication code and the results.</p>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step4Body" aria-labelledby="step4Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step5Body" aria-labelledby="step5Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body" id="step4Body">
-        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Texts such as comments or open answers can be analysed here too: ask in 4.4 for the themes or the sentiment in a column. A separate path for qualitative studies (interviews, documents) comes later.</span></span></h3>
+      <div class="panel-body" id="step5Body">
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">5.1</span><label for="analysisType" style="margin:0">Select the type of analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are the types of analysis?">?<span class="tooltip-text" role="tooltip">Quantitative: numbers and categories, e.g. survey answers, sales or test scores, with statistics, models and charts. Texts such as comments or open answers can be analysed here too: ask in 5.4 for the themes or the sentiment in a column. A separate path for qualitative studies (interviews, documents) comes later.</span></span></h3>
         <select id="analysisType" class="lang-select"><option value="quantitative">Quantitative</option><option value="qualitative" disabled>Qualitative (coming later)</option></select></div>
         <div id="planDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
         <div class="sub">
-          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">4.2</span>Select the analysis code language <span class="tooltip" tabindex="0" role="button" aria-label="What is the analysis language?">?<span class="tooltip-text" role="tooltip">The language of the analysis code you keep. SPSS: LASDA runs the analysis with its tested Python code and also gives you an SPSS syntax file with the same analyses.</span></span></h3>
+          <div class="title-row"><h3 class="sub-title"><span class="sub-tag">5.2</span>Select the analysis code language <span class="tooltip" tabindex="0" role="button" aria-label="What is the analysis language?">?<span class="tooltip-text" role="tooltip">The language of the analysis code you keep. SPSS: LASDA runs the analysis with its tested Python code and also gives you an SPSS syntax file with the same analyses.</span></span></h3>
           <select id="language" name="language" class="lang-select" aria-label="Analysis code language"><option value="python">Python</option><option value="r">R</option><option value="spss">SPSS</option><option value="stata">Stata</option></select></div>
           <div id="langNote" class="note"></div>
           <div id="stataBox" style="margin-top:10px" hidden>
@@ -1034,14 +1108,14 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.3</span>Select robustness checks <span class="tooltip" tabindex="0" role="button" aria-label="What are robustness checks?">?<span class="tooltip-text" role="tooltip">Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree. Optional: nothing is checked again unless you choose it.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">5.3</span>Select robustness checks <span class="tooltip" tabindex="0" role="button" aria-label="What are robustness checks?">?<span class="tooltip-text" role="tooltip">Each hypothesis is tested again in slightly different ways. If the answer stays the same, you can trust it more; the report shows how many checks agree. Optional: nothing is checked again unless you choose it.</span></span></h3>
           <details class="multi" data-multi="Robustness checks"><summary><span class="sr-only">Robustness checks: </span><span class="multi-text is-none">Choose…</span></summary>
           <div id="robustBox" class="insight-list"></div></details>
-          <p class="hint" style="margin-top:6px">Another check in mind? Describe it in the instruction below (4.4).</p>
+          <p class="hint" style="margin-top:6px">Another check in mind? Describe it in the instruction below (5.4).</p>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. For themes in texts, name the column and, if you like, how: by a language model (the one you chose in Step 1), with RoBERTa, or another technique. Your hypotheses (2.2), the kinds of analysis (2.3), the checks (4.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">5.4</span>Instruct the model <span class="tooltip" tabindex="0" role="button" aria-label="What is the instruction to the model?">?<span class="tooltip-text" role="tooltip">Say in plain words what else the analysis should do, including any charts you want. For themes in texts, name the column and, if you like, how: by a language model (the one you chose in Step 1), with RoBERTa, or another technique. Your hypotheses (3.2), the kinds of analysis (3.3), the checks (5.3) and the settings are added for you. Refine my instruction: the model checks everything against your data, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 4.5.</span></span></h3>
           <div class="row lib-row"><label class="row" style="margin:0;font-weight:500"><input type="checkbox" class="switch" id="useLibrary" checked> Use the LASDA library for common analyses</label>
             <span class="tooltip" tabindex="0" role="button" aria-label="What is the LASDA library?">?<span class="tooltip-text" role="tooltip">On: LASDA's own tested code runs the common analyses (regressions, t-tests, ANOVA, chi-square, mixed models, descriptive, explore, predict, forecast, what-if, themes in texts), so the numbers are right and it is fast. The code model writes only what the library cannot do: other tests, the charts you ask for, techniques you name. Off: the code model writes the code for every part; LASDA still runs and checks it.</span></span></div>
           <label for="analysisInstructions">Your instruction (optional)</label>
@@ -1064,12 +1138,12 @@
         </div>
 
         <div class="sub" id="planWait">
-          <h3 class="sub-title"><span class="sub-tag">4.5</span>Check the refined instruction</h3>
-          <p class="hint">The refined instruction appears here once the model has checked your input (4.4).</p>
+          <h3 class="sub-title"><span class="sub-tag">5.5</span>Check the refined instruction</h3>
+          <p class="hint">The refined instruction appears here once the model has checked your input (5.4).</p>
         </div>
         <div id="planEditor" hidden>
           <div class="sub" style="margin-top:20px">
-            <h3 class="sub-title"><span class="sub-tag">4.5</span><label for="refinedText" style="margin:0">Check the refined instruction</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the refined instruction?">?<span class="tooltip-text" role="tooltip">The model's clear version of everything you asked, checked against your data: one line per analysis, with the method LASDA's rules chose. What it had to change is listed separately above it. Approve it and the code is written from exactly this text.</span></span></h3>
+            <h3 class="sub-title"><span class="sub-tag">5.5</span><label for="refinedText" style="margin:0">Check the refined instruction</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the refined instruction?">?<span class="tooltip-text" role="tooltip">The model's clear version of everything you asked, checked against your data: one line per analysis, with the method LASDA's rules chose. What it had to change is listed separately above it. Approve it and the code is written from exactly this text.</span></span></h3>
             <div id="planCorrections" class="corrections" role="status"></div>
             <p class="refined-warn"><b>This is exactly what the code is written from.</b> You can edit it; LASDA then turns your text into the plan again and shows what it changed before any code is written.</p>
             <textarea id="refinedText" class="refined" spellcheck="true"></textarea>
@@ -1123,11 +1197,11 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.6</span>Generate the analysis code</h3>
+          <h3 class="sub-title"><span class="sub-tag">5.6</span>Generate the analysis code</h3>
           <p class="hint" id="genWaitHint">The code model writes the code here when you approve the plan, and LASDA test-runs every part.</p>
           <div id="runSummary" class="note"></div>
           <div class="row">
-            <span class="tries"><label for="maxAttempts">Tries per error</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are tries per error?">?<span class="tooltip-text" role="tooltip">When the code stops with an error, the code model fixes only the line that failed and LASDA runs it again. This is how many times it may try each error before LASDA stops and shows it to you. Used in Steps 3 and 4.</span></span><input type="number" id="maxAttempts" value="4" min="1" max="10" step="1"></span>
+            <span class="tries"><label for="maxAttempts">Tries per error</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are tries per error?">?<span class="tooltip-text" role="tooltip">When the code stops with an error, the code model fixes only the line that failed and LASDA runs it again. This is how many times it may try each error before LASDA stops and shows it to you. Used in Steps 4 and 5.</span></span><input type="number" id="maxAttempts" value="4" min="1" max="10" step="1"></span>
             <button type="button" id="genBtn" hidden>Generate the code again</button>
             <button type="button" class="btn-stop" id="genStopBtn" hidden>Stop</button>
           </div>
@@ -1146,7 +1220,7 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">4.7</span>Results</h3>
+          <h3 class="sub-title"><span class="sub-tag">5.7</span>Results</h3>
           <p class="hint">Runs the code above from a clean start. Download Results gives one Excel workbook: a summary, every table on its own sheet and every figure; the replication code is in 4.6.</p>
           <div class="actions">
             <button type="button" class="btn-primary" id="applyBtn" disabled>Apply the analysis code</button>
@@ -1164,17 +1238,17 @@
             <div id="applyResult"></div>
           </div>
         </div>
-        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 3 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
-    <!-- ============ Step 5: Report ============ -->
-    <section class="panel is-closed" id="step5" aria-labelledby="step5Title">
+    <!-- ============ Step 6: Report ============ -->
+    <section class="panel is-closed" id="step6" aria-labelledby="step6Title">
       <div class="panel-head">
-        <span class="step-num" aria-hidden="true">5</span>
+        <span class="step-num" aria-hidden="true">6</span>
         <div class="panel-head-text">
-          <h2 id="step5Title">Report</h2>
-          <p class="panel-desc">The interpretation model reads the results from Step 4, flags anything doubtful, and writes a Word report, following your instructions and, if you give one, your template. The replication package comes with it.</p>
+          <h2 id="step6Title">Report</h2>
+          <p class="panel-desc">The interpretation model reads the results from Step 5, flags anything doubtful, and writes a Word report, following your instructions and, if you give one, your template. The replication package comes with it.</p>
         </div>
         <div class="panel-head-actions">
           <button type="button" class="btn-sm btn-upload" id="ownResultsBtn">Use a results folder</button>
@@ -1184,9 +1258,9 @@
             </span>
           </span>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step5Body" aria-labelledby="step5Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step6Body" aria-labelledby="step6Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body" id="step5Body">
+      <div class="panel-body" id="step6Body">
         <div class="title-row" style="margin-bottom:10px">
           <span class="sub-title" style="margin:0">Report template (optional) <span class="tooltip" tabindex="0" role="button" aria-label="What is a report template?">?<span class="tooltip-text" role="tooltip">A Word file (.docx) or a text outline (.md or .txt). LASDA follows its structure: its headings in order, and the kind of content and sentences under each, written about your results; figures and tables go where they fit. Its look (fonts, colours) is not used.</span></span></span>
           <span class="row" style="margin:0"><button type="button" class="btn-sm btn-upload" id="templateBtn">Choose a template</button>
@@ -1209,27 +1283,27 @@
           <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="runLog" class="log"></pre></details>
           <div id="runResult"></div>
         </div>
-        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 3 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
-    <!-- ============ Step 6: Interactive dashboard ============ -->
-    <section class="panel is-closed" id="step6" aria-labelledby="step6Title">
+    <!-- ============ Step 7: Interactive dashboard ============ -->
+    <section class="panel is-closed" id="step7" aria-labelledby="step7Title">
       <div class="panel-head">
-        <span class="step-num" aria-hidden="true">6</span>
+        <span class="step-num" aria-hidden="true">7</span>
         <div class="panel-head-text">
-          <h2 id="step6Title">Interactive dashboard</h2>
-          <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. It uses the data from Step 2 (or Step 3).</p>
+          <h2 id="step7Title">Interactive dashboard</h2>
+          <p class="panel-desc">Say what the dashboard should show; the model drafts a build plan, you approve it, and LASDA builds one HTML file that opens in any browser, with filters and charts. It uses the data from Step 3 (or Step 4).</p>
         </div>
-        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step6Body" aria-labelledby="step6Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step7Body" aria-labelledby="step7Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
-      <div class="panel-body" id="step6Body">
-        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">6.1</span>Data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The dashboard shows the same data as Step 4: what you ticked in Step 2, or the preprocessed data from Step 3. With several files, choose the one to show; files you merged in Step 4 are listed too.</span></span></h3>
+      <div class="panel-body" id="step7Body">
+        <div class="title-row"><h3 class="sub-title" id="dashDataTitle"><span class="sub-tag">7.1</span>Data for the dashboard <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard data?">?<span class="tooltip-text" role="tooltip">The dashboard shows the same data as Step 5: what you ticked in Step 3, or the preprocessed data from Step 4. With several files, choose the one to show; files you merged in Step 5 are listed too.</span></span></h3>
         <select id="dashTable" aria-labelledby="dashDataTitle" hidden></select></div>
         <div id="dashDataState" class="hint" role="status" style="margin:6px 0 0"></div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">6.2</span><label for="dashInstruction" style="margin:0">Instruct the model to create the dashboard plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard instruction?">?<span class="tooltip-text" role="tooltip">Who will use it and what they need to see or compare, which charts, which filters (e.g. region, year) and which key numbers. Leave empty for a clear overview of the data.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">7.2</span><label for="dashInstruction" style="margin:0">Instruct the model to create the dashboard plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the dashboard instruction?">?<span class="tooltip-text" role="tooltip">Who will use it and what they need to see or compare, which charts, which filters (e.g. region, year) and which key numbers. Leave empty for a clear overview of the data.</span></span></h3>
           <textarea id="dashInstruction" style="min-height:80px" placeholder="For the sales team: monthly revenue over time, revenue by region and product, filters for region and year, and key numbers for total revenue and number of orders."></textarea>
           <div class="actions">
             <button type="button" class="btn-primary" id="dashPlanBtn">Draft the dashboard plan</button>
@@ -1240,7 +1314,7 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">6.3</span>Review and approve the dashboard plan</h3>
+          <h3 class="sub-title"><span class="sub-tag">7.3</span>Review and approve the dashboard plan</h3>
           <p class="hint" id="dashPlanWait">The plan appears here once the model has drafted it.</p>
           <div id="dashPlanEditor" hidden>
             <div class="grid-2">
@@ -1255,14 +1329,14 @@
             <div class="add-row"><button type="button" id="addDashChartBtn">+ Add a chart</button></div>
             <div id="dashWarnings" class="note is-warn" hidden></div>
             <div class="step-footer">
-              <span class="hint" style="margin:0">Changed your mind? Edit the instruction (6.2) and draft again.</span>
+              <span class="hint" style="margin:0">Changed your mind? Edit the instruction (7.2) and draft again.</span>
               <button type="button" class="btn-primary btn-lg" id="dashApproveBtn">Approve plan &amp; generate code</button>
             </div>
           </div>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">6.4</span>Generate the dashboard code</h3>
+          <h3 class="sub-title"><span class="sub-tag">7.4</span>Generate the dashboard code</h3>
           <p class="hint" id="dashCodeWait">LASDA writes dashboard.py here from the approved plan: the plan as a settings block (CONFIG) at the top, then LASDA's tested drawing code.</p>
           <div id="dashCodeBox" hidden>
             <div class="result-actions" style="margin-top:0"><button type="button" class="btn-download" id="dashCodeDl">Download dashboard.py</button></div>
@@ -1272,7 +1346,7 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">6.5</span>Dashboard</h3>
+          <h3 class="sub-title"><span class="sub-tag">7.5</span>Dashboard</h3>
           <p class="hint">Build runs dashboard.py and writes dashboard.html: one file that opens in any browser and works offline. The data it shows is inside the file, so share it only with people who may see that data.</p>
           <div class="actions">
             <button type="button" class="btn-primary" id="dashBuildBtn" disabled>Build the dashboard</button>
@@ -1289,7 +1363,7 @@
             <div id="dashResult"></div>
           </div>
         </div>
-        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 2 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
+        <div class="config-row"><span class="tooltip" tabindex="0" role="button" aria-label="About Download Config">?<span class="tooltip-text" role="tooltip">A Word file with everything you entered so far in any step: models, data, hypotheses, instructions, the refined instructions and the prompts you edited. <strong>Load Config</strong> in Step 3 fills it all in again. API keys are never in it.</span></span><button type="button" class="btn-sm btn-download" data-config>Download Config</button></div>
       </div>
     </section>
 
@@ -1461,7 +1535,7 @@
 
   <script>
   "use strict";
-  const REQUIRED_API = 44;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  const REQUIRED_API = 45;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1478,7 +1552,7 @@
       mode: radio("mode"), language: radio("language"), prepLanguage: radio("prepLanguage"), overwrite: $("#overwrite").checked, prepStataPath: $("#prepStataPath").value, localModel: $("#localModel").value || saved.localModel,
       provider: $("#cloudProvider").value,
       think: saved.think, cloudModel: $("#cloudModel").value || saved.cloudModel, cloudWriter: $("#cloudWriter").value || saved.cloudWriter, stataPath: $("#stataPath").value,
-      analysisName: $("#analysisName").value, folder: $("#folder").value, hypotheses: $("#hypotheses").value,
+      analysisName: $("#analysisName").value, folder: $("#folder").value, extractFolder: $("#extractFolder").value, hypotheses: $("#hypotheses").value,
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
       cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value,
@@ -1577,7 +1651,7 @@
     document.querySelectorAll(".panel").forEach((panel) => {
       const locked = panel.classList.contains("is-locked");
       panel.querySelectorAll(".panel-body > *").forEach((el, i) => {
-        const open = el.classList.contains("lock-note") || (panel.id === "step2" && i === 1);   // the analysis name stays usable
+        const open = el.classList.contains("lock-note") || (panel.id === "step3" && i === 1);   // the analysis name stays usable
         el.inert = locked && !open;
       });
     });
@@ -1689,7 +1763,7 @@
         $(id).value = saved.provider === provider && want && d.models.includes(want) ? want : d.default;
       }
       S.thinkCloud = d.thinking || {}; showThinking("cloudModel"); showThinking("cloudWriter");
-      $("#cloudNote").textContent = `${d.models.length} models available.` + (provider === "anthropic" ? " Claude Opus 5.5 is selected for both by default." : "");
+      $("#cloudNote").textContent = `${d.models.length} models available.` + (provider === "anthropic" ? " Claude Opus 6.5 is selected for both by default." : "");
       invalidate();
     } catch (e) { $("#cloudNote").textContent = e.message; }
   }
@@ -1740,14 +1814,142 @@
         $("#showChecksBtn").onclick = () => renderChecks(S.lastChecks);
       }
       done(1, S.validated);
-      if (S.validated) unlock(2);
+      if (S.validated) unlock(3);
     } catch (e) {
       renderChecks([{ label: "LASDA Helper is running", ok: false, detail: e.message }]);
     }
     btn.disabled = false;
   }
 
-  // ---------- Step 2 ----------
+  // ---------- Step 2: extract data (Google Trends) ----------
+  const trendTerms = () => [...new Set($("#trendTerms").value.split("\n").map((t) => t.trim()).filter(Boolean))];
+  function countTerms() {
+    const n = trendTerms().length;
+    $("#trendCount").textContent = n ? `${n} search term${n === 1 ? "" : "s"}.` : "";
+    if (!$("#trendSettingsBox").hidden) showTrendSettings();
+  }
+  async function extractFolderFiles() {   // the files of the chosen folder: one of them may hold the search terms
+    const folder = $("#extractFolder").value.trim();
+    setNote($("#extractFolderNote"), "");
+    if (!folder) return;
+    try {
+      const d = await api("/data/scan", { folder });
+      $("#extractFolder").value = d.folder; persist();
+      $("#trendFile").innerHTML = '<option value="">Choose a file…</option>' + d.files.map((f) => `<option value="${esc(f.file)}">${esc(f.file)}</option>`).join("");
+      $("#trendColumn").hidden = true;
+    } catch (e) {
+      if (/not found/i.test(e.message)) setNote($("#extractFolderNote"), "This folder does not exist. Paste another path, or click Browse.", "warn");
+      else $("#trendFile").innerHTML = '<option value="">No data files in this folder</option>';
+    }
+  }
+  async function trendColumns() {
+    const file = $("#trendFile").value;
+    $("#trendColumn").hidden = !file;
+    if (!file) return;
+    try {
+      const d = await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file });
+      $("#trendColumn").innerHTML = '<option value="">Choose the column…</option>' + d.columns.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    } catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
+  }
+  async function trendFromColumn() {
+    const column = $("#trendColumn").value;
+    if (!column) return;
+    try {
+      const d = await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file: $("#trendFile").value, column });
+      $("#trendTerms").value = d.terms.join("\n"); countTerms();
+    } catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
+  }
+  // The settings as one sentence, and the time the run takes (pauses of 1-2 minutes; longer only if Google pushes back)
+  function readTrendSettings() {
+    return { geo: $("#trendGeo").value.trim().toUpperCase(), start: $("#trendStart").value, end: $("#trendEnd").value, search: $("#trendSearch").value,
+      prefer: $("#trendSearch").value === "topic" ? (S.trend && S.trend.prefer) || "company" : "", comparable: $("#trendScale").value === "one", anchor: $("#trendAnchor").value.trim() };
+  }
+  function trendTime(s, n) {
+    const req = s.comparable ? Math.ceil(n / 4) : n, each = 4 + (s.search === "topic" ? 6 * (s.comparable ? 4 : 1) : 0);
+    const sec = Math.max(0, req - 1) * 90 + req * each, h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    return { req, words: sec < 60 ? "less than a minute" : h ? `${h} h ${m} min` : `${m} min` };
+  }
+  function showTrendSettings() {
+    const s = readTrendSettings(), n = trendTerms().length;
+    $("#trendAnchorBox").hidden = !s.comparable;
+    $("#trendSentence").textContent = `Google Trends for ${n} term${n === 1 ? "" : "s"}, ${s.geo || "worldwide"}, ${s.start || "?"} to ${s.end || "?"}: `
+      + (s.search === "topic" ? `Google's topic for each term${s.prefer ? ` (preferring a ${s.prefer})` : ""}` : "the exact words")
+      + (s.comparable ? `, all on one scale with the anchor ${s.anchor || "(name it)"}.` : ", each on its own 0-100 scale.");
+    const t = trendTime(s, n);
+    setNote($("#trendTime"), `${t.req} request${t.req === 1 ? "" : "s"} to Google: about ${t.words}, with a pause of 1 to 2 minutes between them. If Google asks LASDA to slow down, it waits longer (30 minutes or more) and the run takes longer.`, "progress");
+  }
+  async function refineTrends() {
+    if (!trendTerms().length) { alert("Give the search terms first (2.3): one per line, or take them from a file."); $("#trendTerms").focus(); return; }
+    if (!(await ready({ llm: true }))) return;
+    $("#trendPlanBtn").disabled = true; setNote($("#trendPlanNote"), "");
+    try {
+      const { job_id } = await api("/extract/trends/plan", { llm: llmConfig(), writer: writerConfig(), words: $("#trendWords").value, terms: trendTerms() });
+      const t0 = Date.now();
+      const d = await pollJob(job_id, (j) => { $("#trendPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
+      $("#trendPlanState").textContent = "";
+      if (d.status !== "done") throw new Error(d.status === "stopped" ? "Stopped." : d.error || d.status);
+      const s = d.result.settings; S.trend = { ...s };
+      $("#trendGeo").value = s.geo; $("#trendStart").value = s.start; $("#trendEnd").value = s.end; $("#trendSearch").value = s.search;
+      $("#trendScale").value = s.comparable ? "one" : "own"; $("#trendAnchor").value = s.anchor || "";
+      const notes = d.result.notes || [];
+      $("#trendNotes").hidden = !notes.length;
+      $("#trendNotes").innerHTML = notes.length ? `<p class="brief-title">What LASDA put right</p><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
+      $("#trendSettingsBox").hidden = false; showTrendSettings(); $("#trendRunBox").hidden = true;
+      showIn($("#trendSettingsBox"));
+    } catch (e) { setNote($("#trendPlanNote"), e.message, "error"); }
+    $("#trendPlanBtn").disabled = false;
+  }
+  async function writeTrendCode() {
+    const s = readTrendSettings();
+    if (s.comparable && !s.anchor) { alert("Name the anchor term for one common scale, or choose Each term on its own scale."); $("#trendAnchor").focus(); return; }
+    if (!s.start || !s.end || s.start >= s.end) { alert("Choose a period: From must be before To."); return; }
+    try {
+      const d = await api("/extract/trends/code", { settings: s, terms: trendTerms(), folder: $("#extractFolder").value.trim() });
+      S.trend = { ...S.trend, ...s, name: d.name };
+      $("#trendCode").value = d.code; $("#trendRunBox").hidden = false; $("#extractCard").hidden = true; $("#extractRunBtn").textContent = "Run";
+      localStorage.setItem("lasda_extract", JSON.stringify({ folder: $("#extractFolder").value.trim(), name: d.name }));
+      showIn($("#trendRunBox"));
+    } catch (e) { setNote($("#trendPlanNote"), e.message, "error"); if (/folder/i.test(e.message)) { $("#extractFolder").focus(); } }
+  }
+  function runTrends() {
+    if (!S.trend || !S.trend.name) return;
+    $("#extractRunBtn").textContent = "Run";
+    startJob("extract", "/extract/trends/run", { folder: $("#extractFolder").value.trim(), name: S.trend.name, code: $("#trendCode").value })
+      .then((d) => { if (d && d.status !== "done") $("#extractRunBtn").textContent = "Continue (keeps what is saved)"; });
+  }
+  function renderExtracted(r) {
+    S.extracted = r;
+    $("#extractCard").className = "status-card is-success";
+    $("#extractTitle").textContent = "The data is ready";
+    const rows = r.terms_table.rows || [], cols = r.terms_table.columns || [], st = cols.indexOf("status");
+    const missing = st < 0 ? [] : rows.filter((x) => x[st] !== "ok").map((x) => `${x[0]}: ${x[st]}`);
+    $("#extractStage").textContent = `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
+    $("#extractProgress").firstElementChild.style.width = "100%";
+    $("#extractResult").innerHTML = `${missing.length ? `<div class="note is-warn"><b>Not in the data:</b>${bullets(missing.slice(0, 20))}</div>` : ""}
+      <div class="table-wrap data-preview">${previewTable(r.preview)}</div>
+      <div class="result-actions">
+        <button type="button" class="btn-primary" id="useExtractedBtn">Use in Step 3</button>
+        <button type="button" class="btn-download" data-download="${esc(r.data)}">Download the data</button>
+        <button type="button" data-reveal="${esc(r.folder)}">Show the folder</button>
+      </div>`;
+    $("#useExtractedBtn").onclick = () => useExtracted(r);
+    done(2, true);
+  }
+  async function useExtracted(r) {   // Step 3 reads this folder and ticks the new file
+    go(3); $("#folder").value = r.folder; S.scanned = r.folder; persist();
+    await scan();
+    const box = [...document.querySelectorAll("#filesBody input[data-col=use]")].find((i) => i.value === r.file);
+    if (box) { box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  async function browseExtractFolder() {
+    $("#extractBrowseBtn").disabled = true;
+    setNote($("#extractFolderNote"), "A folder window has opened: choose the folder there. Can't see it? It may be behind this browser window; look for it in the taskbar.", "progress");
+    try { const d = await api("/browse-folder", {}); setNote($("#extractFolderNote"), ""); if (d.path) { $("#extractFolder").value = d.path; extractFolderFiles(); } }
+    catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
+    $("#extractBrowseBtn").disabled = false;
+  }
+
+  // ---------- Step 3 ----------
   const size = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
   async function browse() {   // the helper opens the folder window; the page waits for it and says so
     const buttons = [$("#browseBtn")];
@@ -1795,7 +1997,7 @@
   async function loadProfile() {
     const files = [...document.querySelectorAll("#filesBody input[data-col=use]:checked")].map((i) => i.value);
     if (!files.length) {
-      S.profile = null; refreshDataChoices(); done(2, false);
+      S.profile = null; refreshDataChoices(); done(3, false);
       setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with.", "progress"); return;
     }
     setNote($("#dataNote"), "Reading the data…", "progress");
@@ -1805,10 +2007,10 @@
       const errors = d.datasets.filter((x) => x.error);
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
-      done(2, good);
+      done(3, good);
       refreshDataChoices();
       api("/prep/earlier", { folder: $("#folder").value.trim() }).then((x) => { S.earlier = x.earlier; refreshDataChoices(); }).catch(() => {});
-      if (good) { unlock(3); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
+      if (good) { unlock(4); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
   }
   function syncAll(col) {
@@ -1921,8 +2123,8 @@
     } catch (err) { dataBox.innerHTML = `<div class="note is-error">${esc(err.message)}</div>`; }
   });
 
-  // ---------- Step 3 ----------
-  // The analysis plan and code use the preprocessed dataset (Step 3); the preparation itself uses the raw files
+  // ---------- Step 4 ----------
+  // The analysis plan and code use the preprocessed dataset (Step 4); the preparation itself uses the raw files
   // The dropdowns of checkboxes: closed they name what is chosen; a click outside or Escape closes them
   function showChoices() {
     document.querySelectorAll(".multi").forEach((m) => {
@@ -1942,7 +2144,7 @@
   const analysisProfileId = () => (S.prep && S.prep.prepared_profile_id) || S.profile.profile_id;
   const triesPerError = () => Math.min(10, Math.max(1, parseInt($("#maxAttempts").value, 10) || 4));
   ["maxAttempts", "maxAttempts3"].forEach((id, i, both) => document.getElementById(id).addEventListener("input", (e) => {
-    document.getElementById(both[1 - i]).value = e.target.value; persist(); }));   // one setting, shown in 3.6 and 4.6
+    document.getElementById(both[1 - i]).value = e.target.value; persist(); }));   // one setting, shown in 4.6 and 5.6
   function settings(profileId) {
     return {
       llm: llmConfig(), writer: writerConfig(), profile_id: profileId || analysisProfileId(), language: radio("language"),
@@ -1956,10 +2158,10 @@
     };
   }
   async function draftPlan() {
-    if (!(await ready({ llm: true }))) return;   // the data: from Step 2, or from Step 3 (see 3.1)
+    if (!(await ready({ llm: true }))) return;   // the data: from Step 3, or from Step 4 (see 4.1)
     if (!planChoice()) { alert(planDataText()); return; }
     if (!insightKeys().length && !$("#hypotheses").value.trim() && !$("#analysisInstructions").value.trim()) {
-      alert("Nothing to analyse yet: choose the insights you need in 2.3, write a hypothesis or question in 2.2, or say what you want in 4.4."); openChoices("#insightBox"); return; }
+      alert("Nothing to analyse yet: choose the insights you need in 3.3, write a hypothesis or question in 3.2, or say what you want in 4.4."); openChoices("#insightBox"); return; }
     $("#planBtn").disabled = true;
     $("#planState").textContent = "Reading the data…";
     const run = await dataFor(planChoice());
@@ -2230,7 +2432,7 @@
     $("#refinedText").value = lines.join("\n");
     if (clean) S.refinedText = $("#refinedText").value;
   }
-  // ---------- 3.5 / 4.5: helpers for the refined instruction ----------
+  // ---------- 4.5 / 5.5: helpers for the refined instruction ----------
   const textLines = (t) => String(t || "").split("\n").map((x) => x.trim()).filter(Boolean);
   function checkedLabels(sel) {
     return [...document.querySelectorAll(sel)].filter((i) => i.checked && !i.disabled)
@@ -2244,7 +2446,7 @@
         <ul>${list.map((c) => `<li>${c.asked ? `<b>You asked:</b> ${esc(c.asked)} → ` : ""}<b>Now:</b> ${esc(c.done)}${c.why ? `<span class="why">Why: ${esc(c.why)}</span>` : ""}</li>`).join("")}</ul>`
       : `<p class="brief-title">Checked against your data</p><p class="brief-sub">Nothing needed changing: the model only made the wording clear and used the exact variable names.</p>`;
   }
-  // When a choice the text mentions changes (3.3, 4.1-4.3, settings), the refined text follows, unless you edited it
+  // When a choice the text mentions changes (4.3, 5.1-5.3, settings), the refined text follows, unless you edited it
   var briefTick = false;   // var: may run while the page restores, before this line
   function renderBriefs() {
     if (briefTick) return;
@@ -2296,7 +2498,7 @@
   }
   function unapprove() {
     if (!S.approvedAt) return;
-    done(4, false); done(6, false); S.approvedAt = null; $("#genBtn").disabled = true; $("#applyBtn").disabled = true;
+    done(5, false); done(7, false); S.approvedAt = null; $("#genBtn").disabled = true; $("#applyBtn").disabled = true;
     setNote($("#planNote"), "You changed the plan after approving it. Approve it again to write the code.", "warn");
   }
   async function recheck() {
@@ -2313,10 +2515,10 @@
     showWarnings(d.warnings);
     return d;
   }
-  // 4.5 edited by hand: LASDA turns your text into the plan (the model, told your text is final), then you approve again
+  // 5.5 edited by hand: LASDA turns your text into the plan (the model, told your text is final), then you approve again
   async function refineFromText() {
     const text = $("#refinedText").value.trim();
-    if (!text) { alert("The refined instruction is empty. Refine your instruction (4.4) first."); return; }
+    if (!text) { alert("The refined instruction is empty. Refine your instruction (5.4) first."); return; }
     $("#approveBtn").disabled = true; setNote($("#refineNote"), "");
     try {
       const { job_id } = await api("/analysis/plan", Object.assign(settings(), { instruction: text, from_text: true }));
@@ -2342,7 +2544,7 @@
       S.approvedAt = new Date().toISOString();
       renderRunSummary();
       $("#genBtn").disabled = false;
-      setNote($("#planNote"), "The plan is approved. The code model is writing the code (4.2).", "success");
+      setNote($("#planNote"), "The plan is approved. The code model is writing the code (5.2).", "success");
       generateCode();
       showIn($("#genCard"), "center");
     } catch (e) { setNote($("#planNote"), e.message, "error"); }
@@ -2350,7 +2552,7 @@
 
   // ---------- No step depends on another: each action checks what it needs, and does it when it can ----------
   async function ready(needs) {
-    if (needs.data && !S.profile) { alert("First choose your data: in Step 2 paste or browse to the folder, then tick Use for the files to work with."); go(2); return false; }
+    if (needs.data && !S.profile) { alert("First choose your data: in Step 3 paste or browse to the folder, then tick Use for the files to work with."); go(3); return false; }
     if (needs.llm && !S.validated) {
       await validate();   // the models chosen in Step 1 are checked now
       if (!S.validated) { alert("The model setup is not ready yet: see the checks in Step 1."); go(1); return false; }
@@ -2370,7 +2572,7 @@
     if (ready.value === S.wantData) S.wantData = "";
     showDataUsed();
   }
-  // 3.1 decides which data Steps 4 and 6 use: the files from Step 2 as they are, what Step 3 makes of them, or an earlier preprocessing
+  // 4.1 decides which data Steps 5 and 7 use: the files from Step 3 as they are, what Step 4 makes of them, or an earlier preprocessing
   function planChoice() {
     const how = $("#dataReady").value;
     return how === "prep" ? (S.cleaned ? "prep" : "") : how !== "ready" ? how : usedFiles().length ? "files" : "";
@@ -2378,25 +2580,25 @@
   const fileNames = () => usedFiles().map((x) => x.file);
   function planDataName() {
     const how = $("#dataReady").value, f = fileNames();
-    return how === "prep" ? "The preprocessed data from Step 3" : how === "ready" ? `${f.join(", ")}${f.length > 1 ? " (separate files)" : " as it is"}` : $("#dataReady").selectedOptions[0].text;
+    return how === "prep" ? "The preprocessed data from Step 4" : how === "ready" ? `${f.join(", ")}${f.length > 1 ? " (separate files)" : " as it is"}` : $("#dataReady").selectedOptions[0].text;
   }
   const planDataText = () => planChoice() ? `Data: ${planDataName()}.`
-    : $("#dataReady").value === "prep" ? "Preprocess the data in Step 3 first (apply the code in 3.7), or choose Ready to analyse in 3.1." : "Choose your data in Step 2 first: tick Use for the file to work with.";
+    : $("#dataReady").value === "prep" ? "Preprocess the data in Step 4 first (apply the code in 4.7), or choose Ready to analyse in 3.1." : "Choose your data in Step 3 first: tick Use for the file to work with.";
   function showDataUsed() {
     const how = $("#dataReady").value, f = fileNames();
     $("#prepFlow").hidden = how !== "prep";
-    $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how !== "ready" ? "Step 4 analyses this data."
-      : f.length > 1 ? `Step 4 can use all ${f.length} files: ${f.join(", ")}. They stay separate. To analyse variables of different files together, say so in 4.4, e.g. Merge the files by customer_id.`
-        : `Step 4 analyses ${f[0]} as it is. Nothing more to do here.`;
+    $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how !== "ready" ? "Step 5 analyses this data."
+      : f.length > 1 ? `Step 5 can use all ${f.length} files: ${f.join(", ")}. They stay separate. To analyse variables of different files together, say so in 5.4, e.g. Merge the files by customer_id.`
+        : `Step 5 analyses ${f[0]} as it is. Nothing more to do here.`;
     $("#planDataState").textContent = planDataText();
-    // 6.1: the same data; with several files (or merged ones from Step 4) one is shown
+    // 7.1: the same data; with several files (or merged ones from Step 5) one is shown
     const sel = $("#dashTable"), keep = sel.value, opts = how === "ready" ? usedFiles().map((x) => [x.dataset, x.file]) : [];
     if (how === "ready" && severalTables() && S.prep.source === f.join(", "))
-      S.prep.prepared_profile.datasets.filter((d) => d.combined).forEach((d) => opts.push([d.dataset, `${d.dataset} (merged in Step 4)`]));
+      S.prep.prepared_profile.datasets.filter((d) => d.combined).forEach((d) => opts.push([d.dataset, `${d.dataset} (merged in Step 5)`]));
     sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
     if (opts.some(([v]) => v === S.wantTable)) { sel.value = S.wantTable; S.wantTable = ""; } else if (opts.some(([v]) => v === keep)) sel.value = keep;
     sel.hidden = opts.length < 2;
-    $("#dashDataState").textContent = opts.length > 1 ? "Choose the file the dashboard shows. To show variables from several files together, merge them in Step 4 or Step 3 first." : planDataText();
+    $("#dashDataState").textContent = opts.length > 1 ? "Choose the file the dashboard shows. To show variables from several files together, merge them in Step 5 or Step 4 first." : planDataText();
   }
   async function dataFor(choice) {   // the analysis folder for the chosen data; a file is prepared "as it is" on the spot
     if (choice === "prep") { if (S.cleaned) S.prep = S.cleaned; return S.cleaned && S.cleaned.run_dir; }
@@ -2418,13 +2620,13 @@
     return null;
   }
 
-  // ---------- Step 3: prepare the data (generate -> apply), or use a file as it is ----------
+  // ---------- Step 4: prepare the data (generate -> apply), or use a file as it is ----------
   const cleaningKeys = () => [...document.querySelectorAll("#cleaningBox input:checked")].map((i) => i.value);
   const LANG_NAME = { python: "Python", r: "R", stata: "Stata", spss: "SPSS" };
   const prepStata = () => $("#prepStataPath").value || $("#stataPath").value || null;
-  // 3.4 Draft the preprocessing plan -> 3.5 review and approve it -> 3.6 code written from the approved plan
+  // 4.4 Draft the preprocessing plan -> 4.5 review and approve it -> 4.6 code written from the approved plan
   const lines = (id) => $(id).value.split("\n").map((x) => x.trim()).filter(Boolean);
-  // 3.5: the refined instruction is the text the code is written from. LASDA writes it from the model's plan, and
+  // 4.5: the refined instruction is the text the code is written from. LASDA writes it from the model's plan, and
   // reads it back into the plan's parts on approval (one step per line), so an edited text needs no model call.
   function readPrep() { return parsePrepText($("#prepRefined").value); }
   function prepToText(p) {
@@ -2450,7 +2652,7 @@
       else if ((m = l.match(/^create (?:a )?new variable:\s*(.*)$/i))) p.new_variables.push(m[1]);
       else if ((m = l.match(/^remove rows:\s*(.*)$/i))) p.exclusions.push(m[1]);
       else if ((m = l.match(/^remove rows\s+(.*)$/i))) p.exclusions.push("Rows " + m[1]);
-      else if ((m = l.match(/^standard cleaning:\s*(.*)$/i))) {   // a step for the code model, and the 3.3 boxes follow it
+      else if ((m = l.match(/^standard cleaning:\s*(.*)$/i))) {   // a step for the code model, and the 4.3 boxes follow it
         p.cleaning = m[1].replace(/\.$/, "").split(/[;·]/).map((x) => x.trim().toLowerCase()).filter(Boolean); p.steps.push(l);
       }
       else p.steps.push(l);
@@ -2464,7 +2666,7 @@
     S.prepDraft = p; setPrepText(p);
     renderCorrections($("#prepCorrections"), p.corrections || []);
   }
-  // ---------- 3.5 / 4.5: the exact prompt(s) the code model gets, built by the helper with the same calls it uses to write the code
+  // ---------- 4.5 / 5.5: the exact prompt(s) the code model gets, built by the helper with the same calls it uses to write the code
   // store: the prompts the researcher edited ({key: {system, prompt}}); they are sent exactly as left
   const EDIT_WARNING = `<b>You are editing LASDA's own prompt.</b> It is sent to the code model exactly as you leave it. Removing the data
     loading, the rules for recording results (record_result, save_table, ...) or the coding rules can make the code fail or leave results out.
@@ -2514,7 +2716,7 @@
   }
   async function loadCodePrompts() {
     const box = $("#codePromptView");
-    if (!S.prep || !S.prep.run_dir) { box.innerHTML = '<p class="pv-note">Prepare the data first (Step 3, or use the file as it is): the prompts start with the code that loads it.</p>'; return; }
+    if (!S.prep || !S.prep.run_dir) { box.innerHTML = '<p class="pv-note">Prepare the data first (Step 4, or use the file as it is): the prompts start with the code that loads it.</p>'; return; }
     box.innerHTML = '<p class="pv-note">Building the prompts…</p>';
     try {
       const d = await api("/analysis/code-prompts", Object.assign(settings(), { plan: readPlan(), run_dir: S.prep.run_dir, instruction: $("#refinedText").value }));
@@ -2530,9 +2732,9 @@
   function approvePrep() {
     const p = readPrep();
     if (!p.steps.length && !p.new_variables.length && !p.exclusions.length && !p.cleaning.length && !p.combine) {
-      alert("The refined instruction is empty. Refine your instruction (3.4) first."); return;
+      alert("The refined instruction is empty. Refine your instruction (4.4) first."); return;
     }
-    // the "Standard cleaning" line decides the cleaning: the 3.3 boxes follow it
+    // the "Standard cleaning" line decides the cleaning: the 4.3 boxes follow it
     document.querySelectorAll("#cleaningBox input").forEach((i) => {
       const l = i.closest("label"), b = l && l.querySelector("b");
       i.checked = p.cleaning.includes(((b || l).textContent || "").trim().toLowerCase());
@@ -2544,7 +2746,7 @@
   async function draftPrepPlan() {
     if (!(await ready({ llm: true, data: true }))) return;
     if (!cleaningKeys().length && !$("#prepInstructions").value.trim()) {
-      alert("Nothing to preprocess yet: choose standard cleaning in 3.3 or say what you want in 3.4. Is the data clean already? Then choose Ready to analyse in 3.1 and go to Step 4."); openChoices("#cleaningBox"); return; }
+      alert("Nothing to preprocess yet: choose standard cleaning in 4.3 or say what you want in 3.4. Is the data clean already? Then choose Ready to analyse in 4.1 and go to Step 5."); openChoices("#cleaningBox"); return; }
     $("#prepPlanBtn").disabled = true; setNote($("#prepPlanNote"), "");
     try {
       const { job_id } = await api("/prep/plan", settings(S.profile.profile_id));
@@ -2564,16 +2766,16 @@
     S.prepApproved = prep;
     const lang = radio("prepLanguage");
     const closed = S.profile.datasets.filter((x) => !x.error && x.languages && !x.languages.includes(lang)).map((x) => x.file);
-    if (closed.length) { alert(`${LANG_NAME[lang]} cannot open ${closed.join(", ")} directly. Choose Python in 3.2: the preprocessed data is a CSV file, so Step 4 can still use any language.`); return; }
+    if (closed.length) { alert(`${LANG_NAME[lang]} cannot open ${closed.join(", ")} directly. Choose Python in 4.2: the preprocessed data is a CSV file, so Step 5 can still use any language.`); return; }
     const reuse = $("#overwrite").checked && S.prepGen && !S.prepGen.skipped ? S.prepGen.run_dir : "";   // overwrite: same folder
     S.prepGen = null; S.prep = null; resetPrepared();
     $("#pgenWait").hidden = true;
     startJob("pgen", "/prep/generate", Object.assign(settings(S.profile.profile_id), { prep_language: lang, stata_path: prepStata(), prep, reuse_dir: reuse,
-      prompt_override: S.prepOverrides.prepare || null,   // 3.5: the full prompt as you edited it
+      prompt_override: S.prepOverrides.prepare || null,   // 4.5: the full prompt as you edited it
       analysis_name: $("#analysisName").value.trim(), info: collectInfo(), max_attempts: triesPerError() }));
   }
-  function resetPrepared() {   // a new preparation: Steps 4 and 5 start again from it
-    done(3, false); done(4, false); done(5, false); done(6, false);
+  function resetPrepared() {   // a new preparation: Steps 5 and 6 start again from it
+    done(4, false); done(5, false); done(6, false); done(7, false);
     $("#prepApplyBtn").disabled = !S.prepGen; $("#prepCard").hidden = true;
     $("#previewDataBtn").disabled = true; $("#downloadDataBtn").disabled = true; $("#dataPreview").hidden = $("#dataFind").hidden = true;
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true;
@@ -2585,7 +2787,7 @@
     $("#pgenTitle").textContent = r.failed ? "The preprocessing code stops with an error" : r.tested ? "Preprocessing code ready" : "SPSS syntax written (not tested)";
     $("#pgenStage").textContent = `${LANG_NAME[r.language]} · ${r.attempts} attempt(s) · saved in ${r.run_dir}`;
     $("#pgenProgress").firstElementChild.style.width = "100%";
-    $("#pgenResult").innerHTML = `<div class="result-actions"><button type="button" class="btn-download" data-download="${esc(r.script)}">Download the preprocessing code</button></div>` + (r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 4 (A cleaned file I already have).</div>');
+    $("#pgenResult").innerHTML = `<div class="result-actions"><button type="button" class="btn-download" data-download="${esc(r.script)}">Download the preprocessing code</button></div>` + (r.tested ? "" : '<div class="note is-warn">SPSS Statistics was not found on this computer, so LASDA could not run this syntax. Run prepare_data.sps in SPSS yourself, then choose the file it saved in Step 5 (A cleaned file I already have).</div>');
     if (r.failed) { $("#pgenResult").innerHTML = errorBox(r.failed); fixButton($("#pgenResult"), "pgfix", "prep"); }
     if (r.prep && $("#prepPlanEditor").hidden) renderPrepPlan(r.prep);
     $("#prepCode").value = r.code; $("#prepCodeBox").hidden = false;
@@ -2593,7 +2795,7 @@
   }
   function applyPrep() {
     if (!S.prepGen) return;
-    S.prep = null; done(3, false);
+    S.prep = null; done(4, false);
     startJob("prep", "/prep/apply", { run_dir: S.prepGen.run_dir, code: $("#prepCode").value });
   }
   async function useAsIs(files) {
@@ -2629,7 +2831,7 @@
       <div class="result-actions">
         <button type="button" data-open="${esc(r.script)}">Open the preprocessing code</button>
       </div>
-      <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: View or Download Preprocessed Data above; ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) is in ${esc(r.run_dir)}. Otherwise go on to Step 4.</p>`;
+      <p class="hint" style="margin-top:10px">Only needed clean, reshaped data? You are done: View or Download Preprocessed Data above; ${esc(r.script.split(/[\\/]/).pop())} (which rebuilds it from your files) is in ${esc(r.run_dir)}. Otherwise go on to Step 5.</p>`;
     $("#dataPreview").hidden = $("#dataFind").hidden = true; $("#previewDataBtn").textContent = "View Preprocessed Data";
     $("#previewDataBtn").disabled = false; $("#downloadDataBtn").disabled = false;
     $("#previewDataBtn").onclick = () => {
@@ -2641,10 +2843,10 @@
     };
     $("#downloadDataBtn").onclick = () => downloadFile(r.data, base + "_preprocessed_data.csv");
     if (r.skipped) $("#prepApplyBtn").disabled = !S.prepGen;
-    done(3, true); unlock(4); checkLanguage("language", "analysis");
+    done(4, true); unlock(5); checkLanguage("language", "analysis");
     warm(writerConfig());   // the interpretation model drafts the analysis plan next
   }
-  // "Fix this error" (3.6, 3.7, 4.7): LASDA runs the code in the editor and the code model fixes only the line that fails
+  // "Fix this error" (4.6, 4.7, 5.7): LASDA runs the code in the editor and the code model fixes only the line that fails
   const FIX_HINT = "Only the line that failed goes to the code model; the rest of the code stays as it is.";
   const errorBox = (text) => `<div class="note is-error error-box" role="alert"><b>What went wrong</b><pre>${esc(text)}</pre></div>`;
   function fixButton(box, kind, stage) {
@@ -2669,7 +2871,7 @@
     $(`#${c}Result`).innerHTML = errorBox(r.failed); fixButton($(`#${c}Result`), kind, prep ? "prep" : "analysis");
   }
 
-  // ---------- Step 4 ----------
+  // ---------- Step 5 ----------
   function renderRunSummary() {
     const cfg = llmConfig(), w = writerConfig();
     $("#runSummary").innerHTML = `<b>Code model:</b> ${esc(cfg.model)} (${cfg.provider === "ollama" ? "local" : esc(cfg.provider) + " API"}) · <b>Interpretation model:</b> ${esc(w.model)} · <b>Language:</b> ${esc(LANG_NAME[radio("language")])} · <b>Robustness checks:</b> ${robustnessKeys().length} · <b>Analyses:</b> ${S.plan.hypotheses.concat(S.plan.descriptive || [], S.plan.explore || [], S.plan.predictive || []).filter((x) => x.enabled !== false).map((x) => esc(x.id)).join(", ")}`;
@@ -2681,16 +2883,17 @@
   }
   // One follower for every long job: progress bar, step list, live log, stop. card = the DOM prefix it shows in.
   const JOB_UI = {
-    pgen: { card: "pgen", step: 3, title: "Writing the preprocessing code", stopped: "Stopped", failedTitle: "The preprocessing code could not be written", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
-    prep: { card: "prep", step: 3, title: "Preprocessing the data", stopped: "Preprocessing stopped", failedTitle: "The data could not be preprocessed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
-    pfix: { card: "prep", step: 3, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
-    pgfix: { card: "pgen", step: 3, title: "Fixing the error", stopped: "Stopped", failedTitle: "The error could not be fixed", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
-    gfix: { card: "gen", step: 4, title: "Fixing the error", stopped: "Stopped", failedTitle: "That part could not be fixed", btn: "#genBtn", stop: "#genStopBtn" },
-    gen: { card: "gen", step: 4, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
-    apply: { card: "apply", step: 4, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
-    afix: { card: "apply", step: 4, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
-    run: { card: "run", step: 5, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
-    dbuild: { card: "dash", step: 6, title: "Building the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not be built", btn: "#dashBuildBtn", stop: "#dashStopBtn" },
+    pgen: { card: "pgen", step: 4, title: "Writing the preprocessing code", stopped: "Stopped", failedTitle: "The preprocessing code could not be written", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
+    prep: { card: "prep", step: 4, title: "Preprocessing the data", stopped: "Preprocessing stopped", failedTitle: "The data could not be preprocessed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
+    pfix: { card: "prep", step: 4, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#prepApplyBtn", stop: "#prepStopBtn" },
+    pgfix: { card: "pgen", step: 4, title: "Fixing the error", stopped: "Stopped", failedTitle: "The error could not be fixed", btn: "#prepGenBtn", stop: "#prepGenStopBtn" },
+    gfix: { card: "gen", step: 5, title: "Fixing the error", stopped: "Stopped", failedTitle: "That part could not be fixed", btn: "#genBtn", stop: "#genStopBtn" },
+    gen: { card: "gen", step: 5, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
+    apply: { card: "apply", step: 5, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
+    afix: { card: "apply", step: 5, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
+    extract: { card: "extract", step: 2, title: "Getting the data from Google Trends", stopped: "Stopped: what was saved is kept", failedTitle: "The data could not all be extracted", btn: "#extractRunBtn", stop: "#extractStopBtn" },
+    run: { card: "run", step: 6, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
+    dbuild: { card: "dash", step: 7, title: "Building the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not be built", btn: "#dashBuildBtn", stop: "#dashStopBtn" },
   };
   async function followJob(kind, job_id, t0) {
     const ui = JOB_UI[kind], c = ui.card, card = $(`#${c}Card`);
@@ -2704,8 +2907,9 @@
       d = await pollJob(job_id, (j, lines) => {
         const run = (j.steps || []).find((x) => x.status === "running");
         if (run && !started[run.id]) started[run.id] = Date.now();
-        const slow = run && (Date.now() - started[run.id]) / 1000 > (llmConfig().provider === "ollama" ? 240 : 120);
-        $(`#${c}Stage`).textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s` +
+        const slow = kind !== "extract" && run && (Date.now() - started[run.id]) / 1000 > (llmConfig().provider === "ollama" ? 240 : 120);
+        const took = Math.round((Date.now() - t0) / 1000);
+        $(`#${c}Stage`).textContent = `${j.stage} · ${took < 120 ? took + " s" : Math.round(took / 60) + " min"}` +
           (slow ? " · This step is taking longer than usual. You can stop and try again, or choose a stronger model in Step 1." : "");
         $(`#${c}Progress`).firstElementChild.style.width = Math.round((j.progress || 0.03) * 100) + "%";
         renderSteps($(`#${c}Steps`), j.steps);
@@ -2724,7 +2928,7 @@
     $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
-      ({ pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dbuild: renderDashBuilt,
+      ({ extract: renderExtracted, pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dbuild: renderDashBuilt,
          pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r), gfix: renderSectionFixed,
          pgfix: (r) => renderPrepCode({ ...(S.prepGen || {}), ...r }) })[kind](d.result);
     } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind);
@@ -2761,11 +2965,11 @@
     const again = !!S.gen;
     S.gen = null; S.applied = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true; $("#applyCard").hidden = true;
     $("#viewResultsBtn").disabled = true; $("#downloadResultsBtn").disabled = true; $("#resultsView").hidden = true;
-    done(4, false); done(6, false);
+    done(5, false); done(7, false);
     startJob("gen", "/analysis/generate", Object.assign(settings(), { plan: S.plan, max_attempts: triesPerError(),
       run_dir: S.prep.run_dir, approved_at: S.approvedAt, hypotheses: S.brief.hypotheses, instructions: $("#instructions").value,
       instruction: $("#refinedText").value,   // the approved refined instruction: what the code model follows
-      prompt_overrides: S.codeOverrides,   // 4.5: full prompts you edited, part by part
+      prompt_overrides: S.codeOverrides,   // 5.5: full prompts you edited, part by part
       new_folder: again && !$("#overwrite").checked,   // "Overwrite outputs" off: every new generation keeps its own folder
       analysis_name: $("#analysisName").value.trim(), info: collectInfo() }));
   }
@@ -2807,7 +3011,7 @@
       startJob("gfix", "/analysis/fix-section", { llm: llmConfig(), run_dir: S.gen.run_dir, key: b.dataset.fixSection,
         code: $("#analysisCode").value, note, max_attempts: triesPerError() });
     });
-    warm(writerConfig());   // the interpretation model writes the report in Step 5
+    warm(writerConfig());   // the interpretation model writes the report in Step 6
   }
   function renderSectionFixed(r) {   // one part fixed: the editor gets the new code, the list shows the part as working
     const sections = S.gen.sections.map((x) => (x.key === r.key ? { ...x, ...r.section, plan_check: x.plan_check } : x));
@@ -2817,7 +3021,7 @@
   }
   function applyAnalysis() {
     if (!S.gen) return;
-    S.applied = null; done(4, false);
+    S.applied = null; done(5, false);
     startJob("apply", "/analysis/apply", { run_dir: S.gen.run_dir, code: $("#analysisCode").value, writer: radio("mode") === "cloud" ? writerConfig() : null });
   }
   const fmt = (x, p) => x == null ? "" : p ? (x < 0.001 ? "< 0.001" : x.toFixed(3)) : Number.isInteger(x) ? String(x) : Math.abs(x) >= 0.001 ? x.toFixed(3) : x.toExponential(2);
@@ -2840,7 +3044,7 @@
       ${concerns.length ? `<div class="note is-warn"><b>LASDA's checks flagged:</b>${bullets(concerns)}</div>` : ""}
       <div class="result-actions">
         <button type="button" data-reveal="${esc(r.results_dir)}">Show the results folder</button>
-        <button type="button" id="toReportBtn">Next: the report (Step 5)</button>
+        <button type="button" id="toReportBtn">Next: the report (Step 6)</button>
       </div>`;
     $("#viewResultsBtn").disabled = false;
     $("#viewResultsBtn").onclick = () => {
@@ -2850,12 +3054,12 @@
     const base = $("#analysisName").value.trim().replace(/\W+/g, "_") || "LASDA";
     $("#downloadResultsBtn").disabled = !(r.results_xlsx || r.results_dir);
     $("#downloadResultsBtn").onclick = () => r.results_xlsx ? downloadFile(r.results_xlsx, base + "_results.xlsx") : openPath(r.results_dir, true);
-    if (r.code_zip) {   // 4.6's code download gets the code exactly as it ran
+    if (r.code_zip) {   // 5.6's code download gets the code exactly as it ran
       S.gen.code_zip = r.code_zip;
       const dl = document.querySelector("#genResult [data-download]"); if (dl) dl.dataset.download = r.code_zip;
     }
-    $("#toReportBtn").onclick = () => go(5);
-    done(4, true); refreshDataChoices();
+    $("#toReportBtn").onclick = () => go(6);
+    done(5, true); refreshDataChoices();
   }
   // ---------- Continue the last analysis after a reload (its state is read from its folder; nothing runs again) ----------
   async function offerResume() {
@@ -2872,20 +3076,20 @@
     $("#resumeBtn").onclick = () => { box.hidden = true; resumeFrom(r); };
   }
   function resumeFrom(r) {
-    if (r.prep_gen) { unlock(3); openPrepFlow(); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
-    if (r.prep) { unlock(3); $("#prepCard").hidden = false; renderPrepared(r.prep); }
+    if (r.prep_gen) { unlock(4); openPrepFlow(); $("#pgenCard").hidden = false; renderPrepCode(r.prep_gen); }
+    if (r.prep) { unlock(4); $("#prepCard").hidden = false; renderPrepared(r.prep); }
     if (r.plan && r.plan.hypotheses) {
-      unlock(4); S.plan = r.plan; S.brief = { hypotheses: (r.brief || {}).hypotheses || "", instructions: (r.brief || {}).instructions || "" };
+      unlock(5); S.plan = r.plan; S.brief = { hypotheses: (r.brief || {}).hypotheses || "", instructions: (r.brief || {}).instructions || "" };
       S.approvedAt = (r.brief || {}).approved_at || null; renderPlan(r.plan, [], r.instruction ? { keepText: r.instruction } : null); if (S.approvedAt) { renderRunSummary(); $("#genBtn").disabled = false; }
     }
     if (r.gen) { $("#genCard").hidden = false; renderGenerated(r.gen); }
     if (r.applied) { $("#applyCard").hidden = false; renderApplied(r.applied); }
-    const last = r.applied ? 5 : r.prep ? 4 : 3;   // with results: Visualise (5) and Report (6) are next
+    const last = r.applied ? 6 : r.prep ? 5 : 4;   // with results the report (6) is next
     go(last);
     if (!S.validated) setNote($("#langNote"), "Validate the LLM setup in Step 1 before writing new code; everything already made is shown below.", "progress");
   }
 
-  // ---------- Step 6: interactive dashboard (plan -> approve -> dashboard.py -> dashboard.html) ----------
+  // ---------- Step 7: interactive dashboard (plan -> approve -> dashboard.py -> dashboard.html) ----------
   const DASH_TYPES = ["bar", "line", "scatter", "histogram", "box", "pie", "heatmap", "table"];
   const DASH_AGGS = ["count", "sum", "mean", "median", "min", "max"];
   function dashChartCard(c) {
@@ -2953,7 +3157,7 @@
   }
   async function approveDashPlan() {
     if (!S.dashRun && planChoice()) S.dashRun = await dataFor(planChoice());   // a loaded config: the data is made ready now
-    if (!S.dashRun) { alert("Draft the dashboard plan first (6.2)."); return; }
+    if (!S.dashRun) { alert("Draft the dashboard plan first (7.2)."); return; }
     try {
       const r = await api("/dashboard/generate", { run_dir: S.dashRun, plan: readDashPlan(), instruction: $("#dashInstruction").value });
       renderDashPlan({ plan: r.plan, warnings: r.warnings });
@@ -2976,9 +3180,9 @@
     $("#dashProgress").firstElementChild.style.width = "100%";
     $("#dashResult").innerHTML = "";
     $("#dashViewBtn").disabled = false; $("#dashDownloadBtn").disabled = false;
-    done(6, true);
+    done(7, true);
   }
-  // Step 5: the report (following the researcher's template, if one is given)
+  // Step 6: the report (following the researcher's template, if one is given)
   function showTemplate() {
     const t = S.template;
     $("#templateClearBtn").hidden = !t;
@@ -2992,7 +3196,7 @@
     showTemplate();
   }
   function runReport(folder) {
-    done(5, false);
+    done(6, false);
     startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value, template: S.template || null });
   }
   async function interpretOwn() {
@@ -3020,7 +3224,7 @@
   function renderResult(r) {
     $("#runCard").className = "status-card is-success";
     $("#runTitle").textContent = "Report and replication package ready";
-    done(5, true);
+    done(6, true);
     $("#runStage").textContent = `Saved in ${r.run_dir}`;
     $("#runProgress").firstElementChild.style.width = "100%";
     const warn = r.unverified_numbers.length ? `<div class="note is-warn">${r.unverified_numbers.length} number(s) in the report text could not be matched to a computed result and are highlighted in yellow in the report: ${esc(r.unverified_numbers.join(", "))}.</div>` : "";
@@ -3047,7 +3251,7 @@
   function applyLanguage() {
     $("#stataBox").hidden = radio("language") !== "stata"; $("#prepStataBox").hidden = radio("prepLanguage") !== "stata";
   }
-  // Is the chosen language ready on this computer? (Step 3: the preprocessing language; Step 4: the analysis language)
+  // Is the chosen language ready on this computer? (Step 4: the preprocessing language; Step 5: the analysis language)
   async function checkLanguage(name, stage) {
     const note = $(name === "prepLanguage" ? "#prepLangNote" : "#langNote");
     const lang = radio(name);
@@ -3065,7 +3269,7 @@
       if (S.prepGen && !S.prepGen.skipped) setNote($("#prepLangNote"), "You changed the language: generate the preprocessing code again.", "warn");
     } else {
       checkLanguage("language", "analysis");
-      if (S.gen) { S.gen = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true; done(4, false);
+      if (S.gen) { S.gen = null; $("#applyBtn").disabled = true; $("#analysisCodeBox").hidden = true; done(5, false);
         setNote($("#langNote"), `You changed the language: approve the plan again to write the code in ${LANG_NAME[radio("language")]}.`, "warn");
         S.approvedAt = null; }
     }
@@ -3076,7 +3280,7 @@
     if (saved.prepLanguage) setRadio("prepLanguage", saved.prepLanguage);
     if (saved.overwrite === false) $("#overwrite").checked = false;
     if (saved.provider) $("#cloudProvider").value = saved.provider;
-    ["analysisName", "stataPath", "prepStataPath", "folder", "hypotheses", "instructions", "analysisInstructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
+    ["analysisName", "stataPath", "prepStataPath", "folder", "extractFolder", "hypotheses", "instructions", "analysisInstructions", "prepInstructions", "seed", "maxAttempts"].forEach((k) => { if (saved[k] != null) $("#" + k).value = saved[k]; });
     $("#maxAttempts3").value = $("#maxAttempts").value;
     if (saved.alpha) $("#alpha").value = saved.alpha;
     $("#useLibrary").checked = saved.useLibrary !== false;
@@ -3112,7 +3316,7 @@
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t) return;
-    if (t.dataset.fix === "stata") { go(4); $("#stataPath").focus({ preventScroll: true }); }
+    if (t.dataset.fix === "stata") { go(5); $("#stataPath").focus({ preventScroll: true }); }
     if (t.dataset.open) openPath(t.dataset.open, false);
     if (t.dataset.reveal) openPath(t.dataset.reveal, true);
     if (t.dataset.download) window.open(HELPER + "/download?path=" + encodeURIComponent(t.dataset.download), "_blank");
@@ -3121,6 +3325,18 @@
   document.addEventListener("click", (e) => { if (e.target.id === "refreshModels") { e.preventDefault(); refreshLocalModels(true); } });
   $("#validateBtn").onclick = validate;
   $("#browseBtn").onclick = browse;
+  // Step 2
+  $("#extractBrowseBtn").onclick = browseExtractFolder;
+  ["paste", "change"].forEach((t) => $("#extractFolder").addEventListener(t, () => setTimeout(extractFolderFiles)));
+  $("#extractFolder").addEventListener("keydown", (e) => { if (e.key === "Enter") extractFolderFiles(); });
+  $("#trendFile").addEventListener("change", trendColumns);
+  $("#trendColumn").addEventListener("change", trendFromColumn);
+  $("#trendTerms").addEventListener("input", countTerms);
+  ["trendGeo", "trendStart", "trendEnd", "trendSearch", "trendScale", "trendAnchor"].forEach((id) => $("#" + id).addEventListener("input", showTrendSettings));
+  ["trendSearch", "trendScale"].forEach((id) => $("#" + id).addEventListener("change", showTrendSettings));
+  $("#trendPlanBtn").onclick = refineTrends;
+  $("#trendCodeBtn").onclick = writeTrendCode;
+  $("#extractRunBtn").onclick = runTrends;
   // A typed or pasted folder path is read at once: on paste, Enter, or leaving the box (each folder once)
   const scanTyped = () => { const f = $("#folder").value.trim(); if (f && f !== S.scanned) { S.scanned = f; scan(); } };
   $("#folder").addEventListener("paste", () => setTimeout(scanTyped));
@@ -3154,7 +3370,7 @@
   $("#applyBtn").onclick = applyAnalysis;
   $("#runBtn").onclick = () => {
     const folder = (S.applied && S.applied.run_dir) || (S.gen && S.gen.run_dir);
-    if (!folder || !S.applied) { alert("Produce the results in Step 4 first, or use a results folder."); return; }
+    if (!folder || !S.applied) { alert("Produce the results in Step 5 first, or use a results folder."); return; }
     runReport(folder);
   };
   $("#ownResultsBtn").onclick = interpretOwn;
@@ -3170,7 +3386,7 @@
   $("#templateFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadTemplate2(f); };
   $("#templateClearBtn").onclick = () => { S.template = null; showTemplate(); };
   // One Stop button per card: it stops whichever job is showing there
-  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"]]) {
+  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"], ["extract", "#extractStopBtn"]]) {
     $(stop).onclick = () => {
       const kind = Object.keys(S.jobs).find((k) => S.jobs[k] && JOB_UI[k].card === card);
       if (!kind || !confirm("Stop this step?")) return;
@@ -3317,7 +3533,7 @@
     invalidate(); updateNamePreview(); persist();
     $("#dashInstruction").value = c.dash_instruction || "";
     S.template = c.report_template || null; showTemplate();
-    const edited = { ...(c.edited_prompts || {}) };   // the full code prompts you edited (3.5, 4.5)
+    const edited = { ...(c.edited_prompts || {}) };   // the full code prompts you edited (4.5, 5.5)
     S.prepOverrides = edited.prepare ? { prepare: edited.prepare } : {}; delete edited.prepare; S.codeOverrides = edited;
     $("#prepPromptEdited").hidden = !S.prepOverrides.prepare; $("#codePromptEdited").hidden = !Object.keys(edited).length;
     if (["ready", "prep"].includes(c.data_ready)) $("#dataReady").value = c.data_ready; else S.wantData = c.data_ready || "";
@@ -3329,7 +3545,7 @@
     }
     if (c.prep_instruction || (c.prep && (c.prep.steps || []).length)) {
       const p = c.prep_instruction ? parsePrepText(c.prep_instruction) : c.prep;
-      p.steps = p.steps.filter((x) => !/^standard cleaning:/i.test(x)); p.corrections = c.prep_corrections || [];   // the 3.3 boxes say it
+      p.steps = p.steps.filter((x) => !/^standard cleaning:/i.test(x)); p.corrections = c.prep_corrections || [];   // the 4.3 boxes say it
       renderPrepPlan(p); openPrepFlow();
       if (c.prep_instruction) { $("#prepRefined").value = c.prep_instruction; fitBox($("#prepRefined")); }
       if (c.data_ready === "ready") $("#dataReady").value = "ready";
@@ -3509,7 +3725,7 @@
   }
   $("#chatButton").onclick = () => chatOpen(true);
   $("#chatBubble").onclick = () => chatOpen(true);
-  // Bunny's moods: every 4.5 seconds a new mood and greeting while the chat is minimised; it looks things up while
+  // Bunny's moods: every 5.5 seconds a new mood and greeting while the chat is minimised; it looks things up while
   // answering, celebrates an answer that is ready, sweats when an error is showing and naps after 2 idle minutes
   const BUNNY_MOODS = [["hello", "Hi, I'm Bunny!"], ["cool", "Too cool for errors"], ["think", "Got a question?"],
     ["carrot", "Snack break! Need a hand?"], ["wink", "Psst… I know LASDA inside out"], ["analyse", "Analyse mode: on"]];

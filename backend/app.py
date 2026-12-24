@@ -1,6 +1,7 @@
 """LASDA Helper: the local app the LASDA page talks to. It checks the setup, reads the data folder, talks to the
 model, runs the analysis code and writes the report. Run from source with:  python app.py  (or --no-gui)."""
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -16,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, assistant, codegen, combine, components, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -342,7 +343,7 @@ def llm_test(body: LLMBody):
         _fail(e)
 
 
-# ---------- Step 2: data ----------
+# ---------- Step 3: data ----------
 
 @app.post("/browse-folder", dependencies=guard)
 def browse_folder():
@@ -367,6 +368,83 @@ def browse_folder():
         _fail(f"Could not open a folder picker ({e}). Paste the folder path instead.")
     path = r.stdout.strip()
     return {"path": path.rstrip("/\\") if path else None}
+
+
+# ---------- Step 3: extract data (Google Trends) ----------
+
+class TermsRequest(BaseModel):
+    folder: str
+    file: str
+    column: str = ""
+
+
+@app.post("/extract/terms", dependencies=guard)
+def extract_terms(req: TermsRequest):
+    """2.2: the columns of a file, and the search terms in one of them."""
+    try:
+        return extract.terms_from_file(req.folder, req.file, req.column)
+    except Exception as e:
+        _fail(e)
+
+
+class TrendsPlanRequest(BaseModel):
+    llm: LLMBody
+    writer: LLMBody | None = None
+    words: str = ""
+    terms: list[str] = []
+
+
+@app.post("/extract/trends/plan", dependencies=guard)
+def extract_trends_plan(req: TrendsPlanRequest):
+    """2.3 Refine: the settings from the researcher's words (the interpretation model, checked by fixed rules)."""
+    try:
+        cfg = _writer(req, llm.LLMConfig.from_dict(req.llm.model_dump()))
+    except Exception as e:
+        _fail(e)
+    if not extract.clean_terms(req.terms):
+        _fail("Give the search terms first (2.2): type them, one per line, or take a column of a file.")
+    return {"job_id": start_job("plan", extract.plan, cfg, req.words, req.terms).id}
+
+
+class TrendsCodeRequest(BaseModel):
+    settings: dict
+    terms: list[str]
+    folder: str
+
+
+@app.post("/extract/trends/code", dependencies=guard)
+def extract_trends_code(req: TrendsCodeRequest):
+    """2.5: the script for the approved settings, and how long it will take."""
+    terms = extract.clean_terms(req.terms)
+    if not terms:
+        _fail("Give the search terms first (2.2).")
+    try:
+        extract.folder_ok(req.folder)
+    except Exception as e:
+        _fail(e)
+    s, notes = extract.settle(req.settings, "", terms) if not req.settings.get("start") else (req.settings, [])
+    name = extract.name_for("")
+    return {"name": name, "code": extract.code(s, terms, name), "notes": notes, **extract.timing(s, len(terms))}
+
+
+class TrendsRunRequest(BaseModel):
+    folder: str
+    name: str
+    code: str
+
+
+@app.post("/extract/trends/run", dependencies=guard)
+def extract_trends_run(req: TrendsRunRequest):
+    """2.6: run the extraction (a long run is fine; a stopped one goes on where it ended when run again)."""
+    if not re.fullmatch(r"[\w-]{1,80}", req.name):
+        _fail("That is not a name LASDA made.")
+
+    def run(job):
+        r = extract.run(job, req.folder, req.name, req.code)
+        OPENABLE.update({r["folder"], r["data"], r["terms_file"], r["script"]})
+        return r
+
+    return {"job_id": start_job("run", run).id}
 
 
 class ScanRequest(BaseModel):
@@ -407,7 +485,7 @@ class RowsRequest(BaseModel):
 
 @app.post("/data/rows", dependencies=guard)
 def data_rows(req: RowsRequest):
-    """Step 2 Data view: the first rows of one loaded file, with the clean column names."""
+    """Step 3 Data view: the first rows of one loaded file, with the clean column names."""
     prof = _profile(req.profile_id)
     d = next((x for x in prof["datasets"] if x["file"] == req.file and not x.get("error")), None)
     if d is None:
@@ -420,7 +498,7 @@ def data_rows(req: RowsRequest):
             "rows": rows, "total_rows": d.get("rows")}
 
 
-# ---------- Steps 3 and 4: plan and run ----------
+# ---------- Steps 4 and 5: plan and run ----------
 
 class AnalysisSettings(BaseModel):
     llm: LLMBody                     # the code model
@@ -428,29 +506,29 @@ class AnalysisSettings(BaseModel):
     profile_id: str
     language: str = "python"
     hypotheses: str = ""
-    instructions: str = ""           # Step 5: report instructions (for the interpretation model)
-    analysis_instructions: str = ""  # 4.4: the researcher's instruction for the analysis, in their own words
-    instruction: str = ""            # 4.5: the refined instruction as approved (and maybe edited): what the code follows
-    from_text: bool = False          # 4.5: the researcher edited the refined instruction; plan exactly from that text
+    instructions: str = ""           # Step 6: report instructions (for the interpretation model)
+    analysis_instructions: str = ""  # 5.4: the researcher's instruction for the analysis, in their own words
+    instruction: str = ""            # 5.5: the refined instruction as approved (and maybe edited): what the code follows
+    from_text: bool = False          # 5.5: the researcher edited the refined instruction; plan exactly from that text
     alpha: float = 0.05
     seed: int = 42
     include_samples: bool = True
     stata_path: str | None = None
     template: str | None = None      # the analysis prompt as the researcher edited it (None: the default)
-    prep_instructions: str = ""      # Step 3: how to combine and clean the files, in the researcher's words
+    prep_instructions: str = ""      # Step 4: how to combine and clean the files, in the researcher's words
     cleaning: list[str] = list(prompts.DEFAULT_CLEANING)
     insights: list[str] = ["descriptive", "diagnostic"]   # which kinds of insight the researcher asked for
     robustness: list[str] = list(prompts.DEFAULT_ROBUSTNESS)
-    charts: str = ""                 # 4.4: the charts the researcher wants, one per line
-    use_library: bool = True         # 4.4: LASDA's tested library writes what it can; off: the code model writes every part
-    data_dir: str = ""               # the analysis folder with the prepared data (several files: Step 4 works in it)
+    charts: str = ""                 # 5.4: the charts the researcher wants, one per line
+    use_library: bool = True         # 5.4: LASDA's tested library writes what it can; off: the code model writes every part
+    data_dir: str = ""               # the analysis folder with the prepared data (several files: Step 5 works in it)
 
     def run_language(self):
         """SPSS: the analysis runs in LASDA's Python library and LASDA adds an SPSS syntax file (analysis.sps)."""
         return "python" if self.language == "spss" else self.language
 
     def analysis_prompt(self):
-        if self.instruction.strip():   # approved in 4.5: the refined text plus LASDA's fixed rules
+        if self.instruction.strip():   # approved in 5.5: the refined text plus LASDA's fixed rules
             return prompts.approved_prompt(self.instruction, self.alpha, self.run_language())
         return prompts.fill_template(self.template, self.hypotheses, self.analysis_instructions, self.robustness, self.alpha,
                                      self.run_language(), self.charts)
@@ -483,7 +561,7 @@ def preview_prompt(req: PromptPreview):
 
 def _profile(pid):
     if pid not in PROFILES:
-        _fail("The data preview has expired (the helper restarted). Go back to Step 2 and load the data again.")
+        _fail("The data preview has expired (the helper restarted). Go back to Step 3 and load the data again.")
     return PROFILES[pid]
 
 
@@ -496,21 +574,21 @@ def _writer(req, cfg):
         _fail(e)
 
 
-# ---------- Step 3: prepare the data ----------
+# ---------- Step 4: prepare the data ----------
 
 class PrepGenerateRequest(AnalysisSettings):
     prep_language: str = "python"
     analysis_name: str = ""
     info: dict = {}
     max_attempts: int = 4
-    prep: dict | None = None         # the preparation plan the researcher approved (3.5)
-    prompt_override: dict | None = None   # 3.5: the full code prompt as the researcher edited it ({system, prompt})
+    prep: dict | None = None         # the preparation plan the researcher approved (4.5)
+    prompt_override: dict | None = None   # 4.5: the full code prompt as the researcher edited it ({system, prompt})
     reuse_dir: str = ""              # "Overwrite outputs" on: write into this analysis folder again
 
 
 @app.post("/prep/plan", dependencies=guard)
 def prep_plan(req: AnalysisSettings):
-    """3.4: draft the preparation plan from the researcher's words."""
+    """4.4: draft the preparation plan from the researcher's words."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -523,7 +601,7 @@ def prep_plan(req: AnalysisSettings):
 
 @app.post("/prep/generate", dependencies=guard)
 def prep_generate(req: PrepGenerateRequest):
-    """Step 3a: plan the preparation from the researcher's words and write + test the preparation code."""
+    """Step 4a: plan the preparation from the researcher's words and write + test the preparation code."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -557,7 +635,7 @@ class AsIsRequest(BaseModel):
 
 @app.post("/prep/as-is", dependencies=guard)
 def prep_as_is(req: AsIsRequest):
-    """Step 3 skipped: the chosen file is analysed as it is."""
+    """Step 4 skipped: the chosen file is analysed as it is."""
     prof = _profile(req.profile_id)
 
     def run(job):
@@ -571,7 +649,7 @@ def _lasda_dir(run_dir):
     """Only folders LASDA made: the page names them, LASDA writes code there and runs it."""
     p = Path(run_dir or "")
     if not run_dir or not (p / engine.PREP_DIR / "lasda_log" / "prepare.json").exists():
-        _fail("Unknown analysis folder. Generate the preprocessing code in Step 3 first.")
+        _fail("Unknown analysis folder. Generate the preprocessing code in Step 4 first.")
     return str(p)
 
 
@@ -592,7 +670,7 @@ class ApplyRequest(BaseModel):
 
 @app.post("/prep/apply", dependencies=guard)
 def prep_apply(req: ApplyRequest):
-    """Step 3b: run the preparation code from a clean start; the cleaned dataset and LASDA's checks of it."""
+    """Step 4b: run the preparation code from a clean start; the cleaned dataset and LASDA's checks of it."""
     run_dir = _lasda_dir(req.run_dir)
     return {"job_id": start_job("run", lambda job: _prepared(engine.apply_prep_code(job, run_dir, req.code))).id}
 
@@ -626,7 +704,7 @@ class FixSectionRequest(BaseModel):
 
 @app.post("/analysis/fix-section", dependencies=guard)
 def analysis_fix_section(req: FixSectionRequest):
-    """4.2 "Fix this part": repair one section of the analysis code; the rest stays as it is."""
+    """5.2 "Fix this part": repair one section of the analysis code; the rest stays as it is."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -646,7 +724,7 @@ class RepairRequest(BaseModel):
 
 @app.post("/code/repair", dependencies=guard)
 def code_repair(req: RepairRequest):
-    """"Fix this error" (3.6, 3.7, 4.7): the code in the editor is run and only the statement that fails is repaired."""
+    """"Fix this error" (4.6, 4.7, 5.7): the code in the editor is run and only the statement that fails is repaired."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -708,18 +786,18 @@ def check_plan(req: PlanCheckRequest):
 
 class RunRequest(AnalysisSettings):
     plan: dict
-    run_dir: str = ""                # the folder Step 3 prepared
+    run_dir: str = ""                # the folder Step 4 prepared
     max_attempts: int = 4
     new_folder: bool = False         # "Overwrite outputs" off: this generation gets its own folder
     approved_at: str | None = None   # when the researcher approved the plan (ISO time, from the page)
     analysis_name: str = ""
     info: dict = {}                  # the page's inputs for the Analysis Info file (no API key)
-    prompt_overrides: dict = {}      # 4.5: full code prompts the researcher edited, per part ({key: {system, prompt}})
+    prompt_overrides: dict = {}      # 5.5: full code prompts the researcher edited, per part ({key: {system, prompt}})
 
 
 @app.post("/prep/code-prompt", dependencies=guard)
 def prep_code_prompt(req: PrepGenerateRequest):
-    """3.5: the exact prompt the code model will get for the preprocessing code."""
+    """4.5: the exact prompt the code model will get for the preprocessing code."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -731,21 +809,21 @@ def prep_code_prompt(req: PrepGenerateRequest):
 
 @app.post("/analysis/code-prompts", dependencies=guard)
 def analysis_code_prompts(req: RunRequest):
-    """4.5: every prompt the code model will get for this plan and approved instruction."""
+    """5.5: every prompt the code model will get for this plan and approved instruction."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
         _fail(e)
     run_dir = Path(_lasda_dir(req.run_dir))
     if not engine.has_data(run_dir):
-        _fail("Prepare the data first (Step 3, or use the file as it is): the prompt starts with the code that loads it.")
+        _fail("Prepare the data first (Step 4, or use the file as it is): the prompt starts with the code that loads it.")
     return engine.analysis_code_prompts(cfg, _writer(req, cfg), engine.without_waiting(engine.normalize_plan(req.plan)), req.run_language(), run_dir,
                                         req.alpha, req.seed, req.analysis_prompt(), req.robustness, use_library=req.use_library)
 
 
 @app.post("/analysis/generate", dependencies=guard)
 def analysis_generate(req: RunRequest):
-    """Step 4a: write and test-run the analysis code, check it against the plan, and package it."""
+    """Step 5a: write and test-run the analysis code, check it against the plan, and package it."""
     try:
         cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
     except Exception as e:
@@ -753,7 +831,7 @@ def analysis_generate(req: RunRequest):
     run_dir = _lasda_dir(req.run_dir)
     plan = engine.without_waiting(engine.normalize_plan(req.plan))
     if req.language == "stata" and any(x.get("data") for x in plan["hypotheses"] + engine.plan_items(plan)):
-        _fail("With several data files, choose Python, R or SPSS in 4.2, or merge the files in Step 3 first.")
+        _fail("With several data files, choose Python, R or SPSS in 5.2, or merge the files in Step 4 first.")
     if not any(x.get("enabled", True) for x in plan["hypotheses"] + engine.plan_items(plan)):
         _fail("No analysis is included in the plan. Tick at least one item.")
     writer = _writer(req, cfg)
@@ -777,7 +855,7 @@ def analysis_generate(req: RunRequest):
 
 @app.post("/analysis/apply", dependencies=guard)
 def analysis_apply(req: ApplyRequest):
-    """Step 4b: run the analysis code from a clean start and store the results."""
+    """Step 5b: run the analysis code from a clean start and store the results."""
     run_dir = _lasda_dir(req.run_dir)
     coder = _writer(req, None) if req.writer and req.writer.api_key else None
 
@@ -796,11 +874,11 @@ class EarlierRequest(BaseModel):
 
 @app.post("/prep/earlier", dependencies=guard)
 def prep_earlier(req: EarlierRequest):
-    """Cleaned data from earlier LASDA analyses of this data folder (Step 4 can use them)."""
+    """Cleaned data from earlier LASDA analyses of this data folder (Step 5 can use them)."""
     return {"earlier": engine.earlier_prepared(req.folder)}
 
 
-# ---------- Step 6: interactive dashboard (build plan -> approve -> dashboard.py -> dashboard.html) ----------
+# ---------- Step 7: interactive dashboard (build plan -> approve -> dashboard.py -> dashboard.html) ----------
 
 class DashPlanRequest(BaseModel):
     llm: LLMBody
@@ -813,7 +891,7 @@ class DashPlanRequest(BaseModel):
 
 @app.post("/dashboard/plan", dependencies=guard)
 def dashboard_plan(req: DashPlanRequest):
-    """6.2 -> 6.3: the model drafts the build plan from the instruction (the interpretation model, like the other plans)."""
+    """7.2 -> 7.3: the model drafts the build plan from the instruction (the interpretation model, like the other plans)."""
     try:
         cfg = _writer(req, llm.LLMConfig.from_dict(req.llm.model_dump()))
     except Exception as e:
@@ -830,7 +908,7 @@ class DashCodeRequest(BaseModel):
 
 @app.post("/dashboard/generate", dependencies=guard)
 def dashboard_generate(req: DashCodeRequest):
-    """6.4: dashboard.py from the approved plan (checked against the data first)."""
+    """7.4: dashboard.py from the approved plan (checked against the data first)."""
     run_dir = _lasda_dir(req.run_dir)
     plan, warnings = dashboard.check_plan(run_dir, req.plan)
     script = dashboard.write_code(run_dir, plan, req.instruction)
@@ -840,7 +918,7 @@ def dashboard_generate(req: DashCodeRequest):
 
 @app.post("/dashboard/build", dependencies=guard)
 def dashboard_build(req: ApplyRequest):
-    """6.5: run dashboard.py (as written or edited) -> dashboard.html."""
+    """7.5: run dashboard.py (as written or edited) -> dashboard.html."""
     run_dir = _lasda_dir(req.run_dir)
 
     def run(job):
@@ -902,15 +980,15 @@ def assistant_ask(req: AskRequest):
 
 class ReportRequest(BaseModel):
     writer: LLMBody
-    folder: str                      # the analysis folder from Step 4, or one where the user ran the code themselves
+    folder: str                      # the analysis folder from Step 5, or one where the user ran the code themselves
     run_code: bool = False           # True: run the analysis script from a clean start first
-    instructions: str | None = None  # report instructions for the interpretation model (Step 5)
+    instructions: str | None = None  # report instructions for the interpretation model (Step 6)
     template: dict | None = None     # the structure of the researcher's report template (headings + example text)
 
 
 @app.post("/analysis/report", dependencies=guard)
 def analysis_report(req: ReportRequest):
-    """Step 5: read the results, let the interpretation model review and interpret them, and write the report."""
+    """Step 6: read the results, let the interpretation model review and interpret them, and write the report."""
     try:
         writer = llm.LLMConfig.from_dict(req.writer.model_dump())
     except Exception as e:

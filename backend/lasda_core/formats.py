@@ -16,7 +16,7 @@ JSON = (".json", ".jsonl", ".ndjson")
 ARROW = (".parquet", ".feather")
 PYTHON_ONLY = JSON + ARROW + (".ods",)
 
-# Stata and SPSS read what their own import commands read directly; the other formats go through Python or R in Step 3
+# Stata and SPSS read what their own import commands read directly; the other formats go through Python or R in Step 4
 SUPPORTED = {
     "python": {*TEXT, *EXCEL, *SPSS, *R_DATA, *PYTHON_ONLY, ".dta", ".por", ".sas7bdat", ".xpt"},
     "r": {*TEXT, *EXCEL, *SPSS, *R_DATA, ".dta", ".por", ".sas7bdat", ".xpt"},

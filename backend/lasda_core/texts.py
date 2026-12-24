@@ -1,10 +1,10 @@
-"""Text analysis in Step 4 (themes, sentiment, coding of open answers): when the researcher asks for it, which column,
+"""Text analysis in Step 5 (themes, sentiment, coding of open answers): when the researcher asks for it, which column,
 which method. Rules, no model: small models forget the method or invent themes, so what the researcher wrote decides.
 
 Methods: "llm" (a language model on this computer drafts a codebook and codes every text), "classifier" (a RoBERTa model),
 "topics" (word patterns) run through LASDA's tested library (lasda_text); "custom" is anything else the researcher names
 (BERTopic, VADER, word clouds, ...): the code model writes it. The language model is the interpretation model chosen in Step 1:
-local, the texts stay on the computer; cloud, they are sent to that provider, and the refined instruction (4.5) says so."""
+local, the texts stay on the computer; cloud, they are sent to that provider, and the refined instruction (5.5) says so."""
 import re
 
 from . import llm

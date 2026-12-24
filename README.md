@@ -13,9 +13,10 @@ SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves
    offline, private; install a model in the helper app's LLM Models) or **Cloud** (paste your API key), then click
    **Validate setup**. If a model can think before it answers, a small **Thinking** slider under it turns that off or on, or
    sets how much (models without this setting show no slider).
-3. Step 2: name the analysis, point LASDA at the folder with your data, preview the files and tick the ones to use;
+   No data file yet? Step 2 extracts it for you (Google Trends now; a web page next).
+3. Step 3: name the analysis, point LASDA at the folder with your data, preview the files and tick the ones to use;
    write your hypotheses or questions and tick the insights you need.
-4. Steps 3 to 6: preprocess the data (or use it as it is), approve the analysis plan and run it, write the report,
+4. Steps 4 to 7: preprocess the data (or use it as it is), approve the analysis plan and run it, write the report,
    and build an interactive dashboard. Each step's **?** explains its options.
 5. Stuck? Click **Bunny**, the rabbit at the bottom right of the page: LASDA's help chat answers from LASDA's own
    guide and code.
@@ -33,29 +34,36 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    (refines your instructions, writes and fixes the code, codes texts, writes the report). **Cloud:** a **code model** (writes and
    fixes code) and an **interpretation model** (plans, reviews and interprets). A model never changes approved code; it only flags
    problems. Click Validate setup.
-2. **Data & hypotheses.** 2.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
+2. **Extract data** (optional). For data you cannot download yourself. Now: **Google Trends**. Choose the folder for the data,
+   give the search terms (one per line, or a column of a file in that folder), and say what you want ("weekly, US, 2021 to 2024,
+   as companies; on one scale with the anchor Costco") → **Refine my instruction**: the model turns it into settings (country,
+   period, exact words or Google's topic, own or common scale), shown with the time the run takes → **Approve & write the code**
+   → **Run**. LASDA waits 1 to 2 minutes between requests, longer if Google asks it to slow down, keeps what it already has, and
+   goes on where it stopped when you click Run again. The data file (one column per term) goes into your folder with a terms table
+   and the code; **Use in Step 3** opens it there. A web page comes next.
+3. **Data & hypotheses.** 3.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
    CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; every sheet, see Preview), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**
    (the first 500 rows, header fixed while scrolling) and a **Variable view** (types, missing values, summaries). The
    model sees only the variable description and, if you allow it, five example rows; never the data files.
-   2.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
-   other analyses, and the report quotes them word for word. 2.3 *What insights do you need*: Explore patterns,
-   Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 4, others only suggested.
-3. **Preprocess the data.** 3.1 *Is your data ready to analyse?* is a dropdown. **Ready to analyse** (the default): the file
-   ticked in Step 2 goes to Step 4 as it is; several files all go to Step 4, each as its own file. Data you preprocessed earlier in
-   LASDA is listed there too. **Needs preprocessing** opens: 3.2 the preprocessing code language (Python, R, Stata, SPSS), 3.3 standard cleaning,
-   3.4 your instruction in plain words → **Refine my instruction**: the model checks it against your files, fixes the
-   wording, uses the exact variable names and corrects what cannot be done as asked; 3.5 **Check the refined
+   3.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
+   other analyses, and the report quotes them word for word. 3.3 *What insights do you need*: Explore patterns,
+   Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 5, others only suggested.
+4. **Preprocess the data.** 4.1 *Is your data ready to analyse?* is a dropdown. **Ready to analyse** (the default): the file
+   ticked in Step 3 goes to Step 5 as it is; several files all go to Step 5, each as its own file. Data you preprocessed earlier in
+   LASDA is listed there too. **Needs preprocessing** opens: 4.2 the preprocessing code language (Python, R, Stata, SPSS), 4.3 standard cleaning,
+   4.4 your instruction in plain words → **Refine my instruction**: the model checks it against your files, fixes the
+   wording, uses the exact variable names and corrects what cannot be done as asked; 4.5 **Check the refined
    instruction**: one editable text, one step per line, that the code is written from, with what the model changed and
-   why in a separate box (never sent to the code model) → **Approve & generate code**, 3.6 the code (LASDA test-runs and repairs it; you can edit it), 3.7 **Apply the preprocessing code** →
+   why in a separate box (never sent to the code model) → **Approve & generate code**, 4.6 the code (LASDA test-runs and repairs it; you can edit it), 4.7 **Apply the preprocessing code** →
    View / Download Preprocessed Data. LASDA's fixed checks flag values that collapsed to one, heavy missingness,
    look-alike labels and extreme values; when code stops with an error, **Fix this error** sends only the line
    that failed to the code model (with the real error and the exact column names) and puts the answer back in place.
-4. **Analyse.** **Several files:** write what you want with the variables of any of them. LASDA merges files only if your
+5. **Analyse.** **Several files:** write what you want with the variables of any of them. LASDA merges files only if your
    instruction says so, e.g. "Merge purchases.csv into customers.csv by customer_id": it then does the merge, with the code in
-   the script. If an analysis needs variables from two files and you did not ask for a merge, it is left out and 4.5 tells you
+   the script. If an analysis needs variables from two files and you did not ask for a merge, it is left out and 5.5 tells you
    the sentence to add, with how many rows would match.
-   **Themes in texts:** say so in 4.4, e.g. "Find the main themes in the column comment and compare them by plan", "Code the
+   **Themes in texts:** say so in 5.4, e.g. "Find the main themes in the column comment and compare them by plan", "Code the
    comments with RoBERTa. Themes: price, delivery, staff" or "Sentiment of the reviews". LASDA codes every text
    (with your interpretation model, local or cloud, an LDA topic model, a RoBERTa classifier or a topic model; name another technique, e.g. BERTopic, and the code model writes
    it) and gives the themes, how common they are, typical quotes, group comparisons and checks of the coding, with code that gives
@@ -63,40 +71,40 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    and you get both, side by side. In cloud mode "LLM" means the cloud model; a model on your computer only if you say "local"
    or name it ("gemma4:e2b"). Text analysis runs in Python.
    **Packages:** if the code needs another well-known Python or R package, LASDA downloads it; a less known one if you name it.
-   **Use the LASDA library** (4.4, on by default): LASDA's own tested code runs the common analyses; the code model writes only
+   **Use the LASDA library** (5.4, on by default): LASDA's own tested code runs the common analyses; the code model writes only
    what the library cannot do. Switch it off and the code model writes every part (LASDA still runs and checks it).
-   4.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 2 and 3, and 4.1
+   5.1 the type of analysis (Quantitative; Qualitative comes later). The data comes from Steps 3 and 4, and 5.1
    names it. Choose the analysis language (Python, R, SPSS or Stata; it can differ from the preprocessing language:
-   the cleaned dataset links the two). 4.4 **Your instruction**: anything else the analysis should do, charts included
+   the cleaned dataset links the two). 5.4 **Your instruction**: anything else the analysis should do, charts included
    (hypotheses, kinds of analysis, checks and settings are added for you) → **Refine my instruction**: the model checks
    it all against the data (e.g. ANOVA asked for a yes/no outcome becomes logistic regression) and LASDA's rules check
-   each test; 4.5 **Check the refined instruction**: one editable text, one line per analysis, that the code is written
+   each test; 5.5 **Check the refined instruction**: one editable text, one line per analysis, that the code is written
    from; what was changed and why sits in a separate box; the model's extra ideas are tick boxes. Edit the text if you
    like (LASDA then turns your text into the plan again before any code), then **Approve & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
-   you like, then **Fix this error** on a part that stopped repairs only the line that failed, and **Fix this part** changes a working part in your own words (**Tries per error**, in 3.6 and 4.6, sets how often the model may try); **Apply the code & produce results**: every table and figure, `results.json` (an index of every
+   you like, then **Fix this error** on a part that stopped repairs only the line that failed, and **Fix this part** changes a working part in your own words (**Tries per error**, in 4.6 and 5.6, sets how often the model may try); **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.
    **Prescriptive** items take levers (numbers you can change), controls (other causes of the outcome), what-if
    scenarios (`price -10%`, `staff +2`, `budget =3`) and optionally a budget with costs per unit and allowed changes.
    LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it
    buys the most, and checks the causal assumption you accepted, missing controls, weak lever effects, extrapolation
    beyond the observed values, curved effects and whether resampled data pick the same lever.
-5. **Report.** Add report instructions and, if you like, a **report template** (a Word .docx or a .md/.txt outline).
+6. **Report.** Add report instructions and, if you like, a **report template** (a Word .docx or a .md/.txt outline).
    With a template, the report follows its structure: its headings in order, each written about your results in
    the kind of content and sentences the template shows, with figures and tables placed where they fit. Without
    one, LASDA's standard report. Either way: numbers in the text that match no computed value are highlighted, and
    the review, the approved plan and the reproducibility notes close the report.
-6. **Interactive dashboard.** 6.1 the data from Step 2 or 3 (with several files, choose the one to show), 6.2 say what it should show, 6.3 review and edit the build plan
-   (charts, filters, key numbers), 6.4 LASDA writes `dashboard.py` from it (the plan as a CONFIG block plus LASDA's
-   drawing code; editable), 6.5 **Build the dashboard** → `dashboard.html`: one file that opens in any browser and
+7. **Interactive dashboard.** 7.1 the data from Step 3 or 4 (with several files, choose the one to show), 7.2 say what it should show, 7.3 review and edit the build plan
+   (charts, filters, key numbers), 7.4 LASDA writes `dashboard.py` from it (the plan as a CONFIG block plus LASDA's
+   drawing code; editable), 7.5 **Build the dashboard** → `dashboard.html`: one file that opens in any browser and
    works offline, with filters, key numbers, charts and "the numbers behind this chart" tables. The data is inside
    the file, so share it only with people who may see the data. **Download Dashboard** gives both files.
 
-Charts for the report go in Step 4: **Charts you want** (4.4) become plan items C1, C2, ... (4.5) that the code model
+Charts for the report go in Step 5: **Charts you want** (5.4) become plan items C1, C2, ... (5.5) that the code model
 draws with the analysis.
 
-**No step depends on another.** Start where you need to: preprocess data only (Steps 2-3), analyse a file as it is (Steps
-2 and 4), or chart a file straight away (Steps 2 and 6). A cleaned file you already have: tick it in Step 2 and leave 3.1
+**No step depends on another.** Start where you need to: preprocess data only (Steps 3-4), analyse a file as it is (Steps
+3 and 5), or chart a file straight away (Steps 3 and 7). A cleaned file you already have: tick it in Step 3 and leave 4.1
 on **Ready to analyse**. Each button checks what it needs: the models are validated
 when first needed, and a file you have not cleaned is used as it is.
 
@@ -107,11 +115,11 @@ Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the prep
 
 ### Saving and reusing an analysis
 
-Give each analysis a name in Step 2. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,
+Give each analysis a name in Step 3. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,
 `LASDA_ABC_Analysis_Info_2026-12-18_0930.docx` and `LASDA_ABC_Replication_2026-12-18_0930.zip`.
-**Download Config** (bottom right of Steps 3 to 6) writes everything you entered so far to a Word file: models, data, hypotheses, all
-instructions, the refined instructions (3.5, 4.5), prompts you edited, the analysis plan, the report template and the dashboard
-plan; empty boxes are left out, and API keys are never in it. **Load Config** (Step 2) fills all of it in again, also after you edit
+**Download Config** (bottom right of Steps 4 to 7) writes everything you entered so far to a Word file: models, data, hypotheses, all
+instructions, the refined instructions (4.5, 5.5), prompts you edited, the analysis plan, the report template and the dashboard
+plan; empty boxes are left out, and API keys are never in it. **Load Config** (Step 3) fills all of it in again, also after you edit
 the file in Word. Every report comes with such a file too (Analysis Info).
 
 ### Safeguards
@@ -163,7 +171,7 @@ and run `xattr -dr com.apple.quarantine "LASDA Helper.app"`.
 
 | Path | What it is |
 |---|---|
-| `index.html` | The page (Steps 1 to 4) |
+| `index.html` | The page (Steps 1 to 7) |
 | `backend/app.py` | The helper's HTTP API, folder picker and control window |
 | `backend/lasda_core/env_manager.py` | uv, the managed Python, R and Stata detection |
 | `backend/lasda_core/llm.py` | Ollama and the cloud providers |

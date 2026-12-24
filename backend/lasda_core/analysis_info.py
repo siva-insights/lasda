@@ -1,6 +1,6 @@
 """The config file (Word): every input of an analysis so far, readable by people and loadable by LASDA.
 
-Download Config (Steps 3 to 6) writes it, and every report comes with one (Analysis Info); Load Config (Step 2) reads it
+Download Config (Steps 4 to 7) writes it, and every report comes with one (Analysis Info); Load Config (Step 3) reads it
 back, also after the user edits it in Word. Only what the user has entered or generated is in it. The layout is plain
 headings and "Key: value" lines, so it survives editing. API keys are never written.
 """
@@ -71,7 +71,7 @@ def build(path, cfg):
     def changes(title, items):
         section(title, "\n".join(f"{c.get('asked', '')} \u2192 {c.get('done', '')}" + (f" | Why: {c['why']}" if c.get("why") else "") for c in items or []))
 
-    def prompts_of(keys):   # the full code prompts the researcher edited (3.5, 4.5)
+    def prompts_of(keys):   # the full code prompts the researcher edited (4.5, 5.5)
         for k in keys:
             p = (cfg.get("edited_prompts") or {}).get(k) or {}
             section(f"Edited system prompt ({k})", p.get("system"))
@@ -80,7 +80,7 @@ def build(path, cfg):
 
     _h(doc, "LASDA Config", 0)
     doc.add_paragraph(f"Saved {datetime.now().strftime('%Y-%m-%d %H:%M')} with LASDA {LASDA_VERSION}. To restore this "
-                      "analysis, use Load Config in Step 2 of LASDA. You may edit the text in Word first; keep "
+                      "analysis, use Load Config in Step 3 of LASDA. You may edit the text in Word first; keep "
                       "the headings and the words before each colon.").runs[0].italic = True
 
     _h(doc, "Analysis", 1)

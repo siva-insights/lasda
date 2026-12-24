@@ -1,4 +1,4 @@
-"""Step 6: interactive dashboards. The model turns the researcher's instruction into a build plan (charts, filters,
+"""Step 7: interactive dashboards. The model turns the researcher's instruction into a build plan (charts, filters,
 key numbers); the researcher reviews and approves it; LASDA writes dashboard.py from the approved plan (a CONFIG block
 plus fixed, tested drawing code); running dashboard.py writes dashboard.html: one file, opens in any browser, works
 offline, with the data inside it."""
@@ -140,7 +140,7 @@ def normalize_plan(raw, prof):
 
 
 def make_plan(job, cfg, run_dir, instruction, seed=42, table=""):
-    """6.3: the model drafts the build plan from the researcher's instruction and the data description."""
+    """7.3: the model drafts the build plan from the researcher's instruction and the data description."""
     from .engine import PREP_DIR, _prepared_profile
     prof = combine.only(_prepared_profile(Path(run_dir) / PREP_DIR), table)
     job.define_steps([("plan", f"Drafting the dashboard plan ({cfg.describe()})")])
@@ -158,7 +158,7 @@ def check_plan(run_dir, plan):
 
 
 def write_code(run_dir, plan, instruction=""):
-    """6.4: dashboard.py from the approved plan (the CONFIG block is the plan; the drawing code is LASDA's)."""
+    """7.4: dashboard.py from the approved plan (the CONFIG block is the plan; the drawing code is LASDA's)."""
     run_dir = Path(run_dir)
     d = run_dir / "dashboard"
     d.mkdir(exist_ok=True)
@@ -175,7 +175,7 @@ def write_code(run_dir, plan, instruction=""):
 
 
 def build(job, run_dir, code=None, timeout=600):
-    """6.5: run dashboard.py (as written, or as the researcher edited it); it writes dashboard.html."""
+    """7.5: run dashboard.py (as written, or as the researcher edited it); it writes dashboard.html."""
     run_dir = Path(run_dir)
     d = run_dir / "dashboard"
     script = d / "dashboard.py"

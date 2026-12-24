@@ -121,8 +121,8 @@ def busy_jobs():
     return [j for j in JOBS.values() if j.status == "running" and j.kind in ("plan", "run", "python_setup", "model_pull", "r_packages")]
 
 
-def run_streamed(job, cmd, cwd=None, env=None, timeout=None, prefix=""):
-    """Run a command, copying its output into the job log. Returns (returncode, full_output)."""
+def run_streamed(job, cmd, cwd=None, env=None, timeout=None, prefix="", on_line=None):
+    """Run a command, copying its output into the job log (on_line(line) sees each line). Returns (returncode, full_output)."""
     job.check_stop()
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", **_no_window())
@@ -136,6 +136,9 @@ def run_streamed(job, cmd, cwd=None, env=None, timeout=None, prefix=""):
         for line in proc.stdout:
             line = line.rstrip()
             lines.append(line)
+            if on_line and line.startswith("LASDA_PROGRESS"):   # for the page's progress line, not for the log
+                on_line(line)
+                continue
             if line:
                 job.say(prefix + line[:500])
         proc.wait()

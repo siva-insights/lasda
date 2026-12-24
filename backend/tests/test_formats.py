@@ -197,7 +197,7 @@ def test_languages_and_a_clear_message(tmp_path):
     with zipfile.ZipFile(tmp_path / "d.zip", "w") as z:
         z.writestr("ok.csv", "a,b\n1,2")
     prof, cfg = profiler.profile(tmp_path, ["d.zip/ok.csv"]), LLMConfig("ollama", "x")
-    with pytest.raises(RuntimeError, match="Stata cannot open d.zip/ok.csv directly. Choose Python in 3.2"):
+    with pytest.raises(RuntimeError, match="Stata cannot open d.zip/ok.csv directly. Choose Python in 4.2"):
         engine.generate_prep_code(Job("t"), cfg, cfg, prof, "stata", "", [], "", 1, prep={"steps": ["x"]})
     done = engine.use_data_as_is(Job("t"), prof, "d.zip/ok.csv")      # as it is: any format goes on to Step 4 in any language
     assert done["prepared_rows"] == 1

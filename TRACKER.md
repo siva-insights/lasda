@@ -35,7 +35,14 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
 - Done: `library/lasda_extract.py` `lasda_trends` (terms or topics, own or one scale with an anchor, pauses, 429 cooldown kept in a
   file, resume from saved requests, terms table) and tests/test_extract.py (a stand-in for Google). One live request works (Nokia, US,
   2021-2024: 210 weeks, 3 s). pytrends installs on first use.
-- To decide with Siva: the page design (sent 2026-12-24), pacing default, where the extracted file is saved.
+- Built (Siva's answers): pauses start at 1-2 min and double after a 429 or a failed request (kept after a restart); the user pastes
+  or browses to the folder and the data goes there; the time is shown before the run and live after each request. Step 2 on the
+  page: 2.1 source, 2.2 folder, 2.3 terms (typed or a file column), 2.4 request → Refine, 2.5 settings + time, 2.6 code and Run
+  (Stop, Continue), Use in Step 3. All later steps moved up by one (ids, sub-numbers, messages, docs). API_LEVEL = 45.
+- Checked live: NOKIA CORP and BLACKBERRY LTD as companies, US 2021-2024: 17 s with short pauses; NOKIA CORP = Nokia (Telecommunications
+  company), 4 on 2020-12-27 as in Siva's notebook. Topic choice: the first suggestion of the kind asked for, in Google's order (an exact
+  name match was a rare entity without data).
+- Open: Step 2 is not yet in Download / Load Config; a web page as the second source (waiting for Siva's scraping project).
 
 ## Done in the last block (local model comparison)
 

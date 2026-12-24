@@ -147,7 +147,7 @@ json.dump({"rows": rows}, open(sys.argv[2], "w", encoding="utf-8"))
 
 
 def rows(folder, file, n=500):
-    """The first n rows of one data file, as text (Step 2's Data view). The data stays on this computer."""
+    """The first n rows of one data file, as text (Step 3's Data view). The data stays on this computer."""
     py = analysis_python()
     if not py:
         raise RuntimeError("LASDA's Python environment is not installed. Finish Step 1 first.")
