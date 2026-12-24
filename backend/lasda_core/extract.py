@@ -24,10 +24,11 @@ COUNTRIES = {"united states": "US", "usa": "US", "u.s.": "US", "us": "US", "amer
 
 SYSTEM = """You turn a researcher's request for Google Trends data into settings. You never invent search terms: they are
 given. Reply with one JSON object and nothing else."""
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["geo", "start", "end", "search", "comparable", "anchor"],
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["geo", "start", "end", "search", "comparable", "anchor", "every"],
           "properties": {"geo": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
                          "search": {"type": "string", "enum": ["term", "topic"]}, "prefer": {"type": "string"},
-                         "comparable": {"type": "boolean"}, "anchor": {"type": "string"}}}
+                         "comparable": {"type": "boolean"}, "anchor": {"type": "string"},
+                         "every": {"type": "string", "enum": ["auto", "day", "week", "month", "year"]}}}
 
 
 def prompt(words, terms):
@@ -46,6 +47,7 @@ def prompt(words, terms):
 - prefer: for topics, the kind of thing the researcher names (e.g. "company", "disease", "person", "city"), else "".
 - comparable: true only if they want the terms on one common scale (comparable, relative to each other, with an anchor).
 - anchor: the anchor term they name for one scale, else "".
+- every: "day", "week", "month" or "year" if they say how often (daily, weekly, monthly, yearly), else "auto".
 Reply with JSON: {json.dumps({k: "..." for k in SCHEMA["properties"]})}"""
 
 
@@ -66,7 +68,12 @@ def settle(raw, words, terms):
     today = date.today()
     s = {"geo": str(raw.get("geo") or "").strip().upper(), "start": _date(raw.get("start"), f"{today.year - 5}-01-01"),
          "end": _date(raw.get("end"), today.isoformat()), "search": raw.get("search") if raw.get("search") in ("term", "topic") else "term",
-         "prefer": str(raw.get("prefer") or "").strip(), "comparable": bool(raw.get("comparable")), "anchor": str(raw.get("anchor") or "").strip()}
+         "prefer": str(raw.get("prefer") or "").strip(), "comparable": bool(raw.get("comparable")), "anchor": str(raw.get("anchor") or "").strip(),
+         "every": raw.get("every") if raw.get("every") in ("auto", "day", "week", "month", "year") else "auto"}
+    said = re.search(r"\b(daily|per day|each day|by day|weekly|per week|each week|by week|monthly|per month|each month|by month|"
+                     r"yearly|annual(ly)?|per year|each year|by year)\b", low)
+    s["every"] = ({"dai": "day", "wee": "week", "mon": "month", "yea": "year", "ann": "year"}.get(said.group(0).split()[-1][:3], s["every"])
+                  if said else "auto")
     years = re.findall(r"\b(19[89]\d|20\d\d)\b", words)
     if len(years) >= 2:   # "2021 to 2024": these, whatever the model made of them
         s["start"], s["end"] = f"{min(years)}-01-01", f"{max(years)}-12-31"
@@ -99,6 +106,14 @@ def settle(raw, words, terms):
     if s["start"] < "2004-01-01":
         notes.append("Google Trends starts in 2004: the period starts on 2004-01-01.")
         s["start"] = "2004-01-01"
+    days = (date.fromisoformat(s["end"]) - date.fromisoformat(s["start"])).days
+    if s["every"] == "day" and days > 269:
+        notes.append(f"Google gives daily data only for periods up to about 9 months (this one has {days} days): weekly data is used. "
+                     "For days, choose a shorter period.")
+        s["every"] = "week" if days <= 5 * 366 else "month"
+    if s["every"] == "week" and days > 5 * 366:
+        notes.append("Google gives weekly data only for periods up to 5 years: monthly data is used. For weeks, choose a shorter period.")
+        s["every"] = "month"
     return s, notes
 
 
@@ -143,6 +158,8 @@ def code(s, terms, name):
         args.append(f"prefer={s['prefer']!r}")
     if s.get("comparable"):
         args += ["comparable=True", f"anchor={s['anchor']!r}"]
+    if s.get("every", "auto") != "auto":
+        args.append(f"every={s['every']!r}")
     args += [f"pace={PACE!r}", f"name={name!r}"]
     listed = "\n".join(f"    {t!r}," for t in terms)
     return f'''# LASDA data extraction: Google Trends ({date.today():%Y-%m-%d}).

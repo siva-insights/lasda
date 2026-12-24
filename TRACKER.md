@@ -553,3 +553,5 @@ Sample-data "Try it" button; remember a validated setup; recent analyses list; p
   version (survey with messy gender labels and duplicates + purchases keyed by respondent_id). Recreate with the
   generator snippets in the conversation or write `backend/tests/` fixtures for them (part of the benchmark task).
 - Local model available here: `gemma4:e2b` (small, ~5B; good for stress tests, not for quality judgements).
+
+- Google Trends "How often" (auto/day/week/month/year), built 2026-12-24: day only for periods up to ~9 months, week up to 5 years (Google's limits); month and year are averages of Google's values. Open question for the user: daily data over longer periods by joining overlapping 9-month windows (not built).

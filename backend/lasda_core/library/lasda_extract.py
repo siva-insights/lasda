@@ -80,7 +80,7 @@ def _topic(conn, term, prefer):
 
 def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="term", prefer="", comparable=False, anchor="",
                  batch=4, pace=(60, 120), slowest=(360, 720), cooldown=(1800, 43200), name="google_trends", hl="en-US", tz=360,
-                 timeout=(20, 60)):
+                 timeout=(20, 60), every="auto"):
     """Google Trends interest over time (0-100) for each term.
 
     search: "term" sends each term exactly as written; "topic" first finds Google's topic for it (the thing rather than the
@@ -88,10 +88,14 @@ def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="te
     "disease" (empty: the topic Google lists first, the most searched).
     comparable: False gives each term its own 0-100 scale (100 = its own busiest week). True puts the terms on one scale:
     they are sent in groups of `batch` together with `anchor`, and each group is rescaled so that the anchor matches.
+    every: "auto" (as Google gives it: days up to about 9 months, weeks up to 5 years, months beyond), or "day", "week",
+    "month", "year". Months and years are the average of Google's days or weeks in them; days need a period of 269 days or less,
+    weeks one of 5 years or less (Google gives nothing finer for longer periods).
     pace: seconds to wait between requests (at random within the range). After a 429 or a failed request the pause doubles,
     up to `slowest`, and stays so for the rest of the run, also after a restart.
     Saves <name>.csv (one row per date, one column per term) and <name>_terms.csv (what was searched for each term, and how
     it went) in OUT. Finished requests are kept in <name>_lasda/saved/, so a stopped run goes on from there."""
+    every = _check_every(every, start, end)
     terms = list(dict.fromkeys(str(t).strip() for t in terms if str(t).strip()))
     if not terms:
         raise ValueError("No search terms were given.")
@@ -175,7 +179,7 @@ def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="te
         _say(f"  saved ({len(rows)} dates)" if rows else "  no data (Google Trends has too few searches for this term)")
         spent.append(time.time() - began)
         _eta(len([x for x in saved.glob("unit_*.json")]), len(units), pace, spent, search, batch if comparable else 1)
-    _combine(units, saved, out, name, comparable, anchor)
+    _combine(units, saved, out, name, comparable, anchor, every)
 
 
 def estimate(requests, pace=(60, 120), search="term", per_request=None, terms_per_request=1):
@@ -198,7 +202,32 @@ def _words(seconds):
     return (f"{h} h {m} min" if h else f"{m} min") if seconds >= 60 else "less than a minute"
 
 
-def _combine(units, saved, out, name, comparable, anchor):
+GOOGLE_EVERY = "Google gives days for periods up to about 9 months (269 days), weeks up to 5 years, months beyond."
+
+
+def _check_every(every, start, end):
+    every = str(every or "auto").lower()
+    if every not in ("auto", "day", "week", "month", "year"):
+        raise ValueError(f"every must be auto, day, week, month or year, not {every!r}.")
+    days = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).days
+    if every == "day" and days > 269:
+        raise ValueError(f"Daily data needs a period of 269 days or less (this one has {days}). {GOOGLE_EVERY}")
+    if every == "week" and days > 5 * 366:
+        raise ValueError(f"Weekly data needs a period of 5 years or less. {GOOGLE_EVERY}")
+    return every
+
+
+def _every(table, every):
+    """Google's dates as they come, or averaged to months or years (the score is relative, so the average is the summary)."""
+    if every in ("auto", "day", "week"):
+        return table
+    dates = _pd.to_datetime(table["date"])
+    key = dates.dt.to_period("M" if every == "month" else "Y").dt.start_time.dt.strftime("%Y-%m-%d")
+    terms = [c for c in table.columns if c != "date"]
+    return table[terms].apply(_pd.to_numeric, errors="coerce").groupby(key).mean().round(2).rename_axis("date").reset_index()
+
+
+def _combine(units, saved, out, name, comparable, anchor, every="auto"):
     """One table from the saved requests: a date column and one column per term (with comparable scores, rescaled to the
     anchor of the first group)."""
     table, meta, ref = None, [], None
@@ -226,8 +255,9 @@ def _combine(units, saved, out, name, comparable, anchor):
         table = keep if table is None else table.merge(keep, on="date", how="outer")
     if table is None:
         raise RuntimeError("Google Trends returned no data for any of the terms.")
-    table = table.sort_values("date")
+    table = _every(table.sort_values("date"), every)
     table.to_csv(out, index=False)
     _pd.DataFrame(meta).to_csv(OUT / f"{name}_terms.csv", index=False)
     note = " Scores are on one scale, relative to the anchor." if comparable else " Each term has its own 0-100 scale."
-    _say(f"Saved {out.name}: {len(table)} dates x {table.shape[1] - 1} terms.{note}")
+    per = {"month": " Each row is a month (the average of Google's values in it).", "year": " Each row is a year (the average of Google's values in it)."}
+    _say(f"Saved {out.name}: {len(table)} dates x {table.shape[1] - 1} terms.{note}{per.get(every, '')}")

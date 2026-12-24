@@ -880,6 +880,7 @@
             <div><label for="trendStart">From</label><input type="date" id="trendStart" min="2004-01-01"></div>
             <div><label for="trendEnd">To</label><input type="date" id="trendEnd" min="2004-01-01"></div>
             <div id="trendPreferBox" hidden><label for="trendPrefer">Kind of topic <span class="muted">(optional)</span> <span class="tooltip" tabindex="0" role="button" aria-label="What is the kind of topic?">?<span class="tooltip-text" role="tooltip">A word for the kind of thing you mean, e.g. company, disease, person, city or film. LASDA then takes Google's first topic of that kind. Empty: the topic Google lists first, which is the most searched.</span></span></label><input type="text" id="trendPrefer" placeholder="e.g. company, disease, person"></div>
+            <div><label for="trendEvery">How often <span class="tooltip" tabindex="0" role="button" aria-label="How often?">?<span class="tooltip-text" role="tooltip">Google gives days for periods up to about 9 months, weeks up to 5 years, and months for longer periods. Months and years are the average of Google's days or weeks in them.</span></span></label><select id="trendEvery"><option value="auto">As Google gives it (depends on the period)</option><option value="day">Each day (periods up to 9 months)</option><option value="week">Each week (periods up to 5 years)</option><option value="month">Each month</option><option value="year">Each year</option></select></div>
             <div><label for="trendScale">Scale</label><select id="trendScale"><option value="own">Each term on its own 0-100 scale</option><option value="one">All terms on one scale (with an anchor)</option></select></div>
             <div id="trendAnchorBox" hidden><label for="trendAnchor">Anchor term</label><input type="text" id="trendAnchor" placeholder="e.g. Costco"></div>
           </div>
@@ -1863,7 +1864,7 @@
   // The settings as one sentence, and the time the run takes (pauses of 1-2 minutes; longer only if Google pushes back)
   function readTrendSettings() {
     return { geo: $("#trendGeo").value.trim().toUpperCase(), start: $("#trendStart").value, end: $("#trendEnd").value, search: $("#trendSearch").value,
-      prefer: $("#trendSearch").value === "topic" ? $("#trendPrefer").value.trim() : "", comparable: $("#trendScale").value === "one", anchor: $("#trendAnchor").value.trim() };
+      prefer: $("#trendSearch").value === "topic" ? $("#trendPrefer").value.trim() : "", comparable: $("#trendScale").value === "one", anchor: $("#trendAnchor").value.trim(), every: $("#trendEvery").value };
   }
   function trendTime(s, n) {
     const req = s.comparable ? Math.ceil(n / 4) : n, each = 4 + (s.search === "topic" ? 6 * (s.comparable ? 4 : 1) : 0);
@@ -1875,7 +1876,8 @@
     $("#trendAnchorBox").hidden = !s.comparable; $("#trendPreferBox").hidden = s.search !== "topic";
     $("#trendSentence").textContent = `Google Trends for ${n} term${n === 1 ? "" : "s"}, ${s.geo || "worldwide"}, ${s.start || "?"} to ${s.end || "?"}: `
       + (s.search === "topic" ? `Google's topic for each term${s.prefer ? ` (of the kind: ${s.prefer})` : " (the one Google lists first)"}` : "the exact words")
-      + (s.comparable ? `, all on one scale with the anchor ${s.anchor || "(name it)"}.` : ", each on its own 0-100 scale.");
+      + (s.comparable ? `, all on one scale with the anchor ${s.anchor || "(name it)"}` : ", each on its own 0-100 scale")
+      + ({ auto: ", at the steps Google gives for this period.", day: ", one row per day.", week: ", one row per week.", month: ", one row per month (the average of Google's values).", year: ", one row per year (the average of Google's values)." })[s.every || "auto"];
     const t = trendTime(s, n);
     setNote($("#trendTime"), `${t.req} request${t.req === 1 ? "" : "s"} to Google: about ${t.words}, with a pause of 1 to 2 minutes between them. If Google asks LASDA to slow down, it waits longer (30 minutes or more) and the run takes longer.`, "progress");
   }
@@ -1891,7 +1893,7 @@
       if (d.status !== "done") throw new Error(d.status === "stopped" ? "Stopped." : d.error || d.status);
       const s = d.result.settings; S.trend = { ...s };
       $("#trendGeo").value = s.geo; $("#trendStart").value = s.start; $("#trendEnd").value = s.end; $("#trendSearch").value = s.search;
-      $("#trendScale").value = s.comparable ? "one" : "own"; $("#trendAnchor").value = s.anchor || ""; $("#trendPrefer").value = s.prefer || "";
+      $("#trendScale").value = s.comparable ? "one" : "own"; $("#trendAnchor").value = s.anchor || ""; $("#trendPrefer").value = s.prefer || ""; $("#trendEvery").value = s.every || "auto";
       const notes = d.result.notes || [];
       $("#trendNotes").hidden = !notes.length;
       $("#trendNotes").innerHTML = notes.length ? `<p class="brief-title">What LASDA put right</p><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
@@ -1904,6 +1906,9 @@
     const s = readTrendSettings();
     if (s.comparable && !s.anchor) { alert("Name the anchor term for one common scale, or choose Each term on its own scale."); $("#trendAnchor").focus(); return; }
     if (!s.start || !s.end || s.start >= s.end) { alert("Choose a period: From must be before To."); return; }
+    const days = (new Date(s.end) - new Date(s.start)) / 864e5;
+    if (s.every === "day" && days > 269) { alert("Google gives daily data only for periods up to about 9 months. Choose a shorter period, or weeks or months."); return; }
+    if (s.every === "week" && days > 5 * 366) { alert("Google gives weekly data only for periods up to 5 years. Choose a shorter period, or months or years."); return; }
     try {
       const d = await api("/extract/trends/code", { settings: s, terms: trendTerms(), folder: $("#extractFolder").value.trim() });
       S.trend = { ...S.trend, ...s, name: d.name };
@@ -3333,8 +3338,8 @@
   $("#trendFile").addEventListener("change", trendColumns);
   $("#trendColumn").addEventListener("change", trendFromColumn);
   $("#trendTerms").addEventListener("input", countTerms);
-  ["trendGeo", "trendStart", "trendEnd", "trendSearch", "trendScale", "trendAnchor", "trendPrefer"].forEach((id) => $("#" + id).addEventListener("input", showTrendSettings));
-  ["trendSearch", "trendScale"].forEach((id) => $("#" + id).addEventListener("change", showTrendSettings));
+  ["trendGeo", "trendStart", "trendEnd", "trendSearch", "trendScale", "trendAnchor", "trendPrefer", "trendEvery"].forEach((id) => $("#" + id).addEventListener("input", showTrendSettings));
+  ["trendSearch", "trendScale", "trendEvery"].forEach((id) => $("#" + id).addEventListener("change", showTrendSettings));
   $("#trendPlanBtn").onclick = refineTrends;
   $("#trendCodeBtn").onclick = writeTrendCode;
   $("#extractRunBtn").onclick = runTrends;

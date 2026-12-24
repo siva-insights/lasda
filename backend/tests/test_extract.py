@@ -202,3 +202,26 @@ def test_topics_of_any_kind(lib):
     assert (s["search"], s["prefer"]) == ("topic", "disease")
     s, _ = extract.settle({"search": "topic", "prefer": "company"}, "Google's topics for these words", ["flu"])
     assert s["prefer"] == ""                                                                         # a kind nobody named is not used
+
+
+
+def test_how_often(lib):
+    space, out = lib
+    space["lasda_trends"](["Apple"], pace=(0, 0), every="month", name="m")         # the stand-in gives 4 weeks of January 2021
+    m = pd.read_csv(out / "m.csv")
+    assert list(m["date"]) == ["2021-01-01"] and m["Apple"].iloc[0] == round((10 + 11 + 12 + 13) / 4, 2)
+    space["lasda_trends"](["Apple"], pace=(0, 0), every="year", name="y")
+    assert list(pd.read_csv(out / "y.csv")["date"]) == ["2021-01-01"]
+    with pytest.raises(ValueError, match="269 days"):
+        space["lasda_trends"](["Apple"], start="2021-01-01", end="2024-12-31", every="day")
+    with pytest.raises(ValueError, match="5 years"):
+        space["lasda_trends"](["Apple"], start="2010-01-01", end="2024-12-31", every="week")
+
+
+@pytest.mark.parametrize("words,want,note", [("monthly, US, 2021 to 2024", "month", False), ("yearly data since 2010", "year", False),
+                                             ("daily for 2021 to 2024", "week", True), ("weekly from 2005 to 2024", "month", True),
+                                             ("US 2021 to 2024", "auto", False)])
+def test_how_often_from_the_words(words, want, note):
+    s, notes = extract.settle({}, words, ["Apple"])
+    assert s["every"] == want and bool(notes) == note
+    assert (f"every={want!r}" in extract.code(s, ["Apple"], "x")) == (want != "auto")
