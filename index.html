@@ -1391,7 +1391,7 @@
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">5.7</span>Results</h3>
-          <p class="hint">Runs the code above from a clean start. Download Results gives one Excel workbook: a summary, every table on its own sheet and every figure; the replication code is in 4.6.</p>
+          <p class="hint">Runs the code above from a clean start. Download Results gives one Excel workbook: a summary, every table on its own sheet and every figure; the replication code is in 5.6.</p>
           <div class="actions">
             <button type="button" class="btn-primary" id="applyBtn" disabled>Apply the analysis code</button>
             <button type="button" class="btn-preview" id="viewResultsBtn" disabled>View Results</button>
@@ -2441,7 +2441,7 @@
     if (!(await ready({ llm: true }))) return;   // the data: from Step 3, or from Step 4 (see 4.1)
     if (!planChoice()) { alert(planDataText()); return; }
     if (!insightKeys().length && !$("#hypotheses").value.trim() && !$("#analysisInstructions").value.trim()) {
-      alert("Nothing to analyse yet: choose the insights you need in 3.3, write a hypothesis or question in 3.2, or say what you want in 4.4."); openChoices("#insightBox"); return; }
+      alert("Nothing to analyse yet: choose the insights you need in 3.3, write a hypothesis or question in 3.2, or say what you want in 5.4."); openChoices("#insightBox"); return; }
     $("#planBtn").disabled = true;
     $("#planState").textContent = "Reading the data…";
     const run = await dataFor(planChoice());
@@ -2461,7 +2461,7 @@
         // The exact text this plan was drafted from: the report quotes it verbatim
         S.brief = { hypotheses: req.hypotheses, instructions: req.instructions };
         usePlanTables(d.result); S.plan = d.result.plan; checkBriefChanged(); S.codeOverrides = {}; $("#codePromptEdited").hidden = true; $("#codePromptBox").open = false;   // a new Refine: LASDA's prompts again
-        renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Refined: check it in 4.5.";
+        renderPlan(d.result.plan, d.result.warnings); $("#planState").textContent = "Refined: check it in 5.5.";
         setNote($("#refineNote"), ""); showIn($("#planEditor")); }
       else { $("#planState").textContent = ""; setNote($("#planNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#planNote"), e.message, "error"); $("#planState").textContent = ""; }
@@ -2824,7 +2824,7 @@
       S.approvedAt = new Date().toISOString();
       renderRunSummary();
       $("#genBtn").disabled = false;
-      setNote($("#planNote"), "The plan is approved. The code model is writing the code (5.2).", "success");
+      setNote($("#planNote"), "The plan is approved. The code model is writing the code (5.6).", "success");
       generateCode();
       showIn($("#genCard"), "center");
     } catch (e) { setNote($("#planNote"), e.message, "error"); }
@@ -2863,7 +2863,7 @@
     return how === "prep" ? "The preprocessed data from Step 4" : how === "ready" ? `${f.join(", ")}${f.length > 1 ? " (separate files)" : " as it is"}` : $("#dataReady").selectedOptions[0].text;
   }
   const planDataText = () => planChoice() ? `Data: ${planDataName()}.`
-    : $("#dataReady").value === "prep" ? "Preprocess the data in Step 4 first (apply the code in 4.7), or choose Ready to analyse in 3.1." : "Choose your data in Step 3 first: tick Use for the file to work with.";
+    : $("#dataReady").value === "prep" ? "Preprocess the data in Step 4 first (apply the code in 4.7), or choose Ready to analyse in 4.1." : "Choose your data in Step 3 first: tick Use for the file to work with.";
   function showDataUsed() {
     const how = $("#dataReady").value, f = fileNames();
     $("#prepFlow").hidden = how !== "prep";
@@ -3026,7 +3026,7 @@
   async function draftPrepPlan() {
     if (!(await ready({ llm: true, data: true }))) return;
     if (!cleaningKeys().length && !$("#prepInstructions").value.trim()) {
-      alert("Nothing to preprocess yet: choose standard cleaning in 4.3 or say what you want in 3.4. Is the data clean already? Then choose Ready to analyse in 4.1 and go to Step 5."); openChoices("#cleaningBox"); return; }
+      alert("Nothing to preprocess yet: choose standard cleaning in 4.3 or say what you want in 4.4. Is the data clean already? Then choose Ready to analyse in 4.1 and go to Step 5."); openChoices("#cleaningBox"); return; }
     $("#prepPlanBtn").disabled = true; setNote($("#prepPlanNote"), "");
     try {
       const { job_id } = await api("/prep/plan", settings(S.profile.profile_id));
@@ -3034,7 +3034,7 @@
       const t0 = Date.now();
       const d = await pollJob(job_id, (j) => { $("#prepPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
       if (d.status === "done") { S.prepOverrides = {}; $("#prepPromptEdited").hidden = true; $("#prepPromptBox").open = false;   // a new Refine: LASDA's prompt again
-        renderPrepPlan(d.result.prep); $("#prepPlanState").textContent = "Refined: check it in 3.5."; warm(llmConfig());
+        renderPrepPlan(d.result.prep); $("#prepPlanState").textContent = "Refined: check it in 4.5."; warm(llmConfig());
         showIn($("#prepPlanEditor")); }
       else { $("#prepPlanState").textContent = ""; setNote($("#prepPlanNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#prepPlanNote"), e.message, "error"); $("#prepPlanState").textContent = ""; }
@@ -3429,7 +3429,7 @@
       S.dashPlanJob = job_id; $("#dashPlanStopBtn").hidden = false;
       const t0 = Date.now();
       const d = await pollJob(job_id, (j) => { $("#dashPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
-      if (d.status === "done") { renderDashPlan(d.result); $("#dashPlanState").textContent = "Plan drafted: review it in 6.3.";
+      if (d.status === "done") { renderDashPlan(d.result); $("#dashPlanState").textContent = "Plan drafted: review it in 7.3.";
         showIn($("#dashPlanEditor")); }
       else { $("#dashPlanState").textContent = ""; setNote($("#dashPlanNote"), d.status === "stopped" ? "Stopped." : d.error || d.status, d.status === "stopped" ? null : "error"); }
     } catch (e) { setNote($("#dashPlanNote"), e.message, "error"); $("#dashPlanState").textContent = ""; }
