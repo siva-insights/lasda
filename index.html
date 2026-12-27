@@ -681,6 +681,176 @@
     @media (max-width: 600px) { #chatPanel { top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; height: auto; } #chatLauncher { right: 12px; bottom: 12px; } #chatBubble { display: none; } #chatButton { width: 58px; height: 58px; min-height: 58px; } #chatButton svg.bunny { width: 58px; height: 77px; } }
     @media (pointer: coarse) { #chatInput { font-size: max(16px, 1rem); } }
     main { padding-bottom: 72px; }
+    /* ---------- Ask your data: a page of its own (#ask) over the steps; chat | results | code ---------- */
+    body.ask-open { overflow: hidden; }
+    .ask-view { position: fixed; inset: 0; z-index: 1100; display: flex; flex-direction: column; background: var(--canvas); }
+    .ask-top { flex: none; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+    .ask-top .brand-mark { width: 26px; height: 26px; }
+    .ask-back { min-height: 34px; padding: 6px 10px 6px 8px; gap: 6px; }
+    .ask-back svg { width: 16px; height: 16px; }
+    .ask-heading { font-size: var(--text-base); font-weight: 650; letter-spacing: -0.01em; }
+    .ask-data-wrap { position: relative; margin-left: auto; min-width: 0; }
+    .ask-data-btn { max-width: 100%; gap: 6px; color: var(--text-3); }
+    .ask-data-btn b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-weight: 600; }
+    .ask-data-btn svg { flex: none; width: 13px; height: 13px; }
+    .ask-data-btn:disabled { opacity: 1; cursor: default; }
+    .ask-menu.ask-data-menu { top: calc(100% + 8px); bottom: auto; min-width: 260px; max-width: min(420px, 90vw); transform-origin: top right; }
+    .ask-data-menu ul { margin: 0; padding: 2px 0 4px; list-style: none; }
+    .ask-data-menu li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--text-md); color: var(--text-2); overflow-wrap: anywhere; }
+    .ask-data-menu li svg { flex: none; width: 16px; height: 16px; color: var(--text-4); }
+    .ask-data-menu .ask-menu-hint { overflow-wrap: anywhere; }
+    .ask-tabs { display: none; }
+    .ask-panes { flex: 1; min-height: 0; display: flex; padding: 12px; }
+    .ask-pane { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-panel); overflow: hidden; }
+    #askChatPane { flex: 0 0 var(--ask-chat-w, 36%); }
+    #askResultsPane { flex: 1 1 0; }
+    #askCodePane { flex: 0 0 var(--ask-code-w, 32%); }
+    .ask-pane-head { flex: none; display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+    .ask-pane-title { flex: 1; min-width: 0; font-size: var(--text-md); font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ask-icon { min-height: 32px; width: 32px; padding: 0; color: var(--text-3); background: transparent; border-color: transparent; box-shadow: none; }
+    .ask-icon svg { width: 17px; height: 17px; }
+    @media (hover: hover) and (pointer: fine) { .ask-icon:hover:not(:disabled) { background: var(--surface-3); border-color: transparent; color: var(--text); } }
+    .ask-icon[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
+    .ask-viewcode { width: auto; padding: 0 10px; gap: 6px; font-size: var(--text-sm); }
+    .ask-pane-body { flex: 1; min-height: 0; overflow: auto; }
+    /* Minimised: a narrow strip with the name; maximised: the pane takes the room of the others */
+    .ask-pane.is-min { flex: 0 0 46px !important; }
+    .ask-pane.is-min .ask-pane-body, .ask-pane.is-min .ask-composer, .ask-pane.is-min .ask-hide-min, .ask-pane.is-min .ask-code-head, .ask-pane.is-min .ask-code-howto { display: none; }
+    .ask-pane.is-min .ask-pane-head { flex-direction: column; height: 100%; padding: 8px 0; gap: 10px; border-bottom: 0; }
+    .ask-pane.is-min .ask-pane-title { flex: none; writing-mode: vertical-rl; }
+    .ask-resizer { flex: 0 0 12px; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; border-radius: 6px; }
+    .ask-resizer::before { content: ""; width: 4px; height: 40px; border-radius: 2px; background: var(--border-strong); transition: background 120ms; }
+    .ask-resizer:hover::before, .ask-resizer:focus-visible::before, .ask-resizer.is-dragging::before { background: var(--accent); }
+    .ask-resizer:focus-visible { outline: none; }
+    .ask-dragging, .ask-dragging * { cursor: col-resize !important; user-select: none; }
+    /* Chat */
+    .ask-msgs { display: flex; flex-direction: column; gap: 14px; padding: 18px 16px; }
+    .ask-empty { margin: auto; max-width: 340px; padding: 32px 16px; text-align: center; color: var(--text-3); font-size: var(--text-md); }
+    .ask-empty b { display: block; margin-bottom: 6px; font-size: var(--text-base); color: var(--text); font-weight: 650; }
+    .ask-msg { max-width: 92%; font-size: var(--text-md); line-height: 1.55; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ask-turn { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 92%; }
+    .ask-turn .ask-msg.is-user { max-width: 100%; }
+    .ask-retry { min-height: 26px; padding: 2px 8px; gap: 5px; font-size: var(--text-xs); font-weight: 550; color: var(--text-4); background: transparent; border-color: transparent; box-shadow: none; }
+    .ask-retry svg { width: 13px; height: 13px; }
+    @media (hover: hover) and (pointer: fine) { .ask-retry:hover:not(:disabled) { background: var(--surface-3); border-color: transparent; color: var(--text); } }
+    .ask-msg.is-user { align-self: flex-end; padding: 9px 13px; background: var(--surface-3); border-radius: 14px 14px 4px 14px; color: var(--text); }
+    .ask-msg.is-note { align-self: stretch; max-width: none; padding: 9px 12px; font-size: var(--text-sm); color: var(--text-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+    .ask-composer { flex: none; padding: 0 10px 10px; }
+    .ask-status { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: var(--text-sm); color: var(--text-3); }
+    .ask-status .ask-spin { width: 14px; height: 14px; border: 2px solid var(--accent-soft-2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    .ask-status button { min-height: 28px; padding: 3px 10px; margin-left: auto; font-size: var(--text-sm); }
+    @media (prefers-reduced-motion: reduce) { .ask-status .ask-spin { animation: none; } }
+    .ask-box { border: 1px solid var(--border-strong); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -4px rgba(16, 24, 40, 0.08); transition: border-color 120ms, box-shadow 120ms; }
+    .ask-box:focus-within { border-color: var(--accent); box-shadow: var(--ring); }
+    .ask-box textarea { display: block; width: 100%; min-height: 40px; max-height: 200px; padding: 11px 14px 2px; resize: none; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--text-md); line-height: 1.5; color: var(--text); }
+    .ask-box textarea::placeholder { color: var(--placeholder); }
+    .ask-box textarea, .ask-box textarea:focus, .ask-box textarea:hover { border: 0; border-radius: 0; box-shadow: none; outline: 0; background: transparent; }
+    .ask-box select.ask-chip:focus { box-shadow: none; border-color: transparent; }
+    .ask-box select.ask-chip:focus-visible { box-shadow: var(--ring); }
+    .ask-tools { display: flex; align-items: center; gap: 2px; padding: 2px 6px 6px; }
+    .ask-tools .ask-icon { min-height: 28px; width: 28px; border-radius: 8px; }
+    .ask-tools .ask-icon svg { width: 15px; height: 15px; }
+    .ask-tools #askPlus { margin-right: 2px; border-color: var(--border-strong); }
+    .ask-tools .ask-spacer { flex: 1 1 0; min-width: 0; }
+    .ask-tools > .ask-icon, .ask-tools > .ask-menu-wrap:first-child, .ask-run-btn { flex: none; }
+    .ask-tools > .ask-menu-wrap:not(:first-child) { flex: 0 1 auto; min-width: 0; }
+    .ask-tools > .ask-menu-wrap:not(:first-child) > .ask-model { max-width: min(260px, 100%); overflow: hidden; }
+    .ask-model .ask-model-name { flex: 0 1 auto; min-width: 6ch; }
+    .ask-model .ask-model-think { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #askChatPane { container-type: inline-size; }
+    @container (max-width: 360px) {
+      .ask-tools { flex-wrap: wrap; row-gap: 2px; }
+      .ask-tools .ask-spacer { display: none; }
+      .ask-tools #askUpload { margin-left: auto; }
+      .ask-tools > .ask-menu-wrap.ask-model-wrap { order: 10; flex: 1 0 100%; }
+      .ask-tools > .ask-menu-wrap.ask-model-wrap > .ask-model { max-width: 100%; }
+    }
+    .ask-chip { min-height: 28px; padding: 2px 7px; font-size: var(--text-xs); font-weight: 500; color: var(--text-3); border-radius: 7px; background: transparent; border-color: transparent; box-shadow: none; }
+    @media (hover: hover) and (pointer: fine) { .ask-chip:hover:not(:disabled) { background: var(--surface-3); border-color: transparent; color: var(--text); } }
+    select.ask-chip { flex: none; width: auto; field-sizing: content; appearance: none; -webkit-appearance: none; padding-right: 19px; border-radius: 7px; cursor: pointer;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 4px center; background-size: 11px; }
+    select.ask-chip:disabled { opacity: 0.6; cursor: not-allowed; }
+    .ask-model { gap: 5px; flex: 0 1 auto; min-width: 0; max-width: 260px; }
+    .ask-model .ask-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ask-model .ask-model-think { color: var(--text-4); font-weight: 500; }
+    .ask-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-hover); }
+    .ask-dot.is-ready { background: var(--success-solid); box-shadow: 0 0 0 2px var(--success-bg); }
+    .ask-dot.is-busy { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .ask-run-btn { min-height: 28px; padding: 2px 10px; gap: 5px; font-size: var(--text-xs); border-radius: 8px; }
+    .ask-run-btn svg { width: 12px; height: 12px; }
+    .ask-menu-wrap { position: relative; }
+    .ask-menu { top: auto; bottom: calc(100% + 8px); }
+    .ask-menu.is-left { left: 0; right: auto; transform-origin: bottom left; }
+    .ask-menu .ask-menu-label { padding: 8px 10px 4px; font-size: var(--text-xs); font-weight: 600; color: var(--text-4); letter-spacing: 0.02em; text-transform: uppercase; }
+    .ask-menu .ask-menu-sep { height: 1px; margin: 6px 4px; background: var(--border); }
+    .ask-menu button[aria-checked="true"] { color: var(--accent-text); font-weight: 600; }
+    .ask-menu button .ask-check { margin-left: auto; width: 16px; height: 16px; color: var(--accent); visibility: hidden; }
+    .ask-menu button[aria-checked="true"] .ask-check { visibility: visible; }
+    .ask-menu .ask-menu-hint { padding: 4px 10px 8px; font-size: var(--text-xs); color: var(--text-4); max-width: 280px; }
+    /* Results and code */
+    .ask-timeline { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+    .ask-code-body { font-family: var(--font-mono); font-size: 0.8125rem; }
+    .ask-card { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); scroll-margin: 12px; transition: border-color 160ms, box-shadow 160ms; }
+    .ask-card.is-lit, .ask-codeblock.is-lit { border-color: var(--accent); box-shadow: var(--ring); }
+    .ask-card.is-failed { border-color: var(--danger-border); }
+    .ask-card.is-pending { border-style: dashed; }
+    .ask-card-head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 0 14px; }
+    .ask-num { flex: none; display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); font-weight: 700; }
+    .is-failed .ask-num { background: var(--danger-bg); color: var(--danger); }
+    .is-pending .ask-num { background: var(--surface-3); color: var(--text-3); }
+    .ask-card-title { flex: 1; min-width: 0; }
+    .ask-card-title b { display: block; font-size: var(--text-md); font-weight: 650; color: var(--text); }
+    .ask-card-title span { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--text-4); }
+    .ask-card-actions { flex: none; display: flex; gap: 2px; }
+    .ask-card-actions .ask-icon { min-height: 28px; width: 28px; }
+    .ask-card-actions .ask-icon svg { width: 15px; height: 15px; }
+    .ask-card-body { display: grid; gap: 10px; padding: 10px 14px 14px; min-width: 0; }
+    .ask-out-text, .ask-out-error { margin: 0; padding: 10px 12px; border-radius: var(--r-md); font-family: var(--font-mono); font-size: 0.78125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
+    .ask-out-text { background: var(--surface-2); color: var(--text-2); }
+    .ask-out-error { background: var(--danger-bg); color: var(--danger); }
+    .ask-out-table { overflow: auto; max-height: 360px; border: 1px solid var(--border); border-radius: var(--r-md); }
+    .ask-out-table table.data { font-size: var(--text-xs); }
+    .ask-out-table th { position: sticky; top: 0; }
+    .ask-out-table caption { caption-side: bottom; padding: 6px 10px; text-align: left; font-size: var(--text-xs); color: var(--text-4); }
+    .ask-out-img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: #fff; }
+    .ask-answer { padding: 9px 12px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-md) var(--r-md) 0; font-size: var(--text-md); color: var(--text); white-space: pre-wrap; }
+    .ask-flag { padding: 8px 12px; border-radius: var(--r-md); background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn); font-size: var(--text-sm); }
+    .ask-edit textarea { min-height: 160px; font-family: var(--font-mono); font-size: 0.78125rem; white-space: pre; overflow-wrap: normal; tab-size: 4; }
+    .ask-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+    .ask-edit-actions button { min-height: 32px; padding: 4px 12px; font-size: var(--text-sm); }
+    .ask-card-meta { font-size: var(--text-xs); color: var(--text-4); }
+    .ask-code-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); background: var(--surface-2); }
+    .ask-code-head .ask-chip { background: var(--surface); border-color: var(--border); }
+    .ask-code-head .ask-dl { margin-left: auto; }
+    .ask-code-howto { margin: 0; padding: 10px 14px; font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1.5; color: var(--text-3); border-bottom: 1px solid var(--border); }
+    .ask-codeblock { margin: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; cursor: pointer; scroll-margin: 12px; }
+    button.ask-codeblock-head { display: block; width: 100%; min-height: 0; margin: 0; text-align: left; justify-content: flex-start; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; line-height: 1.4; }
+    button.ask-codeblock-head:active { transform: none; }
+    .ask-codeblock-head { padding: 6px 10px; font-family: var(--font-sans); font-size: var(--text-xs); font-weight: 650; color: var(--text-2); background: var(--surface-2); border-bottom: 1px solid var(--border); }
+    .ask-codeblock pre { margin: 0; padding: 10px 12px; white-space: pre; overflow-x: auto; line-height: 1.5; color: var(--text); }
+    .ask-msg.is-answer { align-self: stretch; max-width: none; }
+    .ask-msg.is-answer .ask-step-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent-text); font-weight: 600; font-size: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+    .ask-msg.is-error { align-self: stretch; max-width: none; padding: 9px 12px; font-size: var(--text-sm); color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: var(--r-md); }
+    /* Choosing data */
+    .modal.ask-modal { z-index: 1300; }
+    .ask-file-list { max-height: 300px; overflow: auto; margin: 0; padding: 6px 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); }
+    .ask-file-list li label { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: var(--text-md); cursor: pointer; }
+    .ask-file-list li label:hover { background: var(--surface-2); }
+    .ask-file-list .ask-file-meta { margin-left: auto; font-size: var(--text-xs); color: var(--text-4); }
+    .ask-modal-body { padding: 16px 22px 20px; display: grid; gap: 12px; }
+    .ask-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    /* Narrow windows: one pane at a time, chosen with tabs */
+    @media (max-width: 860px) {
+      .ask-tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+      .ask-tabs button { flex: 1; min-height: 36px; }
+      .ask-tabs button[aria-selected="true"] { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-border); }
+      .ask-panes { padding: 8px 12px 12px; }
+      .ask-resizer, .ask-pane .ask-hide-narrow { display: none !important; }
+      .ask-pane { flex: 1 1 auto !important; }
+      .ask-pane:not(.is-tab) { display: none !important; }
+      .ask-model { max-width: 150px; }
+    }
   </style>
   <!-- Visitor statistics (visits, countries, where visitors came from; the views/users pill in the top bar): GoatCounter, no cookies. Dashboard: https://lasda.goatcounter.com -->
   <script data-goatcounter="https://lasda.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
@@ -1444,6 +1614,113 @@
 
     <p class="footer">© 2026 Siva Shanmugam Mariappan. Licensed under the <a href="https://github.com/siva-insights/lasda/blob/main/LICENSE">MIT License</a>. <a href="https://github.com/siva-insights/lasda">Source on GitHub</a>.<span id="siteMetrics" class="site-metrics is-empty" title="Visits and people who have used LASDA"></span></p>
   </main>
+
+  <!-- Ask your data: talk to the model about the data on the left; the results on the right; the code in a third pane when wanted (#ask) -->
+  <div id="askView" class="ask-view" role="region" aria-label="Ask your data" hidden>
+    <div class="ask-top">
+      <button type="button" class="ask-back" id="askBack"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>Steps</button>
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2346c4"/><rect x="7" y="17" width="4" height="8" rx="1" fill="#fff"/><rect x="14" y="12" width="4" height="13" rx="1" fill="#fff"/><rect x="21" y="8" width="4" height="17" rx="1" fill="#b9cbf5"/></svg>
+      <h1 class="ask-heading">Ask your data</h1>
+      <div class="ask-data-wrap">
+        <button type="button" class="ask-chip ask-data-btn" id="askDataBtn" aria-haspopup="true" aria-expanded="false" aria-controls="askDataMenu" disabled>No data chosen yet</button>
+        <div class="nav-menu ask-menu ask-data-menu" id="askDataMenu" role="menu" hidden></div>
+      </div>
+    </div>
+    <div class="ask-tabs" role="tablist" aria-label="Panes">
+      <button type="button" role="tab" data-pane="askChatPane" aria-selected="true">Chat</button>
+      <button type="button" role="tab" data-pane="askResultsPane" aria-selected="false">Results</button>
+      <button type="button" role="tab" data-pane="askCodePane" aria-selected="false">Code</button>
+    </div>
+    <div class="ask-panes" id="askPanes">
+      <section class="ask-pane is-tab" id="askChatPane" aria-labelledby="askChatTitle">
+        <div class="ask-pane-head">
+          <h2 class="ask-pane-title" id="askChatTitle">Chat</h2>
+          <button type="button" class="ask-icon ask-hide-narrow" data-min="askChatPane" aria-label="Minimise the chat" title="Minimise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
+          <button type="button" class="ask-icon ask-hide-narrow ask-hide-min" data-max="askChatPane" aria-label="Maximise the chat" title="Maximise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg></button>
+        </div>
+        <div class="ask-pane-body" id="askChatBody">
+          <div class="ask-msgs" id="askMsgs" aria-live="polite">
+            <div class="ask-empty" id="askEmpty"><b>Ask anything about your data</b>Choose the data with <strong>+</strong>, then ask, for example: "Which region has the highest sales?" LASDA writes the code, runs it and shows the result on the right.</div>
+          </div>
+        </div>
+        <div class="ask-composer">
+          <div class="ask-status" id="askStatus" hidden><span class="ask-spin" aria-hidden="true"></span><span id="askStatusText">Running code…</span><button type="button" id="askStop">Stop</button></div>
+          <div class="ask-box">
+            <textarea id="askInput" rows="1" placeholder="Ask about your data…" aria-label="Ask about your data. Enter sends, Shift+Enter starts a new line."></textarea>
+            <div class="ask-tools">
+              <div class="ask-menu-wrap">
+                <button type="button" class="ask-icon" id="askPlus" aria-haspopup="true" aria-expanded="false" aria-controls="askPlusMenu" aria-label="Choose the data" title="Choose the data"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+                <div class="nav-menu ask-menu is-left" id="askPlusMenu" role="menu" hidden>
+                  <button type="button" role="menuitem" data-ask-data="step3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h3l2 2h6A2.5 2.5 0 0 1 20 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><path d="M9 13l2 2 4-4"/></svg>Use data from Step 3</button>
+                  <button type="button" role="menuitem" data-ask-data="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5M9 13h6M9 16.5h4"/></svg>Select a data file</button>
+                </div>
+              </div>
+              <select id="askLang" class="ask-chip" aria-label="Language of the code"><option value="python">Python</option><option value="r">R</option></select>
+              <select id="askRunMode" class="ask-chip" aria-label="Run the code automatically or by hand"><option value="auto">Run: Auto</option><option value="manual">Run: Manual</option></select>
+              <span class="ask-spacer"></span>
+              <div class="ask-menu-wrap ask-model-wrap">
+                <button type="button" class="ask-chip ask-model" id="askModelBtn" aria-haspopup="true" aria-expanded="false" aria-controls="askModelMenu"><span class="ask-dot" id="askDot" aria-hidden="true"></span><span class="ask-model-name" id="askModelName">No model</span><span class="ask-model-think" id="askModelThink"></span><span class="sr-only" id="askModelState"></span></button>
+                <div class="nav-menu ask-menu" id="askModelMenu" role="menu" hidden></div>
+              </div>
+              <button type="button" class="ask-icon" id="askUpload" aria-label="Upload code to run (.py, .R or .ipynb)" title="Upload code to run (.py, .R or .ipynb)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 15v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15"/></svg></button>
+              <input type="file" id="askUploadFile" accept=".py,.r,.R,.ipynb" hidden>
+              <button type="button" class="btn-primary ask-run-btn" id="askRunBtn" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>Run</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="ask-resizer" id="askResize1" role="separator" aria-orientation="vertical" aria-label="Resize the chat and the results" aria-valuemin="0" aria-valuemax="100" aria-valuenow="36" tabindex="0"></div>
+      <section class="ask-pane" id="askResultsPane" aria-labelledby="askResultsTitle">
+        <div class="ask-pane-head">
+          <h2 class="ask-pane-title" id="askResultsTitle">Results</h2>
+          <button type="button" class="ask-icon ask-viewcode ask-hide-min ask-hide-narrow" id="askViewCode" aria-pressed="false" title="View the code of each step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 5l-3 14"/></svg>View code</button>
+          <button type="button" class="ask-icon ask-hide-narrow" data-min="askResultsPane" aria-label="Minimise the results" title="Minimise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
+          <button type="button" class="ask-icon ask-hide-narrow ask-hide-min" data-max="askResultsPane" aria-label="Maximise the results" title="Maximise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg></button>
+        </div>
+        <div class="ask-pane-body"><div class="ask-timeline" id="askTimeline"><div class="ask-empty"><b>Results appear here</b>Each question becomes a numbered step: 1, 2, 3… with its table, chart or numbers.</div></div></div>
+      </section>
+      <div class="ask-resizer" id="askResize2" role="separator" aria-orientation="vertical" aria-label="Resize the results and the code" aria-valuemin="0" aria-valuemax="100" aria-valuenow="32" tabindex="0" hidden></div>
+      <section class="ask-pane" id="askCodePane" aria-labelledby="askCodeTitle" hidden>
+        <div class="ask-pane-head">
+          <h2 class="ask-pane-title" id="askCodeTitle">Code</h2>
+          <button type="button" class="ask-icon ask-hide-narrow" data-min="askCodePane" aria-label="Minimise the code" title="Minimise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
+          <button type="button" class="ask-icon ask-hide-narrow ask-hide-min" data-max="askCodePane" aria-label="Maximise the code" title="Maximise"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg></button>
+          <button type="button" class="ask-icon ask-hide-narrow" id="askCodeClose" aria-label="Close the code" title="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <div class="ask-code-head">
+          <span class="ask-chip" id="askCodeLang" title="The language of this session's code">Python</span>
+          <div class="ask-menu-wrap ask-dl">
+            <button type="button" class="btn-primary ask-run-btn" id="askDlBtn" aria-haspopup="true" aria-expanded="false" aria-controls="askDlMenu" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download</button>
+            <div class="nav-menu ask-menu ask-data-menu" id="askDlMenu" role="menu" hidden>
+              <button type="button" role="menuitem" data-ask-dl="py">Python script (.py)</button>
+              <button type="button" role="menuitem" data-ask-dl="ipynb">Jupyter notebook (.ipynb)</button>
+              <div class="ask-menu-hint">LASDA first runs the whole script again from the start and tells you if any result differs.</div>
+            </div>
+          </div>
+        </div>
+        <p class="ask-code-howto"><b>How to rerun:</b> download the script, keep it with the data (or change <code>DATA_DIR</code> at the top), and run it from top to bottom. Each numbered step reproduces one result.</p>
+        <div class="ask-pane-body ask-code-body" id="askCodeBody"><div class="ask-empty" style="font-family:var(--font-sans)"><b>The code of each step</b>Numbered like the results. Download it as one clean script that reproduces them.</div></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="askDataModal" class="modal ask-modal" role="dialog" aria-modal="true" aria-labelledby="askDataTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="askDataTitle">Choose the data</h2>
+        <button type="button" class="close" id="askDataClose" aria-label="Close"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="ask-modal-body">
+        <div id="askFolderRow" class="row" hidden>
+          <input type="text" id="askFolder" class="grow" placeholder="Folder with the data" aria-label="Folder with the data">
+          <button type="button" id="askBrowse">Browse…</button>
+        </div>
+        <p class="hint" id="askDataNote"></p>
+        <ul class="ask-file-list" id="askFileList" hidden></ul>
+        <div class="ask-modal-actions"><button type="button" id="askDataCancel">Cancel</button><button type="button" class="btn-primary" id="askDataUse" disabled>Use this data</button></div>
+      </div>
+    </div>
+  </div>
 
   <!-- Bunny, the help chat: questions about LASDA, answered from LASDA's own documentation and code (lasda_core/assistant.py) -->
   <div id="chatLauncher">
@@ -3763,6 +4040,410 @@
 
   checkHelper();
   setInterval(checkHelper, 5000);
+  </script>
+
+  <script id="lasda-ask">
+  // ---------- Ask your data (#ask): chat with the model about the data; results and code beside it ----------
+  // A page of its own in the address bar, but inside this page, so the cloud key stays in memory only.
+  const ASK_STORE = "lasda_ask_v1";   // layout and choices only; never the key
+  const ASK = Object.assign({ chatW: null, codeW: null, code: false, model: null, think: {}, lang: "python", run: "auto" }, JSON.parse(localStorage.getItem(ASK_STORE) || "{}"));
+  ASK.data = null; ASK.steps = [];
+  const askSave = () => localStorage.setItem(ASK_STORE, JSON.stringify({ chatW: ASK.chatW, codeW: ASK.codeW, code: ASK.code, model: ASK.model, think: ASK.think, lang: ASK.lang, run: ASK.run }));
+  const askEl = (id) => document.getElementById(id);
+
+  // Open and close: #ask in the address, so Back returns to the steps
+  function openAsk() { if (location.hash !== "#ask") location.hash = "ask"; else showAsk(true); }
+  function showAsk(show) {
+    askEl("askView").hidden = !show; document.body.classList.toggle("ask-open", show);
+    if (show) { askModelLabel(); askLayout(); setTimeout(() => askEl("askInput").focus(), 30); }
+  }
+  window.addEventListener("hashchange", () => showAsk(location.hash === "#ask"));
+  askEl("askBack").onclick = () => { if (history.length > 1 && location.hash === "#ask") history.back(); else { location.hash = ""; showAsk(false); } };
+  $(".cite-button-wrap").insertAdjacentHTML("beforeend", `<button type="button" id="askOpenBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-10.9 6.7L4.5 20l1.3-4.3A7.5 7.5 0 1 1 20 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg>Ask your data</button>`);
+  askEl("askOpenBtn").onclick = openAsk;
+
+  // ---------- Panes: resize by dragging, minimise, maximise, the code pane on request ----------
+  const PANES = ["askChatPane", "askResultsPane", "askCodePane"];
+  function askLayout() {
+    const box = askEl("askPanes");
+    if (ASK.chatW) box.style.setProperty("--ask-chat-w", ASK.chatW + "px");
+    if (ASK.codeW) box.style.setProperty("--ask-code-w", ASK.codeW + "px");
+    askEl("askCodePane").hidden = !ASK.code; askEl("askResize2").hidden = !ASK.code;
+    askEl("askViewCode").setAttribute("aria-pressed", String(ASK.code));
+  }
+  function setCode(show) {
+    ASK.code = show; askSave();
+    if (!show) askEl("askCodePane").classList.remove("is-min");
+    askLayout(); if (show && window.innerWidth <= 860) askTab("askCodePane");
+  }
+  askEl("askViewCode").onclick = () => setCode(!ASK.code);
+  askEl("askCodeClose").onclick = () => setCode(false);
+  function setMin(id, min) {
+    const pane = askEl(id), btn = pane.querySelector("[data-min]"), name = pane.querySelector(".ask-pane-title").textContent.toLowerCase();
+    pane.classList.toggle("is-min", min);
+    btn.setAttribute("aria-label", `${min ? "Restore" : "Minimise"} the ${name}`); btn.title = min ? "Restore" : "Minimise";
+    btn.innerHTML = min ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>'
+      : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>';
+  }
+  document.querySelectorAll("[data-min]").forEach((b) => b.onclick = () => setMin(b.dataset.min, !askEl(b.dataset.min).classList.contains("is-min")));
+  document.querySelectorAll("[data-max]").forEach((b) => b.onclick = () => {
+    const others = PANES.filter((p) => p !== b.dataset.max && !askEl(p).hidden);
+    const maxed = others.every((p) => askEl(p).classList.contains("is-min"));
+    others.forEach((p) => setMin(p, !maxed)); setMin(b.dataset.max, false);
+  });
+  function dragResizer(handle, side) {   // side "chat": the left pane's width; "code": the right pane's width
+    const apply = (w) => {
+      const box = askEl("askPanes"), total = box.clientWidth - 24, other = side === "chat" ? (ASK.code ? (ASK.codeW || total * 0.32) : 0) : (ASK.chatW || total * 0.36);
+      w = Math.round(Math.max(260, Math.min(w, total - other - 300)));
+      if (side === "chat") ASK.chatW = w; else ASK.codeW = w;
+      handle.setAttribute("aria-valuenow", String(Math.round(100 * w / total)));
+      box.style.setProperty(side === "chat" ? "--ask-chat-w" : "--ask-code-w", w + "px");
+    };
+    handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.classList.add("is-dragging"); document.body.classList.add("ask-dragging");
+      const rect = askEl("askPanes").getBoundingClientRect();
+      const move = (ev) => apply(side === "chat" ? ev.clientX - rect.left - 12 : rect.right - 12 - ev.clientX);
+      const up = () => { handle.removeEventListener("pointermove", move); handle.classList.remove("is-dragging"); document.body.classList.remove("ask-dragging"); askSave(); };
+      handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up, { once: true });
+    });
+    handle.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const pane = askEl(side === "chat" ? "askChatPane" : "askCodePane"), step = (e.key === "ArrowRight") === (side === "chat") ? 32 : -32;
+      apply(pane.getBoundingClientRect().width + step); askSave();
+    });
+  }
+  dragResizer(askEl("askResize1"), "chat"); dragResizer(askEl("askResize2"), "code");
+  function askTab(id) {
+    document.querySelectorAll(".ask-tabs [data-pane]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.pane === id)));
+    PANES.forEach((p) => askEl(p).classList.toggle("is-tab", p === id));
+    if (id === "askCodePane" && !ASK.code) { ASK.code = true; askLayout(); }
+  }
+  document.querySelectorAll(".ask-tabs [data-pane]").forEach((t) => t.onclick = () => askTab(t.dataset.pane));
+
+  // ---------- Menus in the chat box: + (the data) and the model ----------
+  function askMenu(btn, menu, show) {
+    if (show) document.querySelectorAll(".ask-menu").forEach((m) => { if (m !== menu) { m.hidden = true; document.querySelector(`[aria-controls="${m.id}"]`).setAttribute("aria-expanded", "false"); } });
+    menu.hidden = !show; btn.setAttribute("aria-expanded", String(show));
+    if (show) (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button"))?.focus();
+  }
+  const ASK_MENUS = [["askPlus", "askPlusMenu"], ["askModelBtn", "askModelMenu"], ["askDataBtn", "askDataMenu"], ["askDlBtn", "askDlMenu"]];
+  ASK_MENUS.forEach(([b, m]) => {
+    askEl(b).onclick = () => { if (b === "askModelBtn") askModelMenu(); askMenu(askEl(b), askEl(m), askEl(m).hidden); };
+    askEl(m).addEventListener("keydown", (e) => {
+      const items = [...askEl(m).querySelectorAll("button")], i = items.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+      if (e.key === "Escape") { e.stopPropagation(); askMenu(askEl(b), askEl(m), false); askEl(b).focus(); }
+    });
+  });
+  document.addEventListener("click", (e) => {
+    if (askEl("askView").hidden) return;
+    ASK_MENUS.forEach(([b, m]) => { if (!askEl(m).hidden && !e.target.closest(`#${b}, #${m}`)) askMenu(askEl(b), askEl(m), false); });
+  });
+
+  // The model: Step 1's model unless the user picks another one here; its reasoning levels when it has them
+  function askModels() {
+    const local = radio("mode") === "local", sel = askEl(local ? "localModel" : "cloudModel");
+    const names = [...sel.options].map((o) => o.value).filter(Boolean);
+    return { local, names, provider: local ? "ollama" : $("#cloudProvider").value, ready: local ? names.length > 0 : !!$("#apiKey").value.trim() && names.length > 0 };
+  }
+  function askModel() {
+    const m = askModels(), step1 = llmConfig().model;
+    const name = m.names.includes(ASK.model) ? ASK.model : m.names.includes(step1) ? step1 : m.names[0] || "";
+    const levels = ((m.local ? S.thinkLocal : S.thinkCloud) || {})[name], mine = ASK.think[name];
+    const think = levels && levels.values.length > 1 ? (levels.values.includes(mine) ? mine : levels.default) : null;
+    return { ...m, name, levels: levels && levels.values.length > 1 ? levels : null, think };
+  }
+  function askConfig() {   // what the helper gets for each question
+    const m = askModel();
+    return m.local ? { provider: "ollama", model: m.name, think: m.think } : { provider: m.provider, model: m.name, api_key: $("#apiKey").value.trim(), think: m.think };
+  }
+  function askModelLabel() {
+    const m = askModel();
+    askEl("askModelName").textContent = m.name || (m.local ? "No local model" : "No cloud model");
+    const thinkLabel = m.think == null || m.think === false ? "" : m.think === true ? "Thinking" : thinkWord(m.think);
+    askEl("askModelThink").textContent = thinkLabel;
+    askEl("askDot").className = "ask-dot" + (ASK.busy ? " is-busy" : m.ready && m.name ? " is-ready" : "");
+    askEl("askModelBtn").title = !m.name ? (m.local ? "Install a model in the LASDA Helper, then choose it in Step 1" : "Paste your key and load the models in Step 1")
+      : `${m.name} · ${m.local ? "on this computer" : "cloud"}${m.ready ? " · ready" : ""}`;
+    askEl("askModelState").textContent = ` (${m.ready && m.name ? "ready" : "not ready"}; change the model)`;
+  }
+  function askModelMenu() {
+    const m = askModel(), check = '<svg class="ask-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+    let html = `<div class="ask-menu-label">${m.local ? "Models on this computer" : "Cloud models"}</div>`;
+    html += m.names.length ? m.names.map((n) => `<button type="button" role="menuitemradio" aria-checked="${n === m.name}" data-ask-model="${esc(n)}">${esc(n)}${check}</button>`).join("")
+      : `<div class="ask-menu-hint">${m.local ? "No models yet. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the models in Step 1."}</div>`;
+    if (m.levels) html += `<div class="ask-menu-sep"></div><div class="ask-menu-label">Reasoning</div>` +
+      m.levels.values.map((v) => `<button type="button" role="menuitemradio" aria-checked="${v === m.think}" data-ask-think="${esc(JSON.stringify(v))}">${esc(thinkWord(v))}${check}</button>`).join("") +
+      `<div class="ask-menu-hint">More reasoning can help with hard questions but takes longer and works the computer harder.</div>`;
+    html += `<div class="ask-menu-sep"></div><div class="ask-menu-hint">${m.local ? "Local or cloud is set in Step 1." : "Local or cloud is set in Step 1. Your key stays in this page only."}</div>`;
+    askEl("askModelMenu").innerHTML = html;
+    askEl("askModelMenu").querySelectorAll("[data-ask-model]").forEach((b) => b.onclick = () => { ASK.model = b.dataset.askModel; askSave(); askModelLabel(); askModelMenu(); askEl("askModelMenu").querySelector(`[data-ask-model="${CSS.escape(ASK.model)}"]`).focus(); });
+    askEl("askModelMenu").querySelectorAll("[data-ask-think]").forEach((b) => b.onclick = () => { ASK.think[m.name] = JSON.parse(b.dataset.askThink); askSave(); askModelLabel(); askMenu(askEl("askModelBtn"), askEl("askModelMenu"), false); askEl("askModelBtn").focus(); });
+  }
+
+  // ---------- The data: from Step 3, or a file chosen here ----------
+  const askModal = askEl("askDataModal");
+  let askChoice = { how: "", folder: "", files: [] };
+  function askDataOpen(how) {
+    askMenu(askEl("askPlus"), askEl("askPlusMenu"), false);
+    askChoice = { how, folder: "", files: [] };
+    const list = askEl("askFileList"), note = askEl("askDataNote");
+    askEl("askFolderRow").hidden = how !== "file"; list.hidden = true; list.innerHTML = ""; askEl("askDataUse").disabled = true;
+    if (how === "step3") {
+      askEl("askDataTitle").textContent = "Use data from Step 3";
+      const folder = $("#folder").value.trim(), files = usedFiles().map((x) => ({ value: x.file, label: x.file, meta: x.n_rows ? `${x.n_rows.toLocaleString()} rows` : "" }));
+      if (S.cleaned && S.cleaned.data) files.unshift({ value: "prep:" + S.cleaned.data, label: "Preprocessed data (Step 4)", meta: S.cleaned.prepared_rows ? `${S.cleaned.prepared_rows.toLocaleString()} rows` : "", on: true });
+      if (!files.length) { note.textContent = "No data is chosen in Step 3 yet. Tick \"Use in analysis\" there, or choose Select a data file."; }
+      else {
+        askChoice.folder = folder;
+        note.textContent = `From ${folder}. Tick the data to work with${files.length > 1 ? "; several files load as separate tables" : ""}.`;
+        askFileRows(files.map((f, i) => ({ ...f, on: f.on || (!files.some((x) => x.on) && i === 0) })));
+      }
+    } else {
+      askEl("askDataTitle").textContent = "Select a data file";
+      askEl("askFolder").value = askEl("askFolder").value || $("#folder").value.trim();
+      note.textContent = "Choose the folder, then tick the file.";
+      if (askEl("askFolder").value) askScan();
+    }
+    askModal.classList.add("is-open");
+    setTimeout(() => (how === "file" ? askEl("askFolder") : list.querySelector("input") || askEl("askDataCancel")).focus(), 30);
+  }
+  function askFileRows(files) {
+    const list = askEl("askFileList");
+    list.innerHTML = files.map((f) => `<li><label><input type="checkbox" value="${esc(f.value)}"${f.on ? " checked" : ""}> ${esc(f.label)}<span class="ask-file-meta">${esc(f.meta || "")}</span></label></li>`).join("");
+    list.hidden = false;
+    const sync = () => { askChoice.files = [...list.querySelectorAll("input:checked")].map((i) => i.value); askEl("askDataUse").disabled = !askChoice.files.length; };
+    list.querySelectorAll("input").forEach((i) => i.onchange = sync); sync();
+  }
+  async function askScan() {
+    const folder = askEl("askFolder").value.trim(), note = askEl("askDataNote");
+    if (!folder) { note.textContent = "Paste the folder path, or click Browse."; return; }
+    note.textContent = "Looking for data files…";
+    try {
+      const d = await api("/data/scan", { folder });
+      askEl("askFolder").value = d.folder; askChoice.folder = d.folder;
+      if (!d.files.length) { note.textContent = "No data files LASDA can read were found in this folder."; askEl("askFileList").hidden = true; return; }
+      note.textContent = `${d.files.length} data file${d.files.length === 1 ? "" : "s"} in this folder. Tick the one to work with.`;
+      askFileRows(d.files.map((f) => ({ value: f.file, label: f.file, meta: f.size_bytes ? size(f.size_bytes) : "", on: d.files.length === 1 })));
+    } catch (e) { note.textContent = e.message; }
+  }
+  askEl("askBrowse").onclick = async () => {
+    try { const d = await api("/browse-folder", {}); if (d.path) { askEl("askFolder").value = d.path; askScan(); } } catch (e) { askEl("askDataNote").textContent = e.message; }
+  };
+  askEl("askFolder").addEventListener("keydown", (e) => { if (e.key === "Enter") askScan(); });
+  askEl("askFolder").addEventListener("change", askScan);
+  const askDataClose = () => { askModal.classList.remove("is-open"); askEl("askPlus").focus(); };
+  askEl("askDataClose").onclick = askDataClose; askEl("askDataCancel").onclick = askDataClose;
+  askModal.addEventListener("click", (e) => { if (e.target === askModal) askDataClose(); });
+  askModal.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); askDataClose(); } });
+  document.querySelectorAll("[data-ask-data]").forEach((b) => b.onclick = () => askDataOpen(b.dataset.askData));
+  askEl("askDataUse").onclick = async () => {
+    const choice = { how: askChoice.how, folder: askChoice.folder, files: askChoice.files };
+    if (ASK.steps.length && !confirm("Start a new session with this data? The steps so far are cleared (download their code first if you need it).")) return;
+    askEl("askDataUse").disabled = true; askEl("askDataNote").textContent = "Loading the data…";
+    try {
+      const v = await api("/ask/start", { folder: choice.folder, files: choice.files, language: ASK.lang });
+      ASK.data = choice; ASK.session = v.session; ASK.tables = v.tables; ASK.common = v.common; ASK.setup = v.setup; ASK.steps = [];
+      askModal.classList.remove("is-open");
+      askDataShow(v.tables.map((x) => x.name === "df" ? x.file : `${x.name} (${x.file})`));
+      const shared = v.common.map((c) => `${c.tables.join(" and ")} share ${c.columns.join(", ")}`).join("; ");
+      askNote(`Loaded ${v.tables.map((x) => `${x.name === "df" ? x.file : x.name}: ${(x.rows || 0).toLocaleString()} rows, ${x.columns.length} columns`).join(" · ")}.` + (shared ? `\n${shared}: ask to join them when you need to.` : ""));
+      askRender(); askEl("askInput").focus();
+    } catch (e) { askEl("askDataNote").textContent = e.message; }
+    finally { askEl("askDataUse").disabled = !askChoice.files.length; }
+  };
+
+  // The data in use, top right: one file by name, several as "2 files" with the list
+  function askDataShow(names) {
+    const btn = askEl("askDataBtn"), many = names.length > 1, chev = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+    btn.disabled = false;
+    btn.innerHTML = `Data: <b>${esc(many ? names.length + " files" : names[0])}</b>${chev}`;
+    const file = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/></svg>';
+    askEl("askDataMenu").innerHTML = `<div class="ask-menu-label">${many ? "Tables" : "Data"}${ASK.data.how === "step3" ? " from Step 3" : ""}</div><ul>${names.map((n) => `<li>${file}${esc(n)}</li>`).join("")}</ul>
+      <div class="ask-menu-hint">${esc(ASK.data.folder)}${many ? "<br>Each file is its own table; ask to join them on a shared column when you need to." + (ASK.common || []).map((c) => `<br>Shared: ${esc(c.columns.join(", "))}`).join("") : ""}</div>
+      <div class="ask-menu-sep"></div><button type="button" role="menuitem" id="askDataChange">Change the data…</button>`;
+    askEl("askDataChange").onclick = () => { askMenu(btn, askEl("askDataMenu"), false); askMenu(askEl("askPlus"), askEl("askPlusMenu"), true); };
+  }
+
+  // ---------- The chat box ----------
+  function askNote(text, cls = "is-note") {
+    askEl("askEmpty")?.remove();
+    askEl("askMsgs").insertAdjacentHTML("beforeend", cls === "is-user"
+      ? `<div class="ask-turn"><div class="ask-msg is-user">${esc(text)}</div><button type="button" class="ask-retry" title="Ask again with the model selected now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5"/></svg>Retry</button></div>`
+      : `<div class="ask-msg ${cls}">${esc(text)}</div>`);
+    if (cls === "is-user") askEl("askMsgs").lastElementChild.querySelector(".ask-retry").onclick = () => askSend(text, true);
+    askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
+  }
+  const askInput = askEl("askInput");
+  const askGrow = () => { askInput.style.height = "auto"; askInput.style.height = Math.min(askInput.scrollHeight, 200) + "px"; };
+  askInput.addEventListener("input", askGrow);
+  askInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    const text = askInput.value.trim();
+    if (!text) return;
+    askInput.value = ""; askGrow();
+    askSend(text);
+  });
+  async function askSend(text, again) {   // a question, or the same one again (Retry) with the model selected now
+    if (ASK.busy) { askNote("Wait for the current step to finish, or click Stop."); return; }
+    if (!again) askNote(text, "is-user");
+    else askNote(`Asking again with ${askModel().name || "the model chosen in Step 1"}: "${text.length > 80 ? text.slice(0, 77) + "…" : text}"`);
+    if (!ASK.session) { askNote("Choose the data first: click + and pick Use data from Step 3 or Select a data file."); return; }
+    const m = askModel();
+    if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
+    const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run });
+    if (!step) return;
+    ASK.steps.push(step); askRender(); askReport(step);
+  }
+  // A helper job with the status line (Thinking… / Running the code… and the time) and Stop
+  async function askJob(path, body) {
+    ASK.busy = true; askModelLabel();
+    const status = askEl("askStatus"), label = askEl("askStatusText"), t0 = Date.now();
+    status.hidden = false; label.textContent = "Starting…"; askEl("askRunBtn").disabled = true;
+    try {
+      const { job_id } = await api(path, body);
+      ASK.job = job_id;
+      for (;;) {
+        await sleep(600);
+        const j = await api("/jobs/" + job_id);
+        const secs = Math.round((Date.now() - t0) / 1000);
+        label.textContent = `${j.stage || "Working…"} ${secs >= 2 ? secs + " s" : ""}`;
+        if (j.status === "done") return j.result;
+        if (j.status === "stopped") { askNote("Stopped. The next step starts a fresh Python session with the steps so far."); return null; }
+        if (j.status === "error") { askNote(j.error || "Something went wrong.", "is-error"); return null; }
+      }
+    } catch (e) { askNote(e.message, "is-error"); return null; }
+    finally { ASK.busy = false; ASK.job = null; status.hidden = true; askEl("askRunBtn").disabled = false; askModelLabel(); askLockLang(); }
+  }
+  askEl("askStop").onclick = () => { if (ASK.job) api(`/jobs/${ASK.job}/stop`, {}).catch(() => {}); askEl("askStatusText").textContent = "Stopping…"; };
+  // The chat's short reply: the answer the code printed, with a link to its step
+  function askReport(step) {
+    const n = step.n, link = n ? `<button type="button" class="ask-step-link" data-goto="${esc(step.id)}">Step ${n}</button>` : "";
+    askEl("askEmpty")?.remove();
+    let html;
+    if (step.status === "pending") html = `The code for this question is ready in the results (not run yet). Check it, then click <b>Run</b>.`;
+    else if (step.status === "failed") html = `The code failed${step.fixed ? ", also after one fix" : ""}: ${esc((step.error || "").trim().split("\n").pop())}<br>Edit the code in the results, or click Retry.`;
+    else html = `${link}${link ? " · " : ""}${esc(step.answer || "Done: see the result.")}` + (step.unchecked && step.unchecked.length ? `<br><span style="color:var(--warn)">Check: ${esc(step.unchecked.join(", "))} ${step.unchecked.length === 1 ? "is" : "are"} not in the computed results.</span>` : "");
+    askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg ${step.status === "failed" ? "is-error" : "is-answer"}">${html}</div>`);
+    askEl("askMsgs").lastElementChild.querySelector("[data-goto]")?.addEventListener("click", (e) => askLight(e.target.dataset.goto, true));
+    askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
+  }
+
+  // ---------- Results (numbered steps) and the code pane ----------
+  const askNum = (s) => s.status === "ok" ? s.n : s.status === "pending" ? "…" : "!";
+  function askOutputs(s) {
+    return s.outputs.map((o) => o.type === "table"
+      ? `<div class="ask-out-table"><table class="data"><thead><tr>${o.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${o.rows.map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody>${o.n_rows > o.rows.length || o.n_cols > o.columns.length ? `<caption>Showing ${o.rows.length} of ${o.n_rows.toLocaleString()} rows${o.n_cols > o.columns.length ? ` and ${o.columns.length} of ${o.n_cols} columns` : ""}</caption>` : ""}</table></div>`
+      : o.type === "image" ? `<img class="ask-out-img" alt="Chart for step ${esc(s.n || "")}: ${esc(s.title)}" src="data:image/png;base64,${o.png}">`
+      : `<pre class="ask-out-text" tabindex="0">${esc(o.text)}</pre>`).join("");
+  }
+  function askCard(s) {
+    const printed = (s.printed || "").split("\n").filter((l) => !l.startsWith("Answer:")).join("\n").trim();
+    const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    return `<article class="ask-card is-${s.status === "ok" ? "ok" : s.status}" id="askCard-${esc(s.id)}" data-step="${esc(s.id)}">
+      <div class="ask-card-head"><span class="ask-num" aria-hidden="true">${askNum(s)}</span>
+        <div class="ask-card-title"><b>${s.status === "ok" ? "" : s.status === "pending" ? "Not run yet: " : "Failed: "}${esc(s.title)}</b><span>Asked: ${esc(s.question)}</span></div>
+        <div class="ask-card-actions">
+          <button type="button" class="ask-icon" data-act="edit" aria-label="Edit the code of ${esc(s.title)}" title="Edit the code">${icon('<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>')}</button>
+          <button type="button" class="ask-icon" data-act="delete" aria-label="Delete ${esc(s.title)}" title="Delete this step">${icon('<path d="M5 7h14M10 11v6M14 11v6M6.5 7l1 12a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2l1-12M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2"/>')}</button>
+        </div></div>
+      <div class="ask-card-body">
+        ${s.status === "pending" ? `<pre class="ask-out-text" tabindex="0">${esc(s.code)}</pre><div><button type="button" class="btn-primary ask-run-btn" data-act="run"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>Run</button></div>` : ""}
+        ${s.status === "failed" ? `<pre class="ask-out-error" tabindex="0">${esc(s.error || "")}</pre>` : ""}
+        ${askOutputs(s)}
+        ${printed && s.status !== "pending" ? `<pre class="ask-out-text" tabindex="0">${esc(printed)}</pre>` : ""}
+        ${s.status === "ok" && s.answer ? `<div class="ask-answer">${esc(s.answer)}</div>` : ""}
+        ${s.unchecked && s.unchecked.length ? `<div class="ask-flag">Check this answer: ${esc(s.unchecked.join(", "))} ${s.unchecked.length === 1 ? "does" : "do"} not appear in the computed results. The model may have typed ${s.unchecked.length === 1 ? "it" : "them"} itself.</div>` : ""}
+        ${s.model ? `<div class="ask-card-meta">${esc(s.model)}${s.seconds ? ` · ${s.seconds} s` : ""}${s.fixed ? " · fixed once after an error" : ""}</div>` : ""}
+      </div></article>`;
+  }
+  function askRender() {
+    const tl = askEl("askTimeline"), code = askEl("askCodeBody");
+    if (!ASK.steps.length) {
+      tl.innerHTML = '<div class="ask-empty"><b>Results appear here</b>Each question becomes a numbered step: 1, 2, 3… with its table, chart or numbers.</div>';
+    } else tl.innerHTML = ASK.steps.map(askCard).join("");
+    const kept = ASK.steps.filter((s) => s.status === "ok");
+    code.innerHTML = ASK.setup ? `<div class="ask-codeblock" data-step=""><div class="ask-codeblock-head">Setup: packages and data</div><pre tabindex="0">${esc(ASK.setup)}</pre></div>` +
+      kept.map((s) => `<div class="ask-codeblock" id="askCode-${esc(s.id)}" data-step="${esc(s.id)}"><button type="button" class="ask-codeblock-head" title="Show this step in the results">${s.n}. ${esc(s.title)}</button><pre tabindex="0">${esc(s.code.replace(/^\s*#\s*Title:.*\n?/m, ""))}</pre></div>`).join("")
+      : '<div class="ask-empty" style="font-family:var(--font-sans)"><b>The code of each step</b>Numbered like the results. Download it as one clean script that reproduces them.</div>';
+    askEl("askDlBtn").disabled = !kept.length;
+    const pending = ASK.steps.filter((s) => s.status === "pending");
+    askEl("askRunBtn").hidden = !pending.length;
+    askEl("askRunBtn").title = pending.length ? `Run the code for: ${pending[pending.length - 1].title}` : "";
+    askLockLang();
+  }
+  function askLockLang() { askEl("askLang").disabled = ASK.steps.length > 0; askEl("askLang").title = ASK.steps.length ? "The language is fixed for this session: the script must reproduce every step. Choose the data again to start over." : ""; }
+  function askLight(id, scroll) {   // a step in both panes
+    document.querySelectorAll(".ask-card.is-lit, .ask-codeblock.is-lit").forEach((x) => x.classList.remove("is-lit"));
+    const card = askEl("askCard-" + id), block = askEl("askCode-" + id);
+    [card, block].forEach((x) => x && x.classList.add("is-lit"));
+    if (scroll) { card?.scrollIntoView({ behavior: "smooth", block: "nearest" }); block?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+    if (window.innerWidth <= 860 && scroll) askTab("askResultsPane");
+  }
+  askEl("askCodeBody").addEventListener("click", (e) => { const b = e.target.closest(".ask-codeblock[data-step]"); if (b && b.dataset.step) askLight(b.dataset.step, true); });
+  askEl("askTimeline").addEventListener("click", async (e) => {
+    const card = e.target.closest(".ask-card"); if (!card) return;
+    const id = card.dataset.step, s = ASK.steps.find((x) => x.id === id), act = e.target.closest("[data-act]")?.dataset.act;
+    if (!act) { askLight(id, false); return; }
+    if (act === "run") return askRunStep(s, s.code);
+    if (act === "delete") {
+      if (!confirm(`Delete "${s.title}"?${s.status === "ok" ? " The steps after it run again, in case they used it." : ""}`)) return;
+      if (s.status !== "ok") { ASK.steps = ASK.steps.filter((x) => x !== s); askRender(); return; }
+      const v = await askJob("/ask/delete", { session: ASK.session, step: id });
+      if (v) { ASK.steps = v.steps; askRender(); }
+      return;
+    }
+    if (act === "edit") {
+      const body = card.querySelector(".ask-card-body");
+      if (body.querySelector(".ask-edit")) return;
+      body.insertAdjacentHTML("afterbegin", `<div class="ask-edit"><label class="sr-only" for="askEdit-${esc(id)}">Code of ${esc(s.title)}</label><textarea id="askEdit-${esc(id)}" spellcheck="false">${esc(s.code)}</textarea>
+        <div class="ask-edit-actions"><button type="button" data-edit="cancel">Cancel</button><button type="button" class="btn-primary" data-edit="run">Run this code</button></div></div>`);
+      const box = body.querySelector(".ask-edit"); box.querySelector("textarea").focus();
+      box.querySelector('[data-edit="cancel"]').onclick = () => box.remove();
+      box.querySelector('[data-edit="run"]').onclick = () => askRunStep(s, box.querySelector("textarea").value);
+    }
+  });
+  async function askRunStep(s, code) {   // a Manual step, or edited code; an edited earlier step runs the later ones again
+    const later = ASK.steps.slice(ASK.steps.indexOf(s) + 1).some((x) => x.status === "ok");
+    const own = s.status === "pending" && code === s.code;   // the model's code as written: one fix if it fails; an edit runs as it is
+    const v = await askJob("/ask/run", { session: ASK.session, step: s.id, code, llm: own ? askConfig() : null });
+    if (!v) return;
+    ASK.steps = v.steps; askRender();
+    const now = ASK.steps.find((x) => x.id === s.id);
+    if (now) { askReport(now); askLight(now.id, true); }
+    if (later && now && now.status === "ok") askNote("The steps after it ran again with this change.");
+  }
+  askEl("askRunBtn").onclick = () => { const p = ASK.steps.filter((s) => s.status === "pending").pop(); if (p) askRunStep(p, p.code); };
+  // Download: LASDA runs the script again from the start first
+  document.querySelectorAll("[data-ask-dl]").forEach((b) => b.onclick = async () => {
+    askMenu(askEl("askDlBtn"), askEl("askDlMenu"), false);
+    const r = await askJob("/ask/export", { session: ASK.session, format: b.dataset.askDl });
+    if (!r) return;
+    const url = URL.createObjectURL(new Blob([r.content], { type: b.dataset.askDl === "ipynb" ? "application/x-ipynb+json" : "text/x-python" }));
+    const a = document.createElement("a"); a.href = url; a.download = r.filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    askNote(r.checked ? `Downloaded ${r.filename}. Checked: run from the start, it reproduces every step.` : `Downloaded ${r.filename}, but run from the start it does not reproduce everything:\n${r.differences.join("\n")}`, r.checked ? "is-note" : "is-error");
+  });
+  ASK.lang = "python"; askEl("askLang").value = ASK.lang; askEl("askRunMode").value = ASK.run;
+  askEl("askLang").onchange = () => {
+    if (askEl("askLang").value === "r") { askEl("askLang").value = "python"; askNote("R comes in a later version of Ask your data. This session uses Python."); return; }
+    ASK.lang = askEl("askLang").value; askSave(); askEl("askCodeLang").textContent = ASK.lang === "r" ? "R" : "Python";
+  };
+  askEl("askRunMode").onchange = () => { ASK.run = askEl("askRunMode").value; askSave(); };
+  askEl("askUpload").onclick = () => askEl("askUploadFile").click();
+  askEl("askUploadFile").onchange = () => {
+    const f = askEl("askUploadFile").files[0]; askEl("askUploadFile").value = "";
+    if (f) askNote(`Code to run: ${f.name}. Running uploaded code is the next part to be built.`);
+  };
+  // The model list arrives from the helper after the page opens, and Step 1 can change it: keep the label in step
+  ["localModel", "cloudModel"].forEach((id) => {
+    new MutationObserver(askModelLabel).observe(askEl(id), { childList: true });
+    askEl(id).addEventListener("change", askModelLabel);
+  });
+  document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", askModelLabel));
+  if (location.hash === "#ask") showAsk(true);
   </script>
 
   <script id="lasda-community">

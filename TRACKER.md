@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-24 (Step 2 Extract data planned; Google Trends library done)
+Last updated: 2026-12-27 (Notebook workspace planned: chat + Jupyter; waiting for the user's decisions)
 
 ## Where things stand
 
@@ -555,3 +555,29 @@ Sample-data "Try it" button; remember a validated setup; recent analyses list; p
 - Local model available here: `gemma4:e2b` (small, ~5B; good for stress tests, not for quality judgements).
 
 - Google Trends "How often" (auto/day/week/month/year), built 2026-12-24: day only for periods up to ~9 months, week up to 5 years (Google's limits); month and year are averages of Google's values. Open question for the user: daily data over longer periods by joining overlapping 9-month windows (not built).
+
+## VS Code + Jupyter from the helper (tested 2026-12-27, not built)
+- User's goal (corrected): the helper installs VS Code + Jupyter (like Ollama); the user codes in VS Code with chat (local model from LASDA or cloud key) and the code runs in a Jupyter notebook. Separate from the 7-step page.
+- Test (separate VS Code 1.150 copy in the scratchpad, extensions Python + Jupyter + Ollama.ollama 0.0.14, 18 GB Mac):
+  - Works without GitHub sign-in: all Ollama models appear in the chat model picker (marked Tools); Agent mode runs; the agent calls createJupyterNotebook.
+  - Ollama gives 4K context by default; VS Code's Ollama extension asks for 64K (helper would have to set it). The agent's own instructions fill ~17K tokens.
+  - gemma4:e2b (4K and 64K): broken tool-call JSON every time, then claimed it had made the notebook (it had not).
+  - qwen3:8b (40K max): two failed Create File calls, no answer after 4.5 min.
+  - Qwen3.5:9b (64K): no reply in 11 min, request timed out.
+  - Not shown yet: notebook tools with a cloud model (needs the user's key).
+- Earlier idea (LASDA's own chat + notebook window) below.
+
+## Notebook workspace (planned 2026-12-27, not built)
+- Goal (user): with the helper, a window where the user types to a local or cloud LLM on one side and a Jupyter notebook runs the code and shows results on the other.
+- Proposed: LASDA's own split window (chat left, notebook right) on a Jupyter kernel in ~/.lasda/python-env (ipykernel + jupyter_client); model from Step 1; notebook saved as .ipynb in the user's folder; "Open in JupyterLab / VS Code" buttons. VS Code not bundled (Microsoft's licence does not allow shipping it inside our app; large); offered as an optional install/open.
+- Open decisions: own window vs real VS Code; run each cell after approval vs automatic; place in the page (outside the 7 steps).
+
+## Ask your data (decided 2026-12-27; stage 1 page built, not committed)
+- Button next to Cite this tool opens #ask: a view inside index.html (own address, Back returns) so the cloud key stays in memory only.
+- Layout A: chat | results, View code (</>) opens a third pane; drag handles, minimise/maximise, tabs on narrow screens.
+- Chat box (Claude-style): Enter sends (no send button); + menu = Use data from Step 3 / Select a data file; Python|R (locks after the first step); Run: Auto/Manual (Manual shows a Run button); model chip with green dot, switch model + reasoning levels; upload code (.py/.R/.ipynb) at the right end.
+- Step 3 data (and Step 4 preprocessed data) offered; several files load as separate tables; join only when the user asks (common columns told to the model).
+- No saved outputs: only the code is kept; download = clean numbered script (.py/.ipynb/.R/.Rmd), checked by a fresh run before download.
+- Stage 2 built 2026-12-27 (not pushed, waiting for the user's look): lasda_core/ask.py + /ask/* endpoints (API 46; page REQUIRED_API stays 45, old helpers get the 404 message), result cards, code pane (language, how to rerun, Download .py/.ipynb checked by a fresh run), Manual Run, edit/delete with replay, Stop (kills the worker; next step replays), number check, printed-method check. tests/test_ask.py 10 tests.
+- gemma4:e2b in the browser: 2-4 s per question; sometimes sloppy code (missing (), failed join even after the fix); the machinery handles it, quality depends on the model.
+- Next: stage 3 = upload code (.py/.R/.ipynb, split by # %% / cells), save the session's code in the folder; stage 5 = R.

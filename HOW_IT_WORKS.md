@@ -121,6 +121,7 @@ Test and warm-up calls use the least. After a page reload, the page offers
 | `lasda_core/prompts.py` | Every prompt sent to a model, and the JSON shapes the answers must have |
 | `lasda_core/combine.py` | Several data files: which file each analysis uses, and the merges offered to the researcher |
 | `lasda_core/extract.py` and `library/lasda_extract.py` | Step 2: settings from the request, the extraction script, the run (Google Trends through pytrends) |
+| `lasda_core/ask.py` | Ask your data (#ask, outside the seven steps): `Session` (one Python worker process per session: one namespace like a notebook; replies with printed text, tables, charts, the variables), `setup_code` (loading written by LASDA), `ask` (short prompt: tables, shared columns, variables, earlier steps → code → run → one fix), `run_code`/`delete_step` (an earlier change replays the whole timeline in order), `unchecked_numbers` (answer numbers typed into the print call), `export` (.py/.ipynb, checked by a fresh run) |
 | `lasda_core/texts.py` | Text analysis: when it is asked for, the column, method and themes |
 | `lasda_core/packages.py` | Extra packages: found in the code, downloaded before it runs |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data |

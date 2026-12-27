@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, ask, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -1018,6 +1018,80 @@ def job_stop(job_id: str):
     if job:
         job.stop()
     return {"stopping": bool(job)}
+
+
+# ---------- Ask your data (#ask): questions about the data, answered by code that runs in a Python session ----------
+
+class AskStart(BaseModel):
+    folder: str
+    files: list[str]
+    language: str = "python"
+
+
+@app.post("/ask/start", dependencies=guard)
+def ask_start(req: AskStart):
+    try:
+        return ask.start(req.folder, req.files, req.language)
+    except Exception as e:
+        _fail(e)
+
+
+class AskQuestion(BaseModel):
+    session: str
+    question: str
+    llm: dict
+    mode: str = "auto"
+
+
+@app.post("/ask/ask", dependencies=guard)
+def ask_question(req: AskQuestion):
+    if req.session not in ask.SESSIONS:
+        _fail("This Ask session has ended (the helper restarted). Choose the data again.")
+    return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode).id}
+
+
+class AskRun(BaseModel):
+    session: str
+    step: str
+    code: str
+    llm: dict | None = None   # only for the model's own code (Manual mode): one fix if it fails
+
+
+@app.post("/ask/run", dependencies=guard)
+def ask_run(req: AskRun):
+    return {"job_id": start_job("ask", ask.run_code, req.session, req.step, req.code, req.llm).id}
+
+
+class AskStep(BaseModel):
+    session: str
+    step: str
+
+
+@app.post("/ask/delete", dependencies=guard)
+def ask_delete(req: AskStep):
+    return {"job_id": start_job("ask", ask.delete_step, req.session, req.step).id}
+
+
+class AskExport(BaseModel):
+    session: str
+    format: str = "py"
+
+
+@app.post("/ask/export", dependencies=guard)
+def ask_export(req: AskExport):
+    return {"job_id": start_job("ask", ask.export, req.session, "ipynb" if req.format == "ipynb" else "py").id}
+
+
+class AskSession(BaseModel):
+    session: str
+
+
+@app.post("/ask/view", dependencies=guard)
+def ask_view(req: AskSession):
+    try:
+        return ask.get(req.session).view()
+    except Exception as e:
+        _fail(e)
 
 
 # ---------- The config file (Download Config / Load Config) ----------

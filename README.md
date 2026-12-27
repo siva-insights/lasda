@@ -108,6 +108,22 @@ draws with the analysis.
 on **Ready to analyse**. Each button checks what it needs: the models are validated
 when first needed, and a file you have not cleaned is used as it is.
 
+### Ask your data
+
+**Ask your data** (next to Cite this tool) opens a page of its own for interactive analysis: the chat on the left, the
+results on the right, the code in a third pane (**View code**). Choose the data with **+** (the files from Step 3, or a
+file of your own; several files load as separate tables and are joined only when you ask), then ask in plain words and
+press Enter. The model writes a few lines of Python, the helper runs them in a session that keeps the data and every
+variable made so far, and each question becomes a numbered step with its table, chart and a one-sentence answer.
+- **Run: Auto** runs the code at once; **Manual** shows it first and waits for **Run**. A failed run gets one fix from
+  the real error. Code you edit yourself runs exactly as written; editing or deleting a step runs the later ones again.
+- Numbers in the answer that the code did not compute are flagged. **Retry** asks again with the model chosen now; the
+  model and its reasoning level can be changed by clicking its name.
+- **Download** (in the code pane) gives one clean script, `.py` or `.ipynb`: the setup, then the numbered steps. LASDA
+  first runs it again from the start and tells you if any result differs. Only the code is kept, no outputs.
+- It stays light: the model gets the column names and the question, not the data (sample rows only with a local
+  model), and writes plain code; Python only for now (R later).
+
 How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
 Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the preprocessing code and the cleaned data),
