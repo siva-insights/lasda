@@ -1041,13 +1041,14 @@ class AskQuestion(BaseModel):
     question: str
     llm: dict
     mode: str = "auto"
+    samples: bool = True   # Step 3's switch: five example rows per file for the model
 
 
 @app.post("/ask/ask", dependencies=guard)
 def ask_question(req: AskQuestion):
     if req.session not in ask.SESSIONS:
         _fail("This Ask session has ended (the helper restarted). Choose the data again.")
-    return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode).id}
+    return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode, req.samples).id}
 
 
 class AskRun(BaseModel):
@@ -1055,11 +1056,12 @@ class AskRun(BaseModel):
     step: str
     code: str
     llm: dict | None = None   # only for the model's own code (Manual mode): one fix if it fails
+    samples: bool = True
 
 
 @app.post("/ask/run", dependencies=guard)
 def ask_run(req: AskRun):
-    return {"job_id": start_job("ask", ask.run_code, req.session, req.step, req.code, req.llm).id}
+    return {"job_id": start_job("ask", ask.run_code, req.session, req.step, req.code, req.llm, req.samples).id}
 
 
 class AskStep(BaseModel):

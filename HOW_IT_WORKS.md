@@ -164,7 +164,7 @@ The cleaned CSV links Step 4 to Step 5, so each step can use a different languag
 
 - **Is my data sent anywhere?** With local models (Ollama) nothing leaves the computer. With a cloud model the
   provider sees the description of the data (variable names, types, summaries), your hypotheses and instructions,
-  and five example rows only if you tick "Show the model five example rows per file" in Step 4.1; never the data files. If you ask for themes in a text column, the cloud model reads the texts of that column
+  and five example rows per file unless you switch off "Show the model five example rows per file" in Step 3 (on by default; Ask your data follows it too); never the data files. If you ask for themes in a text column, the cloud model reads the texts of that column
   (5.5 says so before you approve; RoBERTa and the topic model keep them on your computer). The code runs on
   your computer, in LASDA's own Python (or R, Stata, SPSS). API keys are never saved.
 - **A button answers "not found", or a step says "Your LASDA Helper is older than this page"**: the page (the

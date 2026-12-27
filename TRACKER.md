@@ -582,4 +582,5 @@ Sample-data "Try it" button; remember a validated setup; recent analyses list; p
 - gemma4:e2b in the browser: 2-4 s per question; sometimes sloppy code (missing (), failed join even after the fix); the machinery handles it, quality depends on the model.
 - Stage 2 pushed 2026-12-27 (f0699b4; build failed on pyflakes, fixed in 0dda433).
 - Stages 3 and 5 built 2026-12-27: upload your code (.py/.ipynb, .R/.Rmd; split by cells, chunks, # %% or RStudio sections; run as written, may read files; Auto stops at the first failure, Manual waits for Run which runs all waiting steps in order) and R sessions (WORKER_R without jsonlite; setup_code_r; .R/.Rmd download checked by a fresh run). Known packages a step needs are installed on first use (packages.ensure). tests/test_ask.py 13 tests (R test skips without R).
+- Released as build-73 (commit 37b1b77, Mac and Windows) on 2026-12-27.
 - Still open: saving the session's code in the user's folder (only kept in the helper's memory now).

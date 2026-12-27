@@ -558,13 +558,13 @@ def setup_code_r(prof, tables, folder):
 
 # ---------- One question: the model writes the code, the session runs it, one fix if it fails ----------
 
-def _context(session, cloud):
+def _context(session, cloud, samples=True):
     def told(d, name):   # the setup has already turned date columns into dates
         kind = "date (already a pandas datetime)" if session.language == "python" else "date (already a Date)"
         cols = [dict(c, kind=kind, top_values={}) if is_date(c) else c for c in d["columns"]]
         return dict(d, dataset=name, columns=cols)
     prof = {"datasets": [told(t["_d"], t["name"]) for t in session.tables]}
-    parts = ["## Tables (already loaded)", profiler.profile_for_prompt(prof, include_samples=not cloud, max_cols=80).strip()]
+    parts = ["## Tables (already loaded)", profiler.profile_for_prompt(prof, include_samples=samples, max_cols=80).strip()]
     for c in common_columns(session.tables):
         parts.append(f"Tables {c['tables'][0]} and {c['tables'][1]} share the column(s): {', '.join(c['columns'])}")
     table_names = {t["name"] for t in session.tables}
@@ -669,12 +669,12 @@ def _check(code, language, allow_files=False):
     return hits
 
 
-def ask(job, session_id, question, cfg_dict, mode="auto"):
+def ask(job, session_id, question, cfg_dict, mode="auto", samples=True):
     session = get(session_id)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
     cloud = cfg.provider != "ollama"
     system = system_for(session.language)
-    user = _context(session, cloud) + f"\n\n## Question\n{question}"
+    user = _context(session, cloud, samples) + f"\n\n## Question\n{question}"
     t0 = time.time()
     job.set_stage("Thinking…")
     reply = llm.chat(cfg, system, user, job=job, timeout=900, on_progress=lambda n: job.set_stage(f"Writing the code… {n} tokens"))
@@ -735,7 +735,7 @@ def _packages(job, language, code, uploaded=False):
     return packages.ensure(job, language, code, words=code if uploaded else "", say=lambda text: job.set_stage(text[0].upper() + text[1:] + "…"))
 
 
-def run_code(job, session_id, step_id, code, cfg_dict=None):
+def run_code(job, session_id, step_id, code, cfg_dict=None, samples=True):
     """Run a step's code as it is now: a Manual step, or one the user edited. An earlier step changed: the later
     steps may depend on it, so the whole timeline runs again from a fresh session."""
     session = get(session_id)
@@ -751,7 +751,7 @@ def run_code(job, session_id, step_id, code, cfg_dict=None):
     if cfg_dict:   # the model's code as it wrote it (Manual mode): one fix from the real error, as in Auto mode
         cfg = llm.LLMConfig.from_dict(cfg_dict)
         system = system_for(session.language)
-        _run_step(job, session, step, cfg, system, _context(session, cfg.provider != "ollama") + f"\n\n## Question\n{step['question']}")
+        _run_step(job, session, step, cfg, system, _context(session, cfg.provider != "ollama", samples) + f"\n\n## Question\n{step['question']}")
     else:   # the user's own edit runs exactly as written
         _run_step(job, session, step)
     return session.view()

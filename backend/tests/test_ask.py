@@ -210,3 +210,12 @@ def test_r_session_tables_charts_answers_and_download(data, monkeypatch, tmp_pat
     run = subprocess.run([ask.rscript_path(), str(out)], capture_output=True, text=True, timeout=120, cwd=tmp_path)
     assert run.returncode == 0 and "Answer: North sells most (30)." in run.stdout
     assert wait(start_job("ask", ask.export, v["session"], "rmd"))["content"].startswith("---")
+
+
+def test_example_rows_follow_the_step_3_switch(data, monkeypatch):
+    v = ask.start(str(data), ["sales.csv"])
+    seen = fake_model(monkeypatch, ["```python\nprint(1)\n```", "```python\nprint(2)\n```"])
+    wait(start_job("ask", ask.ask, v["session"], "With rows", {"provider": "anthropic", "model": "x", "api_key": "k"}, "auto", True))
+    wait(start_job("ask", ask.ask, v["session"], "Without rows", {"provider": "anthropic", "model": "x", "api_key": "k"}, "auto", False))
+    assert "Example rows" in seen[0] and "2023-01-01 | North | 10" in seen[0]
+    assert "Example rows" not in seen[1] and "North | 10" not in seen[1]

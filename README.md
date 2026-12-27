@@ -2,7 +2,8 @@
 
 LASDA turns a folder of data and a list of hypotheses into a Word report and a replication package in Python, R,
 SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves your computer, or with cloud models
-(Claude, OpenAI, Gemini, OpenRouter) and your own API key, which see the description of the data, and a text column only if you ask for themes in it.
+(Claude, OpenAI, Gemini, OpenRouter) and your own API key, which see the description of the data with five example rows per file
+(switch them off in Step 3 for more privacy), and a text column only if you ask for themes in it.
 
 **Live page:** https://siva-insights.github.io/lasda/ (the page also opens at http://localhost:8765 when the helper runs)
 
@@ -45,7 +46,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; every sheet, see Preview), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**
    (the first 500 rows, header fixed while scrolling) and a **Variable view** (types, missing values, summaries). The
-   model sees only the variable description and, if you allow it, five example rows; never the data files.
+   model sees only the variable description and five example rows per file (on by default; switch them off for more
+   privacy with a cloud model); never the data files.
    3.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
    other analyses, and the report quotes them word for word. 3.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 5, others only suggested.

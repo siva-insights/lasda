@@ -890,7 +890,7 @@
       <p class="page-eyebrow">For researchers and analysts</p>
       <h1>LLM Assisted Systematic Data Analysis (LASDA)</h1>
       <div class="head-meta"><span class="updated" id="lastUpdated" hidden></span></div>
-      <p class="page-lead">Turn your data and questions into a checked analysis: preprocessed data, results, a Word report, an interactive dashboard and code anyone can rerun, in Python, R, SPSS or Stata. With a local model it costs nothing, works offline and your data never leaves your computer; a cloud model (your own key) sees a description of the data, and a text column only if you ask it to find themes in it. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
+      <p class="page-lead">Turn your data and questions into a checked analysis: preprocessed data, results, a Word report, an interactive dashboard and code anyone can rerun, in Python, R, SPSS or Stata. With a local model it costs nothing, works offline and your data never leaves your computer; a cloud model (your own key) sees a description of the data with five example rows (you can switch those off), and a text column only if you ask it to find themes in it. <span class="tooltip" tabindex="0" role="button" aria-label="How does LASDA keep the numbers honest?">?<span class="tooltip-text" role="tooltip"><strong>How LASDA keeps the numbers honest.</strong> The model writes analysis code; your computer runs it. Every number in the report's tables comes from that code. The model only writes the prose, and any number in it that does not match a computed result is highlighted. You approve the plan before anything runs, and the replication package lets anyone rerun the analysis without LASDA. Always review the code before relying on the results.</span></span></p>
       <div class="cite-button-wrap">
         <button type="button" id="citeBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12c0 3-1.5 4.5-4 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12c0 3-1.5 4.5-4 5"/></svg>Cite this tool</button>
       </div>
@@ -990,7 +990,7 @@
                 <div class="row"><button type="button" id="loadCloudModelsBtn">Load models</button><span id="cloudNote" class="hint" style="margin:0"></span></div>
               </div>
             </div>
-            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and, only if you allow it in Step 3, five example rows. If you ask for themes in a text column, it also receives the texts of that column.</div>
+            <div class="note">Your key stays in this browser tab's memory and is sent only to the helper on your computer, which passes it to the provider. It is never saved to disk or written to the run logs. The provider receives the data description (column names, types, summaries) and five example rows per file (switch that off in Step 3 for more privacy). If you ask for themes in a text column, it also receives the texts of that column.</div>
           </div>
         </div>
 
@@ -1113,7 +1113,7 @@
             <table class="data"><thead><tr><th class="col-select"><label class="col-all"><input type="checkbox" id="allPreview" aria-label="Preview all files"> Preview</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preview?">?<span class="tooltip-text" role="tooltip">Shows the file below (its variables, or its first rows) so you can check it. Previewing does not add it to the analysis. The box in this heading ticks or clears all files.</span></span></th><th>File</th><th>Type</th><th>Size</th><th class="col-select"><label class="col-all"><input type="checkbox" id="allUse" aria-label="Use all files"> Use for preprocessing / analysis</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is using a file?">?<span class="tooltip-text" role="tooltip">Tick the files LASDA should work with: Step 4 combines and preprocesses them, and Steps 5 to 7 can use each of them. Unticked files are ignored. The box in this heading ticks or clears all files.</span></span></th></tr></thead><tbody id="filesBody"></tbody></table>
           </div>
           <div class="actions">
-            <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples"> Show the model five example rows per file</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is showing example rows?">?<span class="tooltip-text" role="tooltip">Lets the model see the first five rows of each file, which helps it understand codes and formats. Off: it sees only variable names, types and summaries. With a cloud model these rows are sent to the provider.</span></span>
+            <label class="row" style="margin:0 0 0 auto; font-weight:500"><input type="checkbox" class="switch" id="includeSamples" checked> Show the model five example rows per file</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is showing example rows?">?<span class="tooltip-text" role="tooltip">On by default: the model sees the first five rows of each file, which helps it understand codes, formats and what you ask. With a cloud model these rows are sent to the provider; switch this off for more privacy, and the model sees only variable names, types and summaries. Ask your data follows this switch too.</span></span>
           </div>
         </div>
         <div id="dataNote" class="note" style="white-space:pre-line"></div>
@@ -1138,7 +1138,7 @@
           </div>
           </details>
         </div>
-        <p class="hint" style="margin-top:14px">The model sees only the data description (and example rows if switched on), never the full data. Only when you ask for themes in a text column (5.4) does it read those texts.</p>
+        <p class="hint" style="margin-top:14px">The model sees only the data description and five example rows per file (unless you switch them off above), never the full data. Only when you ask for themes in a text column (5.4) does it read those texts.</p>
       </div>
     </section>
 
@@ -1832,7 +1832,7 @@
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
       cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value,
-      insights: insightKeys(), useLibrary: $("#useLibrary").checked, instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
+      insights: insightKeys(), useLibrary: $("#useLibrary").checked, includeSamples: $("#includeSamples").checked, instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -3526,7 +3526,6 @@
   function applyMode() {
     const local = radio("mode") === "local";
     $("#localBox").hidden = !local; $("#cloudBox").hidden = local;
-    $("#includeSamples").checked = local;   // example rows go to cloud providers only if the user opts in
   }
   function applyLanguage() {
     $("#stataBox").hidden = radio("language") !== "stata"; $("#prepStataBox").hidden = radio("prepLanguage") !== "stata";
@@ -3564,6 +3563,7 @@
     $("#maxAttempts3").value = $("#maxAttempts").value;
     if (saved.alpha) $("#alpha").value = saved.alpha;
     $("#useLibrary").checked = saved.useLibrary !== false;
+    $("#includeSamples").checked = saved.includeSamples !== false;   // on unless switched off (with a cloud model, for more privacy)
     if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
     showChoices();
     applyMode(); applyLanguage();
@@ -3682,7 +3682,7 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "analysisInstructions", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["think", "mode", "localModel", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary"];
+    const keepKeys = ["think", "mode", "localModel", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary", "includeSamples"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
     ["lasda_last_run", "lasda_last_code"].forEach((k) => localStorage.removeItem(k));
@@ -4175,7 +4175,7 @@
     if (m.levels) html += `<div class="ask-menu-sep"></div><div class="ask-menu-label">Reasoning</div>` +
       m.levels.values.map((v) => `<button type="button" role="menuitemradio" aria-checked="${v === m.think}" data-ask-think="${esc(JSON.stringify(v))}">${esc(thinkWord(v))}${check}</button>`).join("") +
       `<div class="ask-menu-hint">More reasoning can help with hard questions but takes longer and works the computer harder.</div>`;
-    html += `<div class="ask-menu-sep"></div><div class="ask-menu-hint">${m.local ? "Local or cloud is set in Step 1." : "Local or cloud is set in Step 1. Your key stays in this page only."}</div>`;
+    html += `<div class="ask-menu-sep"></div><div class="ask-menu-hint">${m.local ? "Local or cloud is set in Step 1." : "Local or cloud is set in Step 1. Your key stays in this page only."} ${$("#includeSamples").checked ? "The model sees five example rows per file (switch off in Step 3)." : "The model sees no example rows (Step 3)."}</div>`;
     askEl("askModelMenu").innerHTML = html;
     askEl("askModelMenu").querySelectorAll("[data-ask-model]").forEach((b) => b.onclick = () => { ASK.model = b.dataset.askModel; askSave(); askModelLabel(); askModelMenu(); askEl("askModelMenu").querySelector(`[data-ask-model="${CSS.escape(ASK.model)}"]`).focus(); });
     askEl("askModelMenu").querySelectorAll("[data-ask-think]").forEach((b) => b.onclick = () => { ASK.think[m.name] = JSON.parse(b.dataset.askThink); askSave(); askModelLabel(); askMenu(askEl("askModelBtn"), askEl("askModelMenu"), false); askEl("askModelBtn").focus(); });
@@ -4293,7 +4293,7 @@
     if (!ASK.session) { askNote("Choose the data first: click + and pick Use data from Step 3 or Select a data file."); return; }
     const m = askModel();
     if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
-    const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run });
+    const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run, samples: $("#includeSamples").checked });
     if (!step) return;
     ASK.steps.push(step); askRender(); askReport(step);
   }
@@ -4408,7 +4408,7 @@
   async function askRunStep(s, code) {   // a Manual step, or edited code; an edited earlier step runs the later ones again
     const later = ASK.steps.slice(ASK.steps.indexOf(s) + 1).some((x) => x.status === "ok");
     const own = s.status === "pending" && code === s.code && !s.uploaded;   // the model's code as written: one fix if it fails; your code runs as it is
-    const v = await askJob("/ask/run", { session: ASK.session, step: s.id, code, llm: own ? askConfig() : null });
+    const v = await askJob("/ask/run", { session: ASK.session, step: s.id, code, llm: own ? askConfig() : null, samples: $("#includeSamples").checked });
     if (!v) return;
     ASK.steps = v.steps; askRender();
     const now = ASK.steps.find((x) => x.id === s.id);
