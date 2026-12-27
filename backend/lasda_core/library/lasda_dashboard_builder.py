@@ -197,7 +197,11 @@ function rows() {
 }
 
 // ---------- summaries ----------
-function agg(vals, how) {
+function agg(vals, how, value) {
+  if (how === "share") {   // the % of rows (with a value) where the column equals the chosen value, e.g. passed = yes
+    const v = vals.filter((x) => x != null);
+    return v.length ? 100 * v.filter((x) => String(x) === String(value)).length / v.length : null;
+  }
   const v = vals.filter((x) => x != null && !Number.isNaN(x));
   if (how === "count") return vals.length;
   if (!v.length) return null;
@@ -251,16 +255,16 @@ function drawChart(c, idx) {
   const per = periodOf(c.x), xTitle = (c.x || "") + (per === 7 ? " (by month)" : per === 4 ? " (by year)" : "");
   const layout = { margin: { l: 56, r: 16, t: 30, b: 56 }, colorway: PALETTE, font: { size: 12 },
                    legend: { orientation: "h", x: 0, y: 1.14, yanchor: "bottom" },
-                   xaxis: { title: { text: xTitle }, automargin: true }, yaxis: { title: { text: c.y ? `${c.agg} of ${c.y}` : (c.type === "histogram" ? "rows" : c.agg === "count" ? "rows" : "") }, automargin: true } };
+                   xaxis: { title: { text: xTitle }, automargin: true }, yaxis: { title: { text: c.y ? (c.agg === "share" ? `% where ${c.y} = ${c.value}` : `${c.agg} of ${c.y}`) : (c.type === "histogram" ? "rows" : c.agg === "count" ? "rows" : "") }, automargin: true } };
   let traces = [], head = [], body = [];
-  const label = c.y ? `${c.agg} of ${c.y}` : "rows";
+  const label = c.y ? (c.agg === "share" ? `% where ${c.y} = ${c.value}` : `${c.agg} of ${c.y}`) : "rows";
   if (c.type === "bar" || c.type === "line") {
     const keys = c.color ? [c.x, c.color] : [c.x];
     const g = groupBy(idx, keys);
     const series = new Map();
     for (const [k, ii] of g) {
       const [xv, cv] = JSON.parse(k);
-      const y = agg(valuesOf(c.y, ii), c.y ? c.agg : "count");
+      const y = agg(valuesOf(c.y, ii), c.y ? c.agg : "count", c.value);
       const name = c.color ? String(cv) : label;
       if (!series.has(name)) series.set(name, []);
       series.get(name).push([xv, y]);
@@ -297,7 +301,7 @@ function drawChart(c, idx) {
   } else if (c.type === "pie") {
     const g = groupBy(idx, [c.x]);
     const lab = [], val = [];
-    for (const [k, ii] of g) { lab.push(JSON.parse(k)[0]); val.push(agg(valuesOf(c.y, ii), c.y ? c.agg : "count")); }
+    for (const [k, ii] of g) { lab.push(JSON.parse(k)[0]); val.push(agg(valuesOf(c.y, ii), c.y ? c.agg : "count", c.value)); }
     traces = [{ type: "pie", labels: lab, values: val, marker: { colors: PALETTE }, sort: false }];
     head = [c.x, label]; body = lab.map((l, k) => [l, val[k]]);
   } else if (c.type === "heatmap") {
@@ -319,8 +323,8 @@ function drawChart(c, idx) {
 }
 function drawKpis(idx) {
   $("#kpis").innerHTML = (CONFIG.kpis || []).map((k) => {
-    const v = k.agg === "count" && !k.column ? idx.length : agg(valuesOf(k.column, idx), k.agg);
-    return `<div class="kpi"><div class="v">${esc(fmt(v))}</div><div class="l">${esc(k.label)}</div></div>`;
+    const v = k.agg === "count" && !k.column ? idx.length : agg(valuesOf(k.column, idx), k.agg, k.value);
+    return `<div class="kpi"><div class="v">${esc(k.agg === "share" && v != null ? v.toFixed(1) + "%" : fmt(v))}</div><div class="l">${esc(k.label)}</div></div>`;
   }).join("");
 }
 function render() {

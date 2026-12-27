@@ -109,6 +109,19 @@ def _table(doc, rows, max_cols=10, font=8.5):
     doc.add_paragraph()
 
 
+def _is_id_column(c, rows):
+    """An identifier: named like one (student_id, ID) with a different value in nearly every row."""
+    name = str(c.get("name", "")).lower()
+    named = name == "id" or name.endswith("_id") or name.startswith("id_")
+    return named and rows and (c.get("n_unique") or 0) >= 0.9 * rows
+
+
+def _variable_row(c, rows):
+    if _is_id_column(c, rows):   # its mean or SD means nothing
+        return [c["name"], "ID", f"{c['missing_pct']}", "", "", "", ""]
+    return [c["name"], c["kind"], f"{c['missing_pct']}", _fmt(c.get("mean")), _fmt(c.get("sd")), _fmt(c.get("min")), _fmt(c.get("max"))]
+
+
 def _heading(doc, text, level=1):
     h = doc.add_heading(text, level=level)
     for r in h.runs:
@@ -243,8 +256,7 @@ def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flag
     for d in (prepared or {}).get("datasets", []):
         vrows = [["Variable", "Type", "Missing %", "Mean", "SD", "Min", "Max"]]
         for c in d.get("columns", [])[:40]:
-            vrows.append([c["name"], c["kind"], f"{c['missing_pct']}", _fmt(c.get("mean")), _fmt(c.get("sd")),
-                          _fmt(c.get("min")), _fmt(c.get("max"))])
+            vrows.append(_variable_row(c, d.get("rows")))
         doc.add_paragraph().add_run(f"The cleaned dataset ({d['dataset']})").bold = True
         _table(doc, vrows)
     if state.get("data_flags"):
@@ -342,8 +354,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         cols = [c for c in d["columns"] if c["name"] in used] or d["columns"][:25]
         vrows = [["Variable", "Type", "Missing %", "Mean", "SD", "Min", "Max"]]
         for c in cols:
-            vrows.append([c["name"], c["kind"], f"{c['missing_pct']}", _fmt(c.get("mean")), _fmt(c.get("sd")),
-                          _fmt(c.get("min")), _fmt(c.get("max"))])
+            vrows.append(_variable_row(c, d.get("rows")))
         _table(doc, vrows)
 
     _heading(doc, "3. Method")

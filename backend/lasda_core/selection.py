@@ -4,6 +4,8 @@ The rule table is the decision tree of an applied statistics textbook. It is the
 the choice is consistent and can be checked; the plan shows the reason. The interpretation model's own suggestion is
 kept, and a disagreement is flagged for the researcher, never applied silently.
 """
+import re
+
 from . import combine
 
 MODELS = {
@@ -22,6 +24,24 @@ FAMILY_WORDS = {
     "correlation": ["correlation", "pearson"], "spearman": ["spearman", "rank"], "mannwhitney": ["mann", "wilcoxon"],
     "kruskal": ["kruskal"], "mixed": ["mixed", "multilevel", "hierarchical", "random"], "mediation": ["mediat"],
 }
+
+
+COUNT_WORDS = re.compile(r"(^|_)(n|num|number|count|counts|freq|frequency|times|visits|children|kids|events|errors|calls|"
+                         r"purchases|orders|clicks|absences|absent|incidents|cases|accidents|deaths|births|arrests|trips|"
+                         r"sessions|transactions|complaints|defects|goals|patents|citations|employees|members|siblings)(_|$|s$)", re.I)
+MEASURE_WORDS = re.compile(r"(score|grade|mark|points|percent|pct|rate|ratio|age|income|salary|wage|price|cost|revenue|amount|"
+                           r"spend|weight|height|year|temp|rating|index|level|minutes|hours|seconds|duration|size|value|gpa|bmi)", re.I)
+
+
+def count_like(name, c):
+    """A whole number is a count (Poisson, negative binomial) only when it looks like one: a count word in the name
+    ("visits", "n_children"), or small numbers (mean up to 20) without a measurement word ("score", "age", "income").
+    Exam scores, ages and amounts in whole units are measurements: they are analysed as continuous."""
+    if COUNT_WORDS.search(name):
+        return True
+    if MEASURE_WORDS.search(name):
+        return False
+    return (c.get("mean") or 0) <= 20
 
 
 def variable_facts(prof):
@@ -50,7 +70,7 @@ def variable_facts(prof):
                 t = "categorical" if nu <= 30 else "text"
             elif c.get("integer") and nu <= 10 and (c["max"] - c["min"]) <= 10:
                 t = "ordinal"                # e.g. a 1-5 or 1-7 rating scale
-            elif c.get("integer") and c.get("min", 0) >= 0:
+            elif c.get("integer") and c.get("min", 0) >= 0 and count_like(name, c):
                 t = "count"
             elif c.get("min") is not None and 0 <= c["min"] and c["max"] <= 1:
                 t = "proportion"

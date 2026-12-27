@@ -1491,7 +1491,7 @@
               <div><label for="dashTitleIn">Title</label><input type="text" id="dashTitleIn"></div>
               <div><label for="dashFilters">Filters <span class="muted">(variables, comma separated)</span></label><input type="text" id="dashFilters"></div>
               <div class="span-2"><label for="dashDesc">Description</label><input type="text" id="dashDesc"></div>
-              <div class="span-2"><label for="dashKpis">Key numbers <span class="muted">(one per line: label = summary of variable, e.g. “Average fee = mean of monthly_fee”, or “Customers = count”)</span></label><textarea id="dashKpis" style="min-height:64px"></textarea></div>
+              <div class="span-2"><label for="dashKpis">Key numbers <span class="muted">(one per line: label = summary of variable, e.g. “Average fee = mean of monthly_fee”, “Customers = count”, or a rate: “Pass rate = share of passed = yes”)</span></label><textarea id="dashKpis" style="min-height:64px"></textarea></div>
             </div>
             <div class="list-title">Charts</div>
             <div id="dashCharts"></div>
@@ -1882,6 +1882,7 @@
   $("#openHelperBtn").onclick = () => api("/helper/focus", {}).catch(() => {});
   function setHelper(on) {
     S.helper = on;
+    if (typeof askModelLabel === "function") askModelLabel();   // Ask your data says when the helper is not running
     const pill = $("#helperPill");
     pill.classList.toggle("is-on", on);
     pill.querySelector("span").textContent = on ? "Helper connected" : "Helper not running";
@@ -2005,6 +2006,7 @@
     return { provider: $("#cloudProvider").value, model: $("#cloudWriter").value || $("#cloudModel").value, api_key: $("#apiKey").value.trim(), think: thinkOf("cloudWriter") };
   }
   // Installed models only, as in SEDG; models are installed in the LASDA Helper app
+  const DEFAULT_LOCAL_MODEL = "qwen2.5-coder:7b";   // the default when installed: light enough for a 16 GB laptop, good at code
   async function refreshLocalModels(fromLink) {
     const info = $("#localModelInfo");
     const refresh = ' <a href="#" id="refreshModels">Refresh list</a>';
@@ -2016,7 +2018,7 @@
         sel.value = pick;
       };
       S.modelSizes = d.sizes || {};
-      fill($("#localModel"), $("#localModel").value || saved.localModel);
+      fill($("#localModel"), $("#localModel").value || saved.localModel, DEFAULT_LOCAL_MODEL);
       S.thinkLocal = d.thinking || {}; showThinking("localModel");
       info.innerHTML = (!d.running ? (d.ollama_installed === false ? "Ollama is not installed. Install it from the LASDA Helper app (Components); the helper starts it for you." : "Ollama is starting. The LASDA Helper starts it when it opens.") + refresh
         : !d.installed.length ? "No models are installed yet. Install one in the LASDA Helper app (LLM Models)." + refresh
@@ -3371,7 +3373,7 @@
 
   // ---------- Step 7: interactive dashboard (plan -> approve -> dashboard.py -> dashboard.html) ----------
   const DASH_TYPES = ["bar", "line", "scatter", "histogram", "box", "pie", "heatmap", "table"];
-  const DASH_AGGS = ["count", "sum", "mean", "median", "min", "max"];
+  const DASH_AGGS = ["count", "sum", "mean", "median", "min", "max", "share"];
   function dashChartCard(c) {
     const div = document.createElement("div");
     div.className = "item-card dash-chart";
@@ -3383,12 +3385,13 @@
         <div><label>Chart type</label><select data-f="type">${opt(DASH_TYPES, c.type || "bar")}</select></div>
         <div><label>Summary</label><select data-f="agg">${opt(DASH_AGGS, c.agg || "count")}</select></div>
         ${field("x", "x (across)")}${field("y", "y (optional)")}${field("color", "Colour by (optional)")}
+        <div><label>Value counted (for share)</label><input type="text" data-f="value" value="${esc(c.value || "")}" placeholder="e.g. yes"></div>
         <div><label>Description</label><input type="text" data-f="description" value="${esc(c.description || "")}"></div>
       </div>`;
     div.querySelector("[data-remove]").onclick = () => div.remove();
     return div;
   }
-  const kpiLine = (k) => `${k.label} = ${k.agg === "count" && !k.column ? "count" : `${k.agg} of ${k.column}`}`;
+  const kpiLine = (k) => `${k.label} = ${k.agg === "count" && !k.column ? "count" : `${k.agg} of ${k.column}`}${k.agg === "share" ? ` = ${k.value}` : ""}`;
   function renderDashPlan(r) {
     const p = r.plan;
     $("#dashPlanEditor").hidden = false; $("#dashPlanWait").hidden = true;
@@ -3402,12 +3405,12 @@
   }
   function readDashPlan() {
     const kpis = $("#dashKpis").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-      const m = l.match(/^(.*?)=\s*(count|sum|mean|median|min|max)(?:\s+of\s+(\S+))?\s*$/i);
-      return m ? { label: m[1].trim(), agg: m[2].toLowerCase(), column: m[3] || "" } : { label: l, agg: "count", column: "" };
+      const m = l.match(/^(.*?)=\s*(count|sum|mean|median|min|max|share)(?:\s+of\s+(\S+))?(?:\s*=\s*(.+?))?\s*$/i);
+      return m ? { label: m[1].trim(), agg: m[2].toLowerCase(), column: m[3] || "", ...(m[4] ? { value: m[4].trim() } : {}) } : { label: l, agg: "count", column: "" };
     });
     const charts = [...document.querySelectorAll("#dashCharts .dash-chart")].map((c) => {
       const f = (k) => c.querySelector(`[data-f="${k}"]`).value.trim();
-      return { title: f("title"), type: f("type"), agg: f("agg"), x: f("x"), y: f("y"), color: f("color"), description: f("description") };
+      return { title: f("title"), type: f("type"), agg: f("agg"), x: f("x"), y: f("y"), color: f("color"), value: f("value"), description: f("description") };
     });
     return { data: S.dashTable || "", title: $("#dashTitleIn").value.trim(), description: $("#dashDesc").value.trim(),
              filters: $("#dashFilters").value.split(",").map((x) => x.trim()).filter(Boolean), kpis, charts };
@@ -4128,7 +4131,11 @@
   }
   const ASK_MENUS = [["askPlus", "askPlusMenu"], ["askModelBtn", "askModelMenu"], ["askDataBtn", "askDataMenu"], ["askDlBtn", "askDlMenu"]];
   ASK_MENUS.forEach(([b, m]) => {
-    askEl(b).onclick = () => { if (b === "askModelBtn") askModelMenu(); askMenu(askEl(b), askEl(m), askEl(m).hidden); };
+    askEl(b).onclick = () => {
+      if (b === "askModelBtn" && !S.helper) { askNote("Cannot reach the LASDA Helper. Open the LASDA Helper app (Step 1.1) and try again.", "is-error"); return; }
+      if (b === "askModelBtn") askModelMenu();
+      askMenu(askEl(b), askEl(m), askEl(m).hidden);
+    };
     askEl(m).addEventListener("keydown", (e) => {
       const items = [...askEl(m).querySelectorAll("button")], i = items.indexOf(document.activeElement);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
@@ -4158,6 +4165,12 @@
     return m.local ? { provider: "ollama", model: m.name, think: m.think } : { provider: m.provider, model: m.name, api_key: $("#apiKey").value.trim(), think: m.think };
   }
   function askModelLabel() {
+    if (!S.helper) {   // without the helper there is no model list: say what to do, as Step 3 does
+      askEl("askModelName").textContent = "Open the LASDA Helper"; askEl("askModelThink").textContent = "";
+      askEl("askDot").className = "ask-dot"; askEl("askModelBtn").title = "The LASDA Helper is not running. Open the LASDA Helper app (Step 1.1).";
+      askEl("askModelState").textContent = " (the helper is not running)";
+      return;
+    }
     const m = askModel();
     askEl("askModelName").textContent = m.name || (m.local ? "No local model" : "No cloud model");
     const thinkLabel = m.think == null || m.think === false ? "" : m.think === true ? "Thinking" : thinkWord(m.think);
@@ -4290,6 +4303,7 @@
     if (ASK.busy) { askNote("Wait for the current step to finish, or click Stop."); return; }
     if (!again) askNote(text, "is-user");
     else askNote(`Asking again with ${askModel().name || "the model chosen in Step 1"}: "${text.length > 80 ? text.slice(0, 77) + "…" : text}"`);
+    if (!S.helper) { askNote("Cannot reach the LASDA Helper. Open the LASDA Helper app (Step 1.1) and try again.", "is-error"); return; }
     if (!ASK.session) { askNote("Choose the data first: click + and pick Use data from Step 3 or Select a data file."); return; }
     const m = askModel();
     if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }

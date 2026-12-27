@@ -28,6 +28,10 @@ def simulated(n=600, seed=3):
     d["m"] = 0.7 * d.x + rng.normal(0, 1, n)
     d["y_med"] = 0.6 * d.m + 0.1 * d.x + rng.normal(0, 1, n)
     d["y_region"] = d.region.map({"north": 0.0, "south": 0.5, "east": 1.0}) + rng.normal(0, 1, n)
+    # Four groups where the first comparison (cs vs bio) is nothing and another (psy) is real: the overall test decides
+    d["major"] = rng.choice(["bio", "cs", "eco", "psy"], n)
+    d["y_major"] = d.major.map({"bio": 0.0, "cs": 0.0, "eco": 0.0, "psy": -0.6}) + 0.3 * d.z + rng.normal(0, 1, n)
+    d["pass_major"] = np.where(rng.random(n) < np.where(d.major == "psy", 0.35, 0.65), "yes", "no")
     return d
 
 
@@ -50,6 +54,8 @@ CASES = [  # (id, call, expected sign or None, should be significant)
     ("H16", 'model="kruskal", outcome="y_region", predictors=["region"]', 1, True),
     ("H17", 'model="spearman", outcome="y", predictors=["x"]', 1, True),
     ("H18", 'model="ols", outcome="y", predictors=["x"], controls=["z"], cluster="school"', 1, True),
+    ("H19", 'model="ols", outcome="y_major", predictors=["major"], controls=["z"]', None, True),
+    ("H20", 'model="logit", outcome="pass_major", predictors=["major"]', None, True),
 ]
 ROBUST = '["robust_se", "controls", "nonparametric", "outliers"]'
 

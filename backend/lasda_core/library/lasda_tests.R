@@ -31,15 +31,30 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   lv <- .lasda_two(y)
   list(y = as.numeric(as.character(y) == lv[2]), one = lv[2])
 }
-.lasda_key <- function(names, predictor, moderator = NULL) {
+.lasda_keys <- function(names, predictor, moderator = NULL) {
+  # The coefficients that carry the hypothesis: one, or one per group of a categorical predictor
   if (!is.null(moderator)) {
     hit <- names[grepl(":", names, fixed = TRUE) & grepl(predictor, names, fixed = TRUE) & grepl(moderator, names, fixed = TRUE)]
-    if (length(hit)) return(hit[1])
+    if (length(hit)) return(hit)
   }
   hit <- names[names == predictor]
   if (!length(hit)) hit <- names[startsWith(names, paste0("factor(", predictor, ")"))]
   if (!length(hit)) stop(paste("No coefficient for", predictor))
-  hit[1]
+  hit
+}
+.lasda_key <- function(names, predictor, moderator = NULL) .lasda_keys(names, predictor, moderator)[1]
+.lasda_overall <- function(res, b, V, keys, df, predictor, df2 = NA) {
+  # Several groups: one Wald test of all of them together decides the hypothesis (F with df2, else chi-square)
+  if (length(keys) < 2) return(res)
+  k <- length(keys)
+  W <- as.numeric(t(b[keys]) %*% solve(V[keys, keys, drop = FALSE]) %*% b[keys])
+  if (!is.na(df2)) { stat <- W / k; p <- stats::pf(stat, k, df2, lower.tail = FALSE); test <- sprintf("F(%d, %.0f)", k, df2) }
+  else { stat <- W; p <- stats::pchisq(W, k, lower.tail = FALSE); test <- sprintf("chi-square(%d)", k) }
+  ref <- levels(factor(df[[predictor]]))[1]
+  res$statistic <- stat; res$p_value <- p; res$df <- if (!is.na(df2)) df2 else k
+  res$note <- sprintf("Overall test across the %d groups of %s: %s = %.2f, p %s. The estimate shown is the largest difference from the reference group (%s): %s.",
+                      k + 1, predictor, test, stat, if (p < 0.001) "< 0.001" else sprintf("= %.3f", p), ref, res$term)
+  res
 }
 .lasda_sandwich <- function(fit, cluster = NULL) {
   # HC3 (or cluster-robust) covariance: bread %*% meat %*% bread, from the working residuals and weights
@@ -81,7 +96,8 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   if (kind == "logit") { b <- .lasda_binary(df[[outcome]]); df[[outcome]] <- b$y; one <- b$one }
   fit <- switch(kind, ols = stats::lm(f, df), logit = stats::glm(f, stats::binomial(), df),
                 poisson = stats::glm(f, stats::poisson(), df), negbin = MASS::glm.nb(f, df))
-  key <- .lasda_key(names(stats::coef(fit)), predictors[1], moderator)
+  keys <- .lasda_keys(names(stats::coef(fit)), predictors[1], moderator)
+  key <- keys[which.max(abs(stats::coef(fit)[keys]))]
   est <- unname(stats::coef(fit)[key])
   V <- if (cov == "HC3" || !is.null(cluster)) .lasda_sandwich(fit, if (!is.null(cluster)) df[[cluster]] else NULL) else stats::vcov(fit)
   se <- sqrt(V[key, key])
@@ -94,19 +110,22 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
                       statistic = unname(stats::coef(fit) / ses), stringsAsFactors = FALSE)
   es <- switch(kind, ols = summary(fit)$r.squared, exp(est))
   esn <- switch(kind, ols = "R squared", logit = paste0("odds ratio (outcome = ", one, ")"), "incidence rate ratio")
-  list(estimate = est, std_error = se, statistic = stat, p_value = p, ci_lower = est - crit * se, ci_upper = est + crit * se,
-       n = stats::nobs(fit), df = dfr, effect_size = es, effect_size_name = esn, term = key, table = table, fit = fit)
+  res <- list(estimate = est, std_error = se, statistic = stat, p_value = p, ci_lower = est - crit * se, ci_upper = est + crit * se,
+              n = stats::nobs(fit), df = dfr, effect_size = es, effect_size_name = esn, term = key, table = table, fit = fit)
+  .lasda_overall(res, stats::coef(fit), V, keys, df, predictors[1], if (kind == "ols") dfr else NA)
 }
 
 .lasda_ordinal <- function(df, outcome, predictors, controls) {
   terms <- vapply(c(predictors, controls), function(v) .lasda_term(df, v), "")
   df[[outcome]] <- factor(df[[outcome]], ordered = TRUE)
   fit <- MASS::polr(stats::as.formula(paste(outcome, "~", paste(terms, collapse = " + "))), df, Hess = TRUE)
-  key <- .lasda_key(names(stats::coef(fit)), predictors[1])
+  keys <- .lasda_keys(names(stats::coef(fit)), predictors[1])
+  key <- keys[which.max(abs(stats::coef(fit)[keys]))]
   est <- unname(stats::coef(fit)[key]); se <- sqrt(stats::vcov(fit)[key, key])
-  list(estimate = est, std_error = se, statistic = est / se, p_value = 2 * stats::pnorm(-abs(est / se)),
-       ci_lower = est - 1.96 * se, ci_upper = est + 1.96 * se, n = nrow(df), effect_size = exp(est),
-       effect_size_name = "proportional odds ratio", term = key)
+  res <- list(estimate = est, std_error = se, statistic = est / se, p_value = 2 * stats::pnorm(-abs(est / se)),
+              ci_lower = est - 1.96 * se, ci_upper = est + 1.96 * se, n = nrow(df), effect_size = exp(est),
+              effect_size_name = "proportional odds ratio", term = key)
+  .lasda_overall(res, stats::coef(fit), stats::vcov(fit), keys, df, predictors[1])
 }
 
 .lasda_mixed <- function(df, outcome, predictors, controls, moderator, cluster) {
@@ -115,12 +134,14 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   fit <- nlme::lme(stats::as.formula(paste(outcome, "~", paste(terms, collapse = " + "))),
                    random = stats::as.formula(paste("~ 1 |", cluster)), data = df, method = "REML")
   tt <- summary(fit)$tTable
-  key <- .lasda_key(rownames(tt), predictors[1], moderator)
+  keys <- .lasda_keys(rownames(tt), predictors[1], moderator)
+  key <- keys[which.max(abs(tt[keys, "Value"]))]
   est <- tt[key, "Value"]; se <- tt[key, "Std.Error"]; dfk <- tt[key, "DF"]
-  list(estimate = est, std_error = se, statistic = tt[key, "t-value"], p_value = tt[key, "p-value"], df = dfk,
-       ci_lower = est - stats::qt(0.975, dfk) * se, ci_upper = est + stats::qt(0.975, dfk) * se, n = nrow(df),
-       effect_size_name = paste("random intercept for", cluster), term = key,
-       table = data.frame(term = rownames(tt), tt, check.names = FALSE, row.names = NULL))
+  res <- list(estimate = est, std_error = se, statistic = tt[key, "t-value"], p_value = tt[key, "p-value"], df = dfk,
+              ci_lower = est - stats::qt(0.975, dfk) * se, ci_upper = est + stats::qt(0.975, dfk) * se, n = nrow(df),
+              effect_size_name = paste("random intercept for", cluster), term = key,
+              table = data.frame(term = rownames(tt), tt, check.names = FALSE, row.names = NULL))
+  .lasda_overall(res, nlme::fixef(fit), stats::vcov(fit), keys, df, predictors[1], dfk)
 }
 
 .lasda_ttest <- function(df, outcome, group) {
@@ -382,10 +403,17 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
 
 .lasda_is_cat <- function(x) !is.numeric(x) || length(unique(stats::na.omit(x))) <= 2
 
-lasda_describe <- function(item_id, data, variables = names(data), group_by = NULL, time_var = NULL) {
+.lasda_is_id <- function(data, v) {
+  # An identifier (student_id, ID ...) with a different value in nearly every row: not a variable to summarise
+  nm <- tolower(v); x <- stats::na.omit(data[[v]])
+  (nm == "id" || endsWith(nm, "_id") || startsWith(nm, "id_") || endsWith(nm, " id")) && length(x) > 0 && length(unique(x)) >= 0.9 * length(x)
+}
+lasda_describe <- function(item_id, data, variables = names(data), group_by = NULL, time_var = NULL, keep_ids = FALSE) {
   # Descriptive statistics: a 'Table 1' (overall and by group), group means with 95% CIs, cross-tabs, a trend over time.
+  # Identifier columns are left out (a mean of IDs means nothing); keep_ids = TRUE keeps them.
   key <- tolower(item_id)
   variables <- setdiff(intersect(variables, names(data)), c(group_by, time_var))
+  if (!keep_ids) variables <- Filter(function(v) !.lasda_is_id(data, v), variables)
   cols <- c(list(NULL), if (!is.null(group_by)) as.list(sort(unique(as.character(stats::na.omit(data[[group_by]]))))))
   rows <- list()
   for (v in variables) {

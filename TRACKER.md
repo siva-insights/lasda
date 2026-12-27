@@ -584,3 +584,13 @@ Sample-data "Try it" button; remember a validated setup; recent analyses list; p
 - Stages 3 and 5 built 2026-12-27: upload your code (.py/.ipynb, .R/.Rmd; split by cells, chunks, # %% or RStudio sections; run as written, may read files; Auto stops at the first failure, Manual waits for Run which runs all waiting steps in order) and R sessions (WORKER_R without jsonlite; setup_code_r; .R/.Rmd download checked by a fresh run). Known packages a step needs are installed on first use (packages.ensure). tests/test_ask.py 13 tests (R test skips without R).
 - Released as build-73 (commit 37b1b77, Mac and Windows) on 2026-12-27.
 - Still open: saving the session's code in the user's folder (only kept in the helper's memory now).
+
+## Review as expert + student (2026-12-27), waiting for the user's decisions
+Walkthrough: students.csv (320 rows; exam score 0-100, study hours, sleep, major, gender, passed), gemma4:e2b, all steps in ~1.5 min.
+Wrong results (fix first):
+1. selection.variable_facts: any non-negative integer column with >10 values is a "count" -> Poisson/negative binomial for exam scores, ages, incomes. The model had asked for correlation/ANOVA; LASDA's rule overrode it.
+2. lasda_tests.py/.R _key_param: a categorical predictor with >2 groups is judged on its first dummy only (H2 "Not supported", p=0.117; correct ANOVA F=8.0, p=0.00004). Affects ols-with-controls, logit, poisson/negbin, likely mixed/ordinal.
+3. Dashboard: no "share of rows where X = value" summary -> "Overall Pass Rate: 320" and "Pass rate by gender" as row counts.
+4. Descriptives include ID columns (student_id mean 1160.5).
+Experience: Ask your data says "No local model" when the helper is closed; Ask does not load Step 3's data by itself; first model in the list (Qwen3.5:9b, thinking on) is the default in a fresh browser (slowest); Mac install needs a Terminal command (unsigned app); report on NB uses log-scale estimates students cannot read.
+Fixed already: step numbers in messages (da4f4ab, local); five example rows on by default (1081385, local).

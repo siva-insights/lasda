@@ -3,6 +3,7 @@ key numbers); the researcher reviews and approves it; LASDA writes dashboard.py 
 plus fixed, tested drawing code); running dashboard.py writes dashboard.html: one file, opens in any browser, works
 offline, with the data inside it."""
 import json
+import re
 import pprint
 import shutil
 from pathlib import Path
@@ -14,7 +15,8 @@ from .profiler import profile_for_prompt
 
 BUILDER = Path(__file__).resolve().parent / "library" / "lasda_dashboard_builder.py"
 TYPES = ("bar", "line", "scatter", "histogram", "box", "pie", "heatmap", "table")
-AGGS = ("count", "sum", "mean", "median", "min", "max")
+AGGS = ("count", "sum", "mean", "median", "min", "max", "share")
+POSITIVE = ("yes", "y", "true", "1", "pass", "passed", "success", "succeeded", "won", "win", "agree", "positive", "completed", "active")
 
 SYSTEM = """You design clear, honest interactive dashboards for researchers and the people they report to. You use
 only the variables in the data description, with their exact names, and choose the simplest chart that answers each
@@ -25,11 +27,38 @@ SCHEMA = """{
   "description": "one sentence: who it is for and what it shows",
   "filters": ["exact variable names the viewer can filter by (categories, dates or numbers), at most 5"],
   "kpis": [{"label": "short label", "column": "exact variable name, or empty for the number of rows",
-            "agg": "count | sum | mean | median | min | max"}],
+            "agg": "count | sum | mean | median | min | max | share", "value": "only for share: the value counted, e.g. yes"}],
   "charts": [{"title": "chart title", "type": "bar | line | scatter | histogram | box | pie | heatmap | table",
               "x": "exact variable name", "y": "exact variable name or empty", "color": "exact variable name or empty",
-              "agg": "count | sum | mean | median | min | max", "description": "what the chart shows, one sentence"}]
-}"""
+              "agg": "count | sum | mean | median | min | max | share", "value": "only for share: the value of y counted",
+              "description": "what the chart shows, one sentence"}]
+}
+A rate or percentage of a category (pass rate, share of women, churn rate) is "share": the % of rows where the column
+equals "value" (for a chart, y is that column and x the groups). "count" is the number of rows, never a rate."""
+
+
+def _levels(col):
+    return [str(v) for v in ((col or {}).get("top_values") or {})]
+
+
+def _share_value(col, asked):
+    """The value a share counts: the one asked for if the column has it, else the 'positive' value of a yes/no column."""
+    levels = _levels(col)
+    if asked is not None and str(asked).strip():
+        hit = next((v for v in levels if v.lower() == str(asked).strip().lower()), None)
+        return hit if hit is not None else (str(asked).strip() if not levels else None)
+    if len(levels) == 2 or (col or {}).get("kind") == "binary":
+        return next((v for v in levels if v.lower() in POSITIVE), sorted(levels)[-1] if levels else None)
+    return None
+
+
+def _rate(agg, col, label, cols):
+    """A rate asked for as a count (\"pass rate\" = count of passed) is a share of the yes/no column."""
+    words = str(label or "").lower()
+    if col and agg in ("count", "sum", "mean") and re.search(r"\b(rate|share|percent|percentage|proportion|%)", words) \
+            and (cols.get(col) or {}).get("kind") in ("binary", "categorical") and len(_levels(cols.get(col))) == 2:
+        return "share", col
+    return agg, col
 
 
 def _prompt(data_text, instruction):
@@ -87,10 +116,17 @@ def normalize_plan(raw, prof):
             continue
         col, agg = fix(k.get("column")), str(k.get("agg") or "count").lower()
         agg = agg if agg in AGGS else "count"
-        if agg != "count" and not _numeric(cols.get(col)):
+        agg, col = _rate(agg, col, k.get("label"), cols)
+        value = _share_value(cols.get(col), k.get("value")) if agg == "share" else None
+        if agg == "share" and value is None:
+            warnings.append(f'Key number "{k.get("label") or col}": no value of {col} to count; left out.')
+            continue
+        if agg not in ("count", "share") and not _numeric(cols.get(col)):
             agg, col = "count", ""
-        plan["kpis"].append({"label": str(k.get("label") or (f"{agg} of {col}" if col else "Rows")).strip()[:60],
-                             "column": col, "agg": agg})
+        kpi = {"label": str(k.get("label") or (f"{agg} of {col}" if col else "Rows")).strip()[:60], "column": col, "agg": agg}
+        if agg == "share":
+            kpi["value"] = value
+        plan["kpis"].append(kpi)
     plan["kpis"] = plan["kpis"][:6]
     for i, c in enumerate([c for c in raw.get("charts") or [] if isinstance(c, dict)], start=1):
         t = str(c.get("type") or "bar").lower().strip()
@@ -112,7 +148,11 @@ def normalize_plan(raw, prof):
             problem = "no x variable"
         if t == "box" and not y:
             x, y = "", x
-        if t in ("bar", "line", "pie") and y and not _numeric(cols.get(y)):
+        agg, y = _rate(agg, y, c.get("title"), cols) if y else (agg, y)
+        value = _share_value(cols.get(y), c.get("value")) if agg == "share" and y else None
+        if agg == "share" and value is None:
+            agg = "count" if not _numeric(cols.get(y)) else "mean"
+        if t in ("bar", "line", "pie") and y and agg != "share" and not _numeric(cols.get(y)):
             y, agg = "", "count"
         if not y and agg != "count" and t in ("bar", "line", "pie"):
             agg = "count"
@@ -120,9 +160,11 @@ def normalize_plan(raw, prof):
         if problem:
             warnings.append(f'Chart "{title or i}" left out: {problem}.')
             continue
-        plan["charts"].append({"id": f"V{len(plan['charts']) + 1}", "title": title or f"{t} of {y or x}", "type": t,
-                               "x": x, "y": y, "color": color, "agg": agg,
-                               "description": str(c.get("description") or "").strip()[:300]})
+        chart = {"id": f"V{len(plan['charts']) + 1}", "title": title or f"{t} of {y or x}", "type": t,
+                 "x": x, "y": y, "color": color, "agg": agg, "description": str(c.get("description") or "").strip()[:300]}
+        if agg == "share":
+            chart["value"] = value
+        plan["charts"].append(chart)
     plan["charts"] = plan["charts"][:10]
     if not plan["charts"]:   # nothing usable: a sensible overview
         nums = [n for n, c in cols.items() if _numeric(c) and not n.endswith("_id") and n != "id"]

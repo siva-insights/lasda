@@ -61,17 +61,57 @@ def _ci_t(est, se, df, level=0.95):
     return est - t * se, est + t * se
 
 
-def _key_param(params, predictor, moderator=None):
-    """The parameter that carries the hypothesis: the predictor's coefficient, or the interaction with a moderator."""
-    names = list(params.index)
+def _key_terms(names, predictor, moderator=None, prefix=None):
+    """The parameters that carry the hypothesis: the predictor's coefficient, or one per group of a categorical
+    predictor (and the same for an interaction with a moderator)."""
+    names = list(names)
     if moderator:
         hits = [n for n in names if ":" in n and predictor in n and moderator in n]
         if hits:
-            return hits[0]
-    hits = [n for n in names if n == predictor] or [n for n in names if n.startswith(f"C({predictor})")]
+            return hits
+    starts = prefix or f"C({predictor})"
+    hits = [n for n in names if n == predictor] or [n for n in names if n.startswith(starts)]
     if hits:
-        return hits[0]
+        return hits
     raise KeyError(f"No coefficient for {predictor} in the model")
+
+
+def _key_param(params, predictor, moderator=None):
+    return _key_terms(params.index, predictor, moderator)[0]
+
+
+def _overall(fit, terms, use_f):
+    """One test of all the groups of a categorical predictor together (Wald F or chi-square): the hypothesis is
+    decided on this, not on one group's coefficient."""
+    names = list(fit.params.index)
+    R = _np.zeros((len(terms), len(names)))
+    for i, term in enumerate(terms):
+        R[i, names.index(term)] = 1.0
+    w = fit.wald_test(R, use_f=use_f, scalar=True)
+    stat, p = float(_np.squeeze(w.statistic)), float(_np.squeeze(w.pvalue))
+    df1 = float(getattr(w, "df_num", None) or len(terms))
+    df2 = float(getattr(w, "df_denom", None) or _np.nan) if use_f else _np.nan
+    return stat, p, df1, df2
+
+
+def _groups_note(df, predictor, terms, key, stat, p, df1, df2, use_f):
+    levels = sorted(_pd.Series(df[predictor]).dropna().astype(str).unique())
+    named = [t.split("[T.", 1)[-1].rstrip("]") if "[T." in t else t.split(predictor + "_", 1)[-1] for t in terms]
+    ref = next((lv for lv in levels if lv not in named), levels[0] if levels else "?")
+    test = f"F({df1:.0f}, {df2:.0f})" if use_f and not _np.isnan(df2) else f"chi-square({df1:.0f})"
+    pt = "< 0.001" if p < 0.001 else f"= {p:.3f}"
+    return (f"Overall test across the {len(terms) + 1} groups of {predictor}: {test} = {stat:.2f}, p {pt}. "
+            f"The estimate shown is the largest difference from the reference group ({ref}): {key}.")
+
+
+def _with_overall(out, fit, df, predictor, terms, key, use_f):
+    """A categorical predictor with several groups: the statistic, p and df come from the overall test."""
+    if len(terms) < 2:
+        return out
+    stat, p, df1, df2 = _overall(fit, terms, use_f)
+    out.update(statistic=stat, p_value=p, df=df2 if use_f else df1,
+               note=_groups_note(df, predictor, terms, key, stat, p, df1, df2, use_f))
+    return out
 
 
 def _coef_table(fit):
@@ -121,7 +161,8 @@ def _regression_result(kind, df, outcome, predictors, controls, moderator, clust
         df = df.copy()
         df[outcome], one = _as_binary(df[outcome])
     fit = _regress(kind, df, outcome, predictors, controls, moderator, cluster, cov)
-    key = _key_param(fit.params, predictors[0], moderator)
+    terms = _key_terms(fit.params.index, predictors[0], moderator)
+    key = max(terms, key=lambda k: abs(float(fit.params[k])))
     est, se, p = float(fit.params[key]), float(fit.bse[key]), float(fit.pvalues[key])
     lo, hi = [float(x) for x in fit.conf_int().loc[key]]
     out = {"estimate": est, "std_error": se, "statistic": float(fit.tvalues[key]), "p_value": p, "ci_lower": lo,
@@ -132,7 +173,7 @@ def _regression_result(kind, df, outcome, predictors, controls, moderator, clust
         out.update(effect_size=float(_np.exp(est)), effect_size_name="incidence rate ratio")
     elif kind == "ols":
         out.update(effect_size=float(fit.rsquared), effect_size_name="R squared")
-    return out
+    return _with_overall(out, fit, df, predictors[0], terms, key, use_f=kind == "ols")
 
 
 def _ordinal_result(df, outcome, predictors, controls, moderator, cluster, cov=None):
@@ -140,11 +181,13 @@ def _ordinal_result(df, outcome, predictors, controls, moderator, cluster, cov=N
     X = _pd.get_dummies(df[predictors + controls], drop_first=True).astype(float)
     y = _pd.Categorical(df[outcome], ordered=True)
     fit = OrderedModel(y, X, distr="logit").fit(method="bfgs", disp=False, maxiter=500)
-    key = next(c for c in X.columns if c == predictors[0] or c.startswith(predictors[0] + "_"))
+    terms = [c for c in X.columns if c == predictors[0] or c.startswith(predictors[0] + "_")]
+    key = max(terms, key=lambda k: abs(float(fit.params[k])))
     est, se = float(fit.params[key]), float(fit.bse[key])
-    return {"estimate": est, "std_error": se, "statistic": est / se, "p_value": float(fit.pvalues[key]),
-            "ci_lower": est - 1.96 * se, "ci_upper": est + 1.96 * se, "n": int(fit.nobs), "df": _np.nan,
-            "effect_size": float(_np.exp(est)), "effect_size_name": "proportional odds ratio", "fit": fit, "term": key}
+    out = {"estimate": est, "std_error": se, "statistic": est / se, "p_value": float(fit.pvalues[key]),
+           "ci_lower": est - 1.96 * se, "ci_upper": est + 1.96 * se, "n": int(fit.nobs), "df": _np.nan,
+           "effect_size": float(_np.exp(est)), "effect_size_name": "proportional odds ratio", "fit": fit, "term": key}
+    return _with_overall(out, fit, df, predictors[0], terms, key, use_f=False)
 
 
 def _mixed_result(df, outcome, predictors, controls, moderator, cluster, cov=None):
@@ -152,11 +195,13 @@ def _mixed_result(df, outcome, predictors, controls, moderator, cluster, cov=Non
     if moderator:
         terms.append(f"{_term(df, predictors[0])}:{_term(df, moderator)}")
     fit = _smf.mixedlm(f"{outcome} ~ " + " + ".join(terms), df, groups=df[cluster]).fit(reml=True)
-    key = _key_param(fit.params, predictors[0], moderator)
+    keys = _key_terms(fit.params.index, predictors[0], moderator)
+    key = max(keys, key=lambda k: abs(float(fit.params[k])))
     lo, hi = [float(x) for x in fit.conf_int().loc[key]]
-    return {"estimate": float(fit.params[key]), "std_error": float(fit.bse[key]), "statistic": float(fit.tvalues[key]),
-            "p_value": float(fit.pvalues[key]), "ci_lower": lo, "ci_upper": hi, "n": int(fit.nobs), "df": _np.nan,
-            "effect_size": _np.nan, "effect_size_name": f"random intercept for {cluster}", "fit": fit, "term": key}
+    out = {"estimate": float(fit.params[key]), "std_error": float(fit.bse[key]), "statistic": float(fit.tvalues[key]),
+           "p_value": float(fit.pvalues[key]), "ci_lower": lo, "ci_upper": hi, "n": int(fit.nobs), "df": _np.nan,
+           "effect_size": _np.nan, "effect_size_name": f"random intercept for {cluster}", "fit": fit, "term": key}
+    return _with_overall(out, fit, df, predictors[0], keys, key, use_f=False)
 
 
 # ---------- group comparisons and associations ----------
@@ -520,11 +565,22 @@ def _is_cat(s):
     return not _numeric(s) or s.nunique() <= 2
 
 
-def lasda_describe(item_id, data, variables=(), group_by=None, time_var=None):
+def _is_id(data, v):
+    """An identifier (student_id, ID, id_customer with a different value in nearly every row): not a variable to summarise."""
+    name = str(v).lower()
+    named = name == "id" or name.endswith("_id") or name.startswith("id_") or name.endswith(" id")
+    s = data[v].dropna()
+    return named and len(s) > 0 and s.nunique() >= 0.9 * len(s)
+
+
+def lasda_describe(item_id, data, variables=(), group_by=None, time_var=None, keep_ids=False):
     """Descriptive statistics for the chosen variables: a 'Table 1' (overall and by group), group means with 95%
-    confidence intervals, cross-tabs and a trend over time. Saves tables and figures named <item_id>_*."""
+    confidence intervals, cross-tabs and a trend over time. Saves tables and figures named <item_id>_*.
+    Identifier columns are left out (a mean of IDs means nothing); keep_ids=True keeps them."""
     key = str(item_id).lower()
     variables = [v for v in (variables or data.columns) if v in data.columns and v not in (group_by, time_var)]
+    if not keep_ids:
+        variables = [v for v in variables if not _is_id(data, v)]
     cols = [None] + (sorted(data[group_by].dropna().unique(), key=str) if group_by else [])
     rows = []
     for v in variables:
