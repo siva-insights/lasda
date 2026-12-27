@@ -5,7 +5,6 @@ Light on the computer: the model gets a short prompt (the columns, the variables
 with a cloud model) and writes plain code; LASDA runs it. Only the code is kept: the timeline of steps becomes one
 clean script that reproduces the results.
 """
-import ast
 import json
 import re
 import subprocess
