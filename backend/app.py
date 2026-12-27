@@ -1079,7 +1079,21 @@ class AskExport(BaseModel):
 
 @app.post("/ask/export", dependencies=guard)
 def ask_export(req: AskExport):
-    return {"job_id": start_job("ask", ask.export, req.session, "ipynb" if req.format == "ipynb" else "py").id}
+    return {"job_id": start_job("ask", ask.export, req.session, req.format).id}
+
+
+class AskUpload(BaseModel):
+    session: str
+    filename: str
+    text: str
+    mode: str = "auto"
+
+
+@app.post("/ask/upload", dependencies=guard)
+def ask_upload(req: AskUpload):
+    if len(req.text) > 2_000_000:
+        _fail("That file is too large to run as steps (over 2 MB of code).")
+    return {"job_id": start_job("ask", ask.upload, req.session, req.filename, req.text, req.mode).id}
 
 
 class AskSession(BaseModel):

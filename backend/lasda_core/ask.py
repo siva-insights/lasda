@@ -5,18 +5,20 @@ Light on the computer: the model gets a short prompt (the columns, the variables
 with a cloud model) and writes plain code; LASDA runs it. Only the code is kept: the timeline of steps becomes one
 clean script that reproduces the results.
 """
+import base64
 import json
 import re
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import codegen, formats, llm, profiler
+from . import codegen, formats, llm, packages, profiler
 from .config import LASDA_VERSION
-from .env_manager import analysis_python
+from .env_manager import analysis_python, rscript_path
 from .jobs import StopRequested, _no_window
 
 SESSIONS = {}
@@ -148,6 +150,116 @@ for line in sys.stdin:
     reply_to.flush()
 '''
 
+# The R session: like the Python one. A request is the code between a line "\036BEGIN" and a line "\036END" (base R
+# has no JSON reader); the reply is one JSON line written by the small writer below. Charts go to PNG files that the
+# helper reads (base R has no base64 writer).
+WORKER_R = r'''
+MARK <- "\036LASDA "
+.lasda <- new.env()
+.lasda$out <- list()
+.lasda$dir <- file.path(tempdir(), "lasda_plots")
+dir.create(.lasda$dir, showWarnings = FALSE)
+.js_str <- function(s) {
+  s <- enc2utf8(as.character(s))
+  s <- gsub("\\", "\\\\", s, fixed = TRUE)
+  s <- gsub("\"", "\\\"", s, fixed = TRUE)
+  s <- gsub("\n", "\\n", s, fixed = TRUE)
+  s <- gsub("\r", "\\r", s, fixed = TRUE)
+  s <- gsub("\t", "\\t", s, fixed = TRUE)
+  s <- gsub("[[:cntrl:]]", " ", s)
+  paste0("\"", s, "\"")
+}
+.js <- function(x) {
+  if (is.null(x)) return("null")
+  if (is.list(x)) {
+    if (!is.null(names(x)) && length(x) > 0) return(paste0("{", paste0(.js_str(names(x)), ":", vapply(x, .js, ""), collapse = ","), "}"))
+    return(paste0("[", paste0(vapply(x, .js, ""), collapse = ","), "]"))
+  }
+  if (length(x) != 1) return(paste0("[", paste0(vapply(as.list(x), .js, ""), collapse = ","), "]"))
+  if (is.na(x)) return("null")
+  if (is.logical(x)) return(if (x) "true" else "false")
+  if (is.numeric(x)) return(format(x, digits = 15, scientific = FALSE))
+  .js_str(x)
+}
+.cell <- function(v) {
+  if (length(v) == 0 || is.na(v)) return("")
+  if (is.numeric(v)) {
+    if (is.finite(v) && v == round(v) && abs(v) < 1e15) return(format(v, big.mark = ",", scientific = FALSE, trim = TRUE))
+    if (is.finite(v) && abs(v) >= 1000) return(formatC(v, format = "f", digits = 2, big.mark = ","))
+    return(format(signif(v, 4), trim = TRUE))
+  }
+  substr(as.character(v), 1, 200)
+}
+.table <- function(x) {
+  if (inherits(x, "table") && length(dim(x)) == 1) x <- as.data.frame(x, stringsAsFactors = FALSE)
+  else if (inherits(x, "table") || is.matrix(x)) x <- as.data.frame.matrix(x)
+  x <- as.data.frame(x)
+  n <- nrow(x)
+  shown <- utils::head(x, 50)
+  rn <- rownames(shown)
+  keep_rn <- !is.null(rn) && any(is.na(suppressWarnings(as.integer(rn))))   # labels, not leftover row numbers
+  cols <- c(if (keep_rn) "", names(shown))
+  rows <- lapply(seq_len(nrow(shown)), function(i) {
+    r <- c(if (keep_rn) rn[i], vapply(seq_along(shown), function(j) .cell(shown[[j]][i]), ""))
+    as.list(r[seq_len(min(60, length(r)))])
+  })
+  list(type = "table", columns = as.list(cols[seq_len(min(60, length(cols)))]), rows = rows, n_rows = n, n_cols = length(cols))
+}
+display <- function(...) {
+  for (obj in list(...)) {
+    if (is.data.frame(obj) || is.matrix(obj) || inherits(obj, "table")) .lasda$out[[length(.lasda$out) + 1]] <- .table(obj)
+    else print(obj)
+  }
+  invisible(NULL)
+}
+.lasda$run <- function(code) {   # a function, so its own variables stay out of the user's workspace
+  .lasda$out <- list(); .lasda$err <- NULL
+  unlink(list.files(.lasda$dir, full.names = TRUE))
+  grDevices::png(file.path(.lasda$dir, "plot%03d.png"), width = 7, height = 4.5, units = "in", res = 110)
+  printed <- utils::capture.output({
+    withCallingHandlers(
+      tryCatch({
+        for (e in parse(text = code, keep.source = FALSE)) {
+          r <- withVisible(eval(e, envir = globalenv()))
+          if (r$visible && !is.null(r$value)) display(r$value)
+        }
+      }, error = function(e) {
+        call <- paste(deparse(conditionCall(e)), collapse = " ")
+        .lasda$err <- paste0("Error", if (nzchar(call) && call != "NULL" && !startsWith(call, "eval(")) paste0(" in ", call) else "", ": ", conditionMessage(e))
+      }),
+      warning = function(w) { cat("Warning:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") },
+      message = function(m) { if (!inherits(m, "packageStartupMessage")) cat(conditionMessage(m)); invokeRestart("muffleMessage") })
+  }, type = "output")
+  while (grDevices::dev.cur() > 1) grDevices::dev.off()
+  vars <- list()
+  for (nm in setdiff(ls(globalenv()), c("display", "DATA_DIR", "SEED", "MARK"))) {
+    obj <- get(nm, envir = globalenv())
+    if (is.function(obj)) next
+    v <- list(name = nm, type = class(obj)[1])
+    if (is.data.frame(obj)) { v$shape <- as.list(dim(obj)); v$columns <- as.list(utils::head(names(obj), 40)) }
+    else if (is.atomic(obj) && length(obj) == 1) v$value <- substr(paste(format(obj), collapse = ""), 1, 60)
+    else if (is.atomic(obj)) v$shape <- list(length(obj))
+    vars[[length(vars) + 1]] <- v
+  }
+  cat(MARK, .js(list(printed = paste(printed, collapse = "\n"), outputs = .lasda$out, error = .lasda$err, variables = vars,
+                     plots = as.list(sort(list.files(.lasda$dir, full.names = TRUE))))), "\n", sep = "")
+  flush(stdout())
+}
+.lasda$con <- file("stdin", open = "r")
+repeat {
+  .lasda$line <- readLines(.lasda$con, n = 1, warn = FALSE)
+  if (length(.lasda$line) == 0) break
+  if (.lasda$line != "\036BEGIN") next
+  .lasda$code <- character()
+  repeat {
+    .lasda$l <- readLines(.lasda$con, n = 1, warn = FALSE)
+    if (length(.lasda$l) == 0 || .lasda$l == "\036END") break
+    .lasda$code <- c(.lasda$code, .lasda$l)
+  }
+  .lasda$run(.lasda$code)
+}
+'''
+
 SYSTEM = """You write {lang} code for an interactive data analysis. The data is already loaded, and the code runs in a session that keeps every variable made by earlier steps.
 Rules:
 - Reply with one ```{fence} code block and nothing else. Its first line is a comment: # Title: <a short title for this step, 2 to 6 words>
@@ -159,8 +271,32 @@ Rules:
 - Every number must come from the code; never type a number in yourself."""
 
 
+SYSTEM_R = """You write R code for an interactive data analysis. The data is already loaded (data.frames), and the code runs in a session that keeps every variable made by earlier steps.
+Rules:
+- Reply with one ```r code block and nothing else. Its first line is a comment: # Title: <a short title for this step, 2 to 6 words>
+- Use base R, dplyr and ggplot2; load a package you use with library(). Do not read or write files, do not install packages, do not use the internet.
+- Use the tables and variables by the names given below. Never make up example data. Join tables only when the question asks for it, on the column they share.
+- Show a table with display(table), only the rows that matter. Make at most one chart (ggplot2, then print it), with a title and axis labels.
+- End with one sentence that answers the question, printed from the computed values, for example:
+  cat(sprintf("Answer: %s has the highest total sales (%s).\n", top_region, format(round(top_total), big.mark = ",")))
+- Every number must come from the code; never type a number in yourself."""
+
+
+_SCRATCH = []
+
+
+def _scratch():
+    if not _SCRATCH:
+        _SCRATCH.append(tempfile.mkdtemp(prefix="lasda_ask_"))
+    return _SCRATCH[0]
+
+
 def _lang_name(language):
     return "Python" if language == "python" else "R"
+
+
+def system_for(language):
+    return SYSTEM.format(lang="Python", fence="python") if language == "python" else SYSTEM_R
 
 
 # ---------- The session ----------
@@ -175,15 +311,24 @@ class Session:
         self.lock = threading.Lock()
         self.prof = _profile(folder, files)
         self.tables = _tables(self.prof)
-        self.setup = setup_code(self.prof, self.tables, Path(folder))
+        self.setup = (setup_code if language == "python" else setup_code_r)(self.prof, self.tables, Path(folder))
         self.created = time.time()
 
     # The worker: started on first use and again after Stop; then the setup and the kept steps run again
     def _start(self, job=None):
-        py = analysis_python()
-        if not py:
-            raise RuntimeError("LASDA's Python environment is not installed. Set it up in the LASDA Helper (Components).")
-        self.proc = subprocess.Popen([py, "-I", "-u", "-c", WORKER], cwd=self.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        if self.language == "r":
+            rs = rscript_path()
+            if not rs:
+                raise RuntimeError("R was not found on this computer. Install R (cloud.r-project.org), or choose Python.")
+            worker = Path(_scratch()) / "lasda_ask_worker.R"
+            worker.write_text(WORKER_R, encoding="utf-8")
+            cmd = [rs, str(worker)]
+        else:
+            py = analysis_python()
+            if not py:
+                raise RuntimeError("LASDA's Python environment is not installed. Set it up in the LASDA Helper (Components).")
+            cmd = [py, "-I", "-u", "-c", WORKER]
+        self.proc = subprocess.Popen(cmd, cwd=self.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", **_no_window())
         r = self._send(self.setup, job)
         if r["error"]:
@@ -201,11 +346,22 @@ class Session:
             job.check_stop()
             job.procs.add(self.proc)
         try:
-            self.proc.stdin.write(json.dumps({"code": code}) + "\n")
+            if self.language == "r":
+                self.proc.stdin.write("\x1eBEGIN\n" + code.replace("\r\n", "\n") + "\n\x1eEND\n")
+            else:
+                self.proc.stdin.write(json.dumps({"code": code}) + "\n")
             self.proc.stdin.flush()
             for line in self.proc.stdout:
                 if line.startswith(MARK):
                     r = json.loads(line[len(MARK):])
+                    for f in r.pop("plots", None) or []:   # R's charts: PNG files
+                        p = Path(f)
+                        if p.exists() and p.stat().st_size:
+                            r["outputs"].append({"type": "image", "png": base64.b64encode(p.read_bytes()).decode()})
+                        p.unlink(missing_ok=True)
+                    r["printed"] = r.get("printed") or ""
+                    r["outputs"] = r.get("outputs") or []
+                    r["variables"] = r.get("variables") or []
                     self.variables = r["variables"]
                     return r
         except (BrokenPipeError, OSError, ValueError):
@@ -216,13 +372,13 @@ class Session:
         self.close()   # the worker ended: stopped, or it crashed
         if job and job.stop_flag:
             raise StopRequested()
-        raise RuntimeError("The Python session ended unexpectedly. Run the step again to start a fresh one.")
+        raise RuntimeError(f"The {_lang_name(self.language)} session ended unexpectedly. Run the step again to start a fresh one.")
 
     def run(self, code, job=None):
         with self.lock:
             if not self.alive():
                 if job:
-                    job.set_stage("Starting the Python session and loading the data…")
+                    job.set_stage(f"Starting the {_lang_name(self.language)} session and loading the data…")
                 self._start(job)
             return self._send(code, job)
 
@@ -253,7 +409,7 @@ class Session:
 
 def step_view(s, session):
     n = next((i + 1 for i, k in enumerate(session.kept()) if k["id"] == s["id"]), None)
-    return {k: s.get(k) for k in ("id", "question", "title", "code", "status", "outputs", "printed", "error", "answer", "unchecked", "model", "seconds", "fixed")} | {"n": n}
+    return {k: s.get(k) for k in ("id", "question", "title", "code", "status", "outputs", "printed", "error", "answer", "unchecked", "model", "seconds", "fixed", "uploaded")} | {"n": n}
 
 
 def _profile(folder, files):
@@ -353,11 +509,59 @@ def setup_code(prof, tables, folder):
     return "\n".join(L)
 
 
+def setup_code_r(prof, tables, folder):
+    """The R version of the setup: the same data, the same clean column names, dates as dates."""
+    datasets = [t["_d"] for t in tables]
+    L = [*formats.r_helpers(datasets)]
+    L += [f"SEED <- {SEED}", "set.seed(SEED)", "", "# The folder with the data: change this line if you move the data",
+          f"DATA_DIR <- {codegen._q(str(folder).replace(chr(92), '/'))}"]
+    for t in tables:
+        d, name = t["_d"], t["name"]
+        if d.get("prep_path"):
+            path = codegen._q(d["prep_path"].replace(chr(92), "/"))
+            L.append("# The preprocessed data from LASDA Step 4")
+        else:
+            top, member, _, packed = formats.source(d["file"])
+            path = f"file.path(DATA_DIR, {codegen._q(top)})"
+            if packed:
+                path = f"unpack({path}{', ' + codegen._q(member) if member else ''})"
+        ext = d["ext"]
+        if ext in formats.TEXT:
+            enc = "UTF-8-BOM" if d.get("encoding", "utf-8") == "utf-8" else "latin1"
+            L.append(f"{name} <- read.csv({path}, sep = {codegen._q(d.get('delimiter', ','))}, fileEncoding = {codegen._q(enc)}, "
+                     "check.names = FALSE, stringsAsFactors = FALSE)")
+        elif ext in formats.EXCEL + (".ods",):
+            sh = formats.sheet(d["file"])
+            L.append(f"{name} <- as.data.frame(readxl::read_excel({path}, sheet = {codegen._q(sh) if sh else 1}))")
+        elif ext == ".dta":
+            L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::read_dta({path})))")
+        elif ext in formats.SPSS + (".por", ".sas7bdat", ".xpt"):
+            read = {".por": "read_por", ".sas7bdat": "read_sas", ".xpt": "read_xpt"}.get(ext, "read_sav")
+            L.append(f"{name} <- as.data.frame(haven::zap_labels(haven::{read}({path})))")
+        elif ext in formats.R_DATA:
+            L.append(f"{name} <- read_r_table({path})")
+        elif ext in formats.ARROW:
+            L.append(f"{name} <- as.data.frame(arrow::read_{ext[1:]}({path}))")
+        elif ext in formats.JSON:
+            L.append(f"{name} <- as.data.frame(jsonlite::fromJSON({path}, flatten = TRUE))")
+        names = [c["name"] for c in d["columns"]]
+        if names != [c["original"] for c in d["columns"]]:
+            L.append(f"names({name}) <- c({', '.join(codegen._q(n) for n in names)})   # clean column names")
+        for c in d["columns"]:
+            if is_date(c):
+                timed = any(":" in str(v) for v in (c.get("top_values") or {}))
+                conv = f'as.POSIXct({name}[["{c["name"]}"]], tz = "UTC")' if timed else f'as.Date({name}[["{c["name"]}"]])'
+                L.append(f'{name}[["{c["name"]}"]] <- {conv}')
+    L.append('if (!exists("display")) display <- function(x) print(x)   # outside LASDA, tables are printed')
+    return "\n".join(L)
+
+
 # ---------- One question: the model writes the code, the session runs it, one fix if it fails ----------
 
 def _context(session, cloud):
     def told(d, name):   # the setup has already turned date columns into dates
-        cols = [dict(c, kind="date (already a pandas datetime)", top_values={}) if is_date(c) else c for c in d["columns"]]
+        kind = "date (already a pandas datetime)" if session.language == "python" else "date (already a Date)"
+        cols = [dict(c, kind=kind, top_values={}) if is_date(c) else c for c in d["columns"]]
         return dict(d, dataset=name, columns=cols)
     prof = {"datasets": [told(t["_d"], t["name"]) for t in session.tables]}
     parts = ["## Tables (already loaded)", profiler.profile_for_prompt(prof, include_samples=not cloud, max_cols=80).strip()]
@@ -420,11 +624,14 @@ def unchecked_numbers(answer, printed, outputs, code=""):
             for r in o["rows"]:
                 found += _numbers(" ".join(r))
     # The answer's print call: numbers written into its text were typed; numbers filled in from {values} were computed
-    lits = re.findall(r"print\(\s*f?([\"'])Answer:(.*?)\1", code or "", re.S)
-    if lits:
+    lines = [x for x in (code or "").splitlines() if "Answer:" in x]
+    if lines:   # the strings written on the answer's line(s), without {values} (Python) or %s formats (R)
         typed = set()
-        for _, lit in lits:
-            typed |= set(NUM.findall(re.sub(r"\{[^}]*\}", " ", lit)))
+        for x in lines:
+            for _, lit in re.findall(r"([\"'])(.*?)(?<!\\)\1", x):
+                lit = re.sub(r"\{[^}]*\}", " ", lit)
+                lit = re.sub(r"%[-+ 0#]*\d*(?:\.\d+)?[sdifeEgGxX%]", " ", lit)
+                typed |= set(NUM.findall(lit))
         return [m for m in NUM.findall(answer) if m in typed and not _harmless(m)]
     bad = []
     typed = set()
@@ -449,9 +656,15 @@ def _harmless(m):
     return "." not in m and not m.endswith("%") and (abs(v) < 13 or 1900 <= v <= 2100)
 
 
-def _check(code, language):
+FILES = {"python": r"\b(read_csv|read_excel|read_stata|read_parquet|read_spss|read_sas|to_csv|to_excel|to_parquet|open)\s*\(",
+         "r": r"\b(read\.csv|read\.table|read_csv|read_excel|read_dta|read_sav|readRDS|readLines|fromJSON|write\.csv|write\.table|saveRDS|writeLines|sink|file)\s*\("}
+BASIC = {"python": {"pandas", "numpy", "matplotlib", "scipy", "statsmodels"}, "r": {"dplyr", "ggplot2"}}
+
+
+def _check(code, language, allow_files=False):
+    """Why the code may not run ([] = it may). The model's code works on the loaded tables; uploaded code may read files."""
     hits = codegen.forbidden_calls(language, code)
-    if re.search(r"\b(read_csv|read_excel|read_stata|read_parquet|to_csv|to_excel|open)\s*\(", code):
+    if not allow_files and re.search(FILES[language], code):
         hits.append("reading or writing files")
     return hits
 
@@ -460,8 +673,7 @@ def ask(job, session_id, question, cfg_dict, mode="auto"):
     session = get(session_id)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
     cloud = cfg.provider != "ollama"
-    lang = _lang_name(session.language)
-    system = SYSTEM.format(lang=lang, fence=session.language)
+    system = system_for(session.language)
     user = _context(session, cloud) + f"\n\n## Question\n{question}"
     t0 = time.time()
     job.set_stage("Thinking…")
@@ -483,10 +695,13 @@ def ask(job, session_id, question, cfg_dict, mode="auto"):
 def _run_step(job, session, step, cfg=None, system=None, user=None):
     """Run the step's code; with a model, a failed run gets one fix from the real error."""
     for attempt in (0, 1):
-        hits = _check(step["code"], session.language)
+        hits = _check(step["code"], session.language, allow_files=step.get("uploaded"))
+        need = "" if hits else _packages(job, session.language, step["code"], step.get("uploaded"))
         if hits:
-            r = {"error": "LASDA does not run code that uses: " + ", ".join(sorted(set(hits))) + ". The data is already loaded; work with the tables by name.",
-                 "outputs": [], "printed": ""}
+            r = {"error": "LASDA does not run code that uses: " + ", ".join(sorted(set(hits))) + "." +
+                 ("" if step.get("uploaded") else " The data is already loaded; work with the tables by name."), "outputs": [], "printed": ""}
+        elif need:
+            r = {"error": need, "outputs": [], "printed": ""}
         else:
             job.set_stage("Running the code…")
             r = session.run(step["code"], job)
@@ -511,6 +726,15 @@ def _run_step(job, session, step, cfg=None, system=None, user=None):
     step["status"] = "failed"
 
 
+def _packages(job, language, code, uploaded=False):
+    """Install a well-known package the code needs (first use only); the user's own code may name any package."""
+    extra = packages.imports(language, code) - BASIC[language]
+    if not extra:
+        return ""
+    job.set_stage("Checking the packages the code needs…")
+    return packages.ensure(job, language, code, words=code if uploaded else "", say=lambda text: job.set_stage(text[0].upper() + text[1:] + "…"))
+
+
 def run_code(job, session_id, step_id, code, cfg_dict=None):
     """Run a step's code as it is now: a Manual step, or one the user edited. An earlier step changed: the later
     steps may depend on it, so the whole timeline runs again from a fresh session."""
@@ -518,7 +742,7 @@ def run_code(job, session_id, step_id, code, cfg_dict=None):
     step = _step(session, step_id)
     later = [s for s in session.steps[session.steps.index(step) + 1:] if s["status"] == "ok"]
     step["code"] = code
-    step["title"] = _title(code, step["question"])
+    step["title"] = _title(code, step["title"])
     if later:   # it sits before kept steps: run the whole timeline again, in order, with the new code in its place
         step["status"] = "ok"
         job.set_stage("Running every step again from the start…")
@@ -526,11 +750,91 @@ def run_code(job, session_id, step_id, code, cfg_dict=None):
         return session.view()
     if cfg_dict:   # the model's code as it wrote it (Manual mode): one fix from the real error, as in Auto mode
         cfg = llm.LLMConfig.from_dict(cfg_dict)
-        system = SYSTEM.format(lang=_lang_name(session.language), fence=session.language)
+        system = system_for(session.language)
         _run_step(job, session, step, cfg, system, _context(session, cfg.provider != "ollama") + f"\n\n## Question\n{step['question']}")
     else:   # the user's own edit runs exactly as written
         _run_step(job, session, step)
     return session.view()
+
+
+# ---------- Uploaded code: the user's own script, split into steps and run as written ----------
+
+UPLOAD_LANG = {".py": "python", ".ipynb": "python", ".r": "r", ".rmd": "r"}
+
+
+def split_upload(filename, text, language):
+    """[(title, code)]: notebook cells, R Markdown chunks, or the parts of a script between "# %%" (or RStudio's
+    "# Name ----") markers; a script without markers is one step."""
+    ext = Path(filename).suffix.lower()
+    want = UPLOAD_LANG.get(ext)
+    if not want:
+        raise RuntimeError("Upload a .py or .ipynb file (Python), or a .R or .Rmd file (R).")
+    if ext == ".ipynb":
+        try:
+            nb = json.loads(text)
+        except ValueError:
+            raise RuntimeError(f"{filename} is not a readable Jupyter notebook.")
+        meta = nb.get("metadata") or {}
+        lang = ((meta.get("kernelspec") or {}).get("language") or (meta.get("language_info") or {}).get("name") or "python").lower()
+        want = "r" if lang == "r" else "python"
+    if want != language:
+        raise RuntimeError(f"This session is {_lang_name(language)}; {filename} is {_lang_name(want)} code. "
+                           f"Choose {_lang_name(want)} in the chat box (before the first step) to run it.")
+    parts, title = [], ""
+    if ext == ".ipynb":
+        for cell in nb.get("cells", []):
+            src = "".join(cell.get("source", [])) if isinstance(cell.get("source"), list) else cell.get("source", "")
+            if cell.get("cell_type") == "markdown":
+                head = next((x.lstrip("#").strip() for x in src.splitlines() if x.strip()), "")
+                title = head[:70] or title
+            elif cell.get("cell_type") == "code":
+                code = "\n".join(x for x in src.splitlines() if not re.match(r"\s*[%!]", x))   # notebook magics (%matplotlib, !pip)
+                if code.strip():
+                    parts.append((title, code)); title = ""
+    elif ext == ".rmd":
+        for m in re.finditer(r"(?ms)^(.*?)^```\{r[^}]*\}[ \t]*\n(.*?)^```[ \t]*$", text):
+            heads = [x.lstrip("#").strip() for x in m.group(1).splitlines() if x.startswith("#")]
+            if m.group(2).strip():
+                parts.append(((heads[-1] if heads else "")[:70], m.group(2).rstrip()))
+    else:
+        marker = r"^\s*#\s*%%(.*)$" + (r"|^#+\s*(.+?)\s*-{4,}\s*$" if ext == ".r" else "")
+        cur_title, cur = "", []
+        for line in text.splitlines():
+            m = re.match(marker, line)
+            if m:
+                if "\n".join(cur).strip():
+                    parts.append((cur_title, "\n".join(cur).strip("\n")))
+                cur_title, cur = ((m.group(1) or (m.group(2) if m.lastindex and m.lastindex > 1 else "") or "").strip())[:70], []
+            else:
+                cur.append(line)
+        if "\n".join(cur).strip():
+            parts.append((cur_title, "\n".join(cur).strip("\n")))
+    if not parts:
+        raise RuntimeError(f"{filename} has no code to run.")
+    out = []
+    for i, (ttl, code) in enumerate(parts, 1):
+        first = next((x.lstrip("#").strip() for x in code.splitlines() if x.strip().startswith("#") and len(x.strip()) > 2), "")
+        out.append((ttl or first[:70] or (f"{Path(filename).name}, part {i}" if len(parts) > 1 else Path(filename).name), code))
+    return out
+
+
+def upload(job, session_id, filename, text, mode="auto"):
+    session = get(session_id)
+    parts = split_upload(filename, text, session.language)
+    new = []
+    for i, (title, code) in enumerate(parts, 1):
+        step = {"id": uuid.uuid4().hex[:8], "question": f"Uploaded {Path(filename).name}" + (f" (part {i} of {len(parts)})" if len(parts) > 1 else ""),
+                "title": title, "code": code, "model": "", "status": "pending", "outputs": [], "printed": "", "error": None,
+                "answer": "", "fixed": False, "uploaded": True}
+        session.steps.append(step)
+        new.append(step)
+    if mode != "manual":
+        for i, step in enumerate(new, 1):
+            job.set_stage(f"Running {Path(filename).name}: part {i} of {len(new)}…" if len(new) > 1 else f"Running {Path(filename).name}…")
+            _run_step(job, session, step)
+            if step["status"] != "ok":
+                break   # the later parts likely need this one: they wait, not run
+    return session.view() | {"added": [s["id"] for s in new]}
 
 
 def delete_step(job, session_id, step_id):
@@ -549,11 +853,23 @@ def delete_step(job, session_id, step_id):
 def script(session, fmt="py"):
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     files = ", ".join(t["file"] for t in session.tables)
+    need = ("pandas, numpy, scipy, statsmodels and matplotlib" if session.language == "python" else "R with the packages the steps load (library lines)")
     head = [f"Analysis made with LASDA Ask your data ({stamp})",
             f"Data: {files}",
-            "How to rerun: install pandas, numpy, scipy, statsmodels and matplotlib; check DATA_DIR below points at the",
+            f"How to rerun: install {need}; check DATA_DIR below points at the",
             "folder with the data; then run this file from top to bottom. Each numbered step reproduces one result."]
     steps = session.kept()
+    if fmt == "rmd":
+        L = ["---", f'title: "{head[0]}"', "output: html_document", "---", "", " ".join(head[1:]), "", "## Setup: packages and data", "",
+             "```{r setup, message=FALSE}", session.setup, "```"]
+        for i, s in enumerate(steps, 1):
+            L += ["", f"## {i}. {s['title']}", "", f"Asked: {s['question']}", "", "```{r}", _strip_title(s["code"]), "```"]
+        return "\n".join(L) + "\n"
+    if fmt == "r":
+        L = ["# " + h for h in head] + ["", "# ---- Setup: packages and data ----", session.setup]
+        for i, s in enumerate(steps, 1):
+            L += ["", "", f"# ---- {i}. {s['title']} ----", f"# Asked: {s['question']}", _strip_title(s["code"])]
+        return "\n".join(L) + "\n"
     if fmt == "ipynb":
         cells = [_md("# " + head[0] + "\n\n" + "\n\n".join(head[1:])), _md("## Setup: packages and data"), _code(session.setup)]
         for i, s in enumerate(steps, 1):
@@ -590,6 +906,7 @@ def _fingerprint(r):
 def export(job, session_id, fmt="py"):
     """The script, after one fresh run of the setup and every step: do the numbers come out the same?"""
     session = get(session_id)
+    fmt = fmt if fmt in (("py", "ipynb") if session.language == "python" else ("r", "rmd")) else ("py" if session.language == "python" else "r")
     steps = session.kept()
     if not steps:
         raise RuntimeError("There are no steps to download yet.")
@@ -607,15 +924,17 @@ def export(job, session_id, fmt="py"):
                 differ.append(f"Step {i} ({s['title']}) gives different results when run from the start.")
     finally:
         fresh.close()
-    name = "lasda_ask_analysis." + ("ipynb" if fmt == "ipynb" else "py")
+    name = "lasda_ask_analysis." + {"ipynb": "ipynb", "r": "R", "rmd": "Rmd"}.get(fmt, "py")
     return {"filename": name, "content": script(session, fmt), "checked": not differ, "differences": differ}
 
 
 # ---------- Sessions ----------
 
 def start(folder, files, language="python"):
-    if language != "python":
-        raise RuntimeError("R comes in a later version of Ask your data; choose Python for now.")
+    if language not in ("python", "r"):
+        raise RuntimeError("Choose Python or R.")
+    if language == "r" and not rscript_path():
+        raise RuntimeError("R was not found on this computer. Install R (cloud.r-project.org), or choose Python.")
     if not files:
         raise RuntimeError("Choose at least one data file.")
     for s in list(SESSIONS.values()):   # one session at a time: an older one's Python process is closed

@@ -121,8 +121,14 @@ variable made so far, and each question becomes a numbered step with its table, 
   model and its reasoning level can be changed by clicking its name.
 - **Download** (in the code pane) gives one clean script, `.py` or `.ipynb`: the setup, then the numbered steps. LASDA
   first runs it again from the start and tells you if any result differs. Only the code is kept, no outputs.
+- **Python or R**, chosen in the chat box before the first step (R needs R installed); the download is `.py`/`.ipynb`
+  or `.R`/`.Rmd`.
+- **Your own code**: the upload button (right end of the chat box) runs a `.py`/`.ipynb` (Python) or `.R`/`.Rmd` (R)
+  file as written, split into steps at notebook cells, R Markdown chunks or `# %%` markers. In Auto it runs at once and
+  stops at the first part that fails; in Manual the parts wait for **Run**. It may read files; it may not delete files,
+  go online or start programs, as in all LASDA code.
 - It stays light: the model gets the column names and the question, not the data (sample rows only with a local
-  model), and writes plain code; Python only for now (R later).
+  model), and writes plain code.
 
 How LASDA is built (the parts, which file does what, the folders it writes): see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 

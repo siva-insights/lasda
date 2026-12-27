@@ -1692,8 +1692,7 @@
           <div class="ask-menu-wrap ask-dl">
             <button type="button" class="btn-primary ask-run-btn" id="askDlBtn" aria-haspopup="true" aria-expanded="false" aria-controls="askDlMenu" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download</button>
             <div class="nav-menu ask-menu ask-data-menu" id="askDlMenu" role="menu" hidden>
-              <button type="button" role="menuitem" data-ask-dl="py">Python script (.py)</button>
-              <button type="button" role="menuitem" data-ask-dl="ipynb">Jupyter notebook (.ipynb)</button>
+              <div id="askDlItems"></div>
               <div class="ask-menu-hint">LASDA first runs the whole script again from the start and tells you if any result differs.</div>
             </div>
           </div>
@@ -4269,6 +4268,7 @@
   // ---------- The chat box ----------
   function askNote(text, cls = "is-note") {
     askEl("askEmpty")?.remove();
+    if (cls === "is-upload") { askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-user">${esc(text)}</div>`); askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight; return; }
     askEl("askMsgs").insertAdjacentHTML("beforeend", cls === "is-user"
       ? `<div class="ask-turn"><div class="ask-msg is-user">${esc(text)}</div><button type="button" class="ask-retry" title="Ask again with the model selected now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5"/></svg>Retry</button></div>`
       : `<div class="ask-msg ${cls}">${esc(text)}</div>`);
@@ -4354,9 +4354,9 @@
         ${s.status === "failed" ? `<pre class="ask-out-error" tabindex="0">${esc(s.error || "")}</pre>` : ""}
         ${askOutputs(s)}
         ${printed && s.status !== "pending" ? `<pre class="ask-out-text" tabindex="0">${esc(printed)}</pre>` : ""}
-        ${s.status === "ok" && s.answer ? `<div class="ask-answer">${esc(s.answer)}</div>` : ""}
+        ${s.status === "ok" && s.answer && /^Answer:/m.test(s.printed || "") ? `<div class="ask-answer">${esc(s.answer)}</div>` : ""}
         ${s.unchecked && s.unchecked.length ? `<div class="ask-flag">Check this answer: ${esc(s.unchecked.join(", "))} ${s.unchecked.length === 1 ? "does" : "do"} not appear in the computed results. The model may have typed ${s.unchecked.length === 1 ? "it" : "them"} itself.</div>` : ""}
-        ${s.model ? `<div class="ask-card-meta">${esc(s.model)}${s.seconds ? ` · ${s.seconds} s` : ""}${s.fixed ? " · fixed once after an error" : ""}</div>` : ""}
+        ${s.uploaded ? `<div class="ask-card-meta">Your code, run as written</div>` : s.model ? `<div class="ask-card-meta">${esc(s.model)}${s.seconds ? ` · ${s.seconds} s` : ""}${s.fixed ? " · fixed once after an error" : ""}</div>` : ""}
       </div></article>`;
   }
   function askRender() {
@@ -4371,7 +4371,7 @@
     askEl("askDlBtn").disabled = !kept.length;
     const pending = ASK.steps.filter((s) => s.status === "pending");
     askEl("askRunBtn").hidden = !pending.length;
-    askEl("askRunBtn").title = pending.length ? `Run the code for: ${pending[pending.length - 1].title}` : "";
+    askEl("askRunBtn").title = pending.length ? `Run the ${pending.length === 1 ? "waiting step" : pending.length + " waiting steps, in order"}` : "";
     askLockLang();
   }
   function askLockLang() { askEl("askLang").disabled = ASK.steps.length > 0; askEl("askLang").title = ASK.steps.length ? "The language is fixed for this session: the script must reproduce every step. Choose the data again to start over." : ""; }
@@ -4407,7 +4407,7 @@
   });
   async function askRunStep(s, code) {   // a Manual step, or edited code; an edited earlier step runs the later ones again
     const later = ASK.steps.slice(ASK.steps.indexOf(s) + 1).some((x) => x.status === "ok");
-    const own = s.status === "pending" && code === s.code;   // the model's code as written: one fix if it fails; an edit runs as it is
+    const own = s.status === "pending" && code === s.code && !s.uploaded;   // the model's code as written: one fix if it fails; your code runs as it is
     const v = await askJob("/ask/run", { session: ASK.session, step: s.id, code, llm: own ? askConfig() : null });
     if (!v) return;
     ASK.steps = v.steps; askRender();
@@ -4415,27 +4415,65 @@
     if (now) { askReport(now); askLight(now.id, true); }
     if (later && now && now.status === "ok") askNote("The steps after it ran again with this change.");
   }
-  askEl("askRunBtn").onclick = () => { const p = ASK.steps.filter((s) => s.status === "pending").pop(); if (p) askRunStep(p, p.code); };
-  // Download: LASDA runs the script again from the start first
-  document.querySelectorAll("[data-ask-dl]").forEach((b) => b.onclick = async () => {
+  askEl("askRunBtn").onclick = async () => {
+    for (;;) {
+      const p = ASK.steps.find((s) => s.status === "pending");
+      if (!p) break;
+      await askRunStep(p, p.code);
+      if ((ASK.steps.find((s) => s.id === p.id) || {}).status !== "ok") break;
+    }
+  };
+  // Download: LASDA runs the script again from the start first; the formats follow the session's language
+  function askDlItems() {
+    const r = ASK.lang === "r";
+    askEl("askDlItems").innerHTML = (r ? [["r", "R script (.R)"], ["rmd", "R Markdown (.Rmd)"]] : [["py", "Python script (.py)"], ["ipynb", "Jupyter notebook (.ipynb)"]])
+      .map(([k, label]) => `<button type="button" role="menuitem" data-ask-dl="${k}">${label}</button>`).join("");
+    askEl("askDlItems").querySelectorAll("[data-ask-dl]").forEach(askDlButton);
+    askEl("askCodeLang").textContent = r ? "R" : "Python";
+    askEl("askUploadFile").accept = r ? ".r,.R,.Rmd,.rmd" : ".py,.ipynb";
+    const what = r ? ".R or .Rmd" : ".py or .ipynb";
+    askEl("askUpload").title = `Upload your own code to run (${what})`; askEl("askUpload").setAttribute("aria-label", `Upload your own code to run (${what})`);
+  }
+  function askDlButton(b) { b.onclick = async () => {
     askMenu(askEl("askDlBtn"), askEl("askDlMenu"), false);
     const r = await askJob("/ask/export", { session: ASK.session, format: b.dataset.askDl });
     if (!r) return;
-    const url = URL.createObjectURL(new Blob([r.content], { type: b.dataset.askDl === "ipynb" ? "application/x-ipynb+json" : "text/x-python" }));
+    const url = URL.createObjectURL(new Blob([r.content], { type: b.dataset.askDl === "ipynb" ? "application/x-ipynb+json" : "text/plain" }));
     const a = document.createElement("a"); a.href = url; a.download = r.filename; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     askNote(r.checked ? `Downloaded ${r.filename}. Checked: run from the start, it reproduces every step.` : `Downloaded ${r.filename}, but run from the start it does not reproduce everything:\n${r.differences.join("\n")}`, r.checked ? "is-note" : "is-error");
-  });
-  ASK.lang = "python"; askEl("askLang").value = ASK.lang; askEl("askRunMode").value = ASK.run;
-  askEl("askLang").onchange = () => {
-    if (askEl("askLang").value === "r") { askEl("askLang").value = "python"; askNote("R comes in a later version of Ask your data. This session uses Python."); return; }
-    ASK.lang = askEl("askLang").value; askSave(); askEl("askCodeLang").textContent = ASK.lang === "r" ? "R" : "Python";
+  }; }
+  askEl("askLang").value = ASK.lang === "r" ? "r" : "python"; ASK.lang = askEl("askLang").value; askEl("askRunMode").value = ASK.run; askDlItems();
+  askEl("askLang").onchange = async () => {
+    const was = ASK.lang, want = askEl("askLang").value;
+    if (want === was) return;
+    if (!ASK.session) { ASK.lang = want; askSave(); askDlItems(); return; }
+    askEl("askLang").disabled = true;
+    try {   // the same data, loaded again in the other language
+      const v = await api("/ask/start", { folder: ASK.data.folder, files: ASK.data.files, language: want });
+      ASK.lang = want; ASK.session = v.session; ASK.setup = v.setup; ASK.steps = []; askSave(); askDlItems(); askRender();
+      askNote(`This session now uses ${want === "r" ? "R" : "Python"}.`);
+    } catch (e) { askEl("askLang").value = was; askNote(e.message, "is-error"); }
+    finally { askLockLang(); }
   };
   askEl("askRunMode").onchange = () => { ASK.run = askEl("askRunMode").value; askSave(); };
   askEl("askUpload").onclick = () => askEl("askUploadFile").click();
-  askEl("askUploadFile").onchange = () => {
+  askEl("askUploadFile").onchange = async () => {
     const f = askEl("askUploadFile").files[0]; askEl("askUploadFile").value = "";
-    if (f) askNote(`Code to run: ${f.name}. Running uploaded code is the next part to be built.`);
+    if (!f) return;
+    if (ASK.busy) { askNote("Wait for the current step to finish, or click Stop."); return; }
+    if (!ASK.session) { askNote("Choose the data first (+), then upload the code that works with it."); return; }
+    if (f.size > 2e6) { askNote(`${f.name} is too large to run as steps.`, "is-error"); return; }
+    askNote(`Your code: ${f.name}`, "is-upload");
+    const v = await askJob("/ask/upload", { session: ASK.session, filename: f.name, text: await f.text(), mode: ASK.run });
+    if (!v) return;
+    ASK.steps = v.steps; askRender();
+    const added = ASK.steps.filter((s) => v.added.includes(s.id)), ok = added.filter((s) => s.status === "ok").length;
+    const failed = added.find((s) => s.status === "failed");
+    if (ASK.run === "manual") askNote(`${f.name}: ${added.length} step${added.length === 1 ? "" : "s"} ready in the results. Check ${added.length === 1 ? "it" : "them"}, then click Run.`);
+    else if (failed) askReport(failed);
+    else askNote(`${f.name} ran: ${ok} step${ok === 1 ? "" : "s"} (${added.map((s) => s.n).join(", ")}) in the results.`);
+    if (added[0]) askLight(added[0].id, true);
   };
   // The model list arrives from the helper after the page opens, and Step 1 can change it: keep the label in step
   ["localModel", "cloudModel"].forEach((id) => {

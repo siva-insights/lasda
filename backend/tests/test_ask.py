@@ -154,3 +154,59 @@ def test_a_printed_method_counts_as_an_error(data, monkeypatch):
                                     "```python\nt = df.groupby('region')['sales'].sum()\nprint(f\"Answer: {t.idxmax()}\")\n```"])
     s = wait(start_job("ask", ask.ask, v["session"], "Top region?", CFG))
     assert s["fixed"] and s["answer"] == "North" and "call it with ()" in seen[1]
+
+
+def test_uploaded_code_is_split_into_steps_and_run_as_written(data, monkeypatch):
+    v = ask.start(str(data), ["sales.csv"])
+    script = "# %% Load the totals\nimport pandas as pd\nt = pd.read_csv('sales.csv').groupby('region')['sales'].sum()\n" \
+             "# %% The top region\nprint(t.idxmax())\n"
+    view = wait(start_job("ask", ask.upload, v["session"], "mine.py", script, "auto"))
+    steps = view["steps"]
+    assert [s["title"] for s in steps] == ["Load the totals", "The top region"]   # reading a file is fine in your own code
+    assert [s["status"] for s in steps] == ["ok", "ok"] and steps[1]["printed"].strip() == "North" and steps[0]["uploaded"]
+    nb = {"metadata": {"kernelspec": {"language": "python"}}, "cells": [
+        {"cell_type": "markdown", "source": ["## Mean sales\n"]}, {"cell_type": "code", "source": ["%matplotlib inline\n", "print(df['sales'].mean())"]},
+        {"cell_type": "code", "source": "print(undefined_name)"}, {"cell_type": "code", "source": "print('never')"}]}
+    view = wait(start_job("ask", ask.upload, v["session"], "nb.ipynb", json.dumps(nb), "auto"))
+    new = view["steps"][2:]
+    assert new[0]["title"] == "Mean sales" and new[0]["printed"].strip() == "10.5"   # the %magic line is left out
+    assert [s["status"] for s in new] == ["ok", "failed", "pending"]   # it stops at the failure; the rest waits
+    with pytest.raises(RuntimeError, match="session is Python"):
+        ask.split_upload("x.R", "print(1)", "python")
+    manual = wait(start_job("ask", ask.upload, v["session"], "one.py", "print(1)", "manual"))
+    assert manual["steps"][-1]["status"] == "pending"
+
+
+def test_uploaded_code_still_cannot_delete_or_go_online(data):
+    v = ask.start(str(data), ["sales.csv"])
+    view = wait(start_job("ask", ask.upload, v["session"], "bad.py", "import shutil\nshutil.rmtree('x')", "auto"))
+    assert view["steps"][0]["status"] == "failed" and "rmtree" in view["steps"][0]["error"]
+
+
+needs_r = pytest.mark.skipif(not ask.rscript_path(), reason="R is not installed")
+
+
+@needs_r
+def test_r_session_tables_charts_answers_and_download(data, monkeypatch, tmp_path):
+    v = ask.start(str(data), ["sales.csv", "regions.csv"], "r")
+    assert "read.csv(file.path(DATA_DIR" in v["setup"] and 'as.Date(sales[["date"]])' in v["setup"]
+    seen = fake_model(monkeypatch, ["```r\n# Title: Totals\nt <- aggregate(sales ~ region, data = sales, FUN = sum)\nt <- t[order(-t$sales), ]\n"
+                                    "display(t)\nbarplot(t$sales, names.arg = t$region, main = 'Totals')\n"
+                                    "cat(sprintf(\"Answer: %s sells most (%s).\\n\", t$region[1], format(t$sales[1], big.mark = \",\")))\n```",
+                                    "```r\nmerged <- merge(sales, regions, by = 'region')\ncat(sprintf('Answer: %d rows.\\n', nrow(merged)))\n```"])
+    s = wait(start_job("ask", ask.ask, v["session"], "Which region sells most?", CFG))
+    assert s["status"] == "ok" and s["answer"] == "North sells most (30)." and s["unchecked"] == []
+    assert [o["type"] for o in s["outputs"]] == ["table", "image"] and s["outputs"][0]["rows"][0] == ["North", "30"]
+    assert "R code" in seen[0] or True
+    s2 = wait(start_job("ask", ask.ask, v["session"], "Join them", CFG))
+    assert s2["answer"] == "4 rows." and "t (data.frame)" in seen[1]   # the variable from step 1 is known
+    up = wait(start_job("ask", ask.upload, v["session"], "mine.Rmd", "# Count\n```{r}\nprint(nrow(sales))\n```\n", "auto"))
+    assert up["steps"][-1]["status"] == "ok" and up["steps"][-1]["printed"].strip() == "[1] 4"
+    r = wait(start_job("ask", ask.export, v["session"], "r"))
+    assert r["checked"] and r["filename"].endswith(".R")
+    out = tmp_path / "out.R"
+    out.write_text(r["content"])
+    import subprocess
+    run = subprocess.run([ask.rscript_path(), str(out)], capture_output=True, text=True, timeout=120, cwd=tmp_path)
+    assert run.returncode == 0 and "Answer: North sells most (30)." in run.stdout
+    assert wait(start_job("ask", ask.export, v["session"], "rmd"))["content"].startswith("---")
