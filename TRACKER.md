@@ -674,3 +674,7 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   the setup (the model forgot it in Japanese); number check now reads 3,86 (decimal comma) and 8.25e-05; the boxplot
   labels= fix follows nested brackets and no longer uses up the model's one repair.
 - Voice input: not built; asked Siva again in plain words.
+- Fix (Siva: "where s that language setting; why my data info moved to left"): the menu was hidden until an up-to-date
+  helper connected, and `.ask-lang-pick + .ask-data-wrap` still applied to the hidden menu, pulling the data chip left.
+  Now the menu always shows (a connected helper below API 50 disables it with "Update the LASDA Helper"), and the rule is
+  `:not([hidden])`. Commit 3fbbd42; checked in Chrome at 1440.
