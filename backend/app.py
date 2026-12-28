@@ -1059,6 +1059,21 @@ def ask_question(req: AskQuestion):
     return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode, req.samples).id}
 
 
+class AskExplain(BaseModel):
+    session: str
+    step: str = ""
+    question: str = "Explain this step: why this method, and what does the result mean?"
+    llm: dict
+
+
+@app.post("/ask/explain", dependencies=guard)
+def ask_explain(req: AskExplain):
+    """An explanation in words of one step (Explain button): no code runs."""
+    if req.session not in ask.SESSIONS:
+        _fail("This Ask session has ended (the helper restarted). Choose the data again.")
+    return {"job_id": start_job("ask", ask.explain, req.session, req.question.strip(), req.llm, req.step or None).id}
+
+
 class AskRun(BaseModel):
     session: str
     step: str

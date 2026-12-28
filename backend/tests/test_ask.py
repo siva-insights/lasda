@@ -219,3 +219,44 @@ def test_example_rows_follow_the_step_3_switch(data, monkeypatch):
     wait(start_job("ask", ask.ask, v["session"], "Without rows", {"provider": "anthropic", "model": "x", "api_key": "k"}, "auto", False))
     assert "Example rows" in seen[0] and "2023-01-01 | North | 10" in seen[0]
     assert "Example rows" not in seen[1] and "North | 10" not in seen[1]
+
+
+def test_explanations_are_answered_in_words_and_checked(data, monkeypatch):
+    """"Why did you ...?" gets an answer in words about the step (no code runs, no new step); every step records why
+    its method fits; numbers the explanation makes up are flagged; a failed step has no results to explain."""
+    v = ask.start(str(data), ["sales.csv"])
+    seen = fake_model(monkeypatch, [
+        "```python\n# Title: Total by region\n# Why: a sum per group answers which region sells most\n"
+        "totals = df.groupby('region')['sales'].sum()\ndisplay(totals)\nprint(f\"Answer: {totals.idxmax()} sells most ({totals.max():,.0f}).\")\n```",
+        "I summed sales per region because the question asks which region sells most. North has 30, the most; East has 7. "
+        "This is 85% certain.",
+        "The code stopped because the column name is wrong."])
+    s1 = wait(start_job("ask", ask.ask, v["session"], "Which region sells most?", CFG))
+    assert s1["status"] == "ok", s1["error"]
+    assert s1["why"] == "a sum per group answers which region sells most"
+    e = wait(start_job("ask", ask.ask, v["session"], "Why did you do it this way, and what does it mean?", CFG))
+    assert e["kind"] == "explain" and e["about"] == s1["id"] and e["n"] == 1 and e["text"].startswith("I summed")
+    assert e["unchecked"] == ["85%"]                             # 30 and 7 are in the results; 85% is not
+    assert "Reason recorded for the method: a sum per group" in seen[1] and "North | 30" in seen[1]
+    assert len(ask.get(v["session"]).steps) == 1                 # an explanation is not a step: the script stays code only
+    step = ask.get(v["session"]).steps[0]
+    step.update(status="failed", error="KeyError: 'Sales'", outputs=[], printed="")
+    e = wait(start_job("ask", ask.explain, v["session"], "Explain this step", CFG, step["id"]))
+    assert "THIS STEP FAILED: it has no results" in seen[2] and e["unchecked"] == []
+
+
+def test_explanation_questions_and_analyses_are_told_apart():
+    for q in ["Why did you run this test?", "why this test and not ANOVA?", "Can you explain the result?", "Explain step 2",
+              "What does this mean?", "what does the p-value mean", "How do I read this table?", "Is this significant?",
+              "Does this prove that sleep causes better scores?", "explain it in simple words", "What is a confidence interval?"]:
+        assert ask.wants_explanation(q), q
+    for q in ["Why do women score higher than men?", "Explain exam score by study hours with a regression", "Compare scores by gender",
+              "Is there a difference in score between majors?", "explain sales using price and ads", "Which region sells the most?"]:
+        assert not ask.wants_explanation(q), q
+
+
+def test_a_renamed_matplotlib_argument_is_fixed_by_rule():
+    code = 'ax.boxplot([a, b], labels=["7+", "under 7"], patch_artist=True)\nplt.legend(labels=["x"])'
+    fixed = ask._known_fix(code, "TypeError: boxplot() got an unexpected keyword argument 'labels'")
+    assert 'boxplot([a, b], tick_labels=["7+", "under 7"]' in fixed and 'plt.legend(labels=["x"])' in fixed
+    assert ask._known_fix(code, "NameError: x") == ""

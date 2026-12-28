@@ -645,3 +645,16 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   write another test in its place (before: it tested only study hours -> exam score and reported the mediation as Supported).
 - Walkthrough (qwen2.5-coder:7b, 50 s plan, 7.5 s code): H1 binary-outcome mediation 0.39 [0.30, 0.51]; H2 CS vs the rest
   (model 1); H3 moderation by study hours (model 1); H4 "PROCESS model 7" -> model 7 with gender on path a.
+
+## Ask your data explains (2026-12-27, Siva: "build all three and keep qwen2.5 coder as default")
+- Each step records "# Why: ..." (second code line; shown as "Why this method" on the step). Questions about a step ("why
+  did you...", "what does this mean", "does this prove", "explain step 2") are answered in words by the same model from the
+  step's code, output and recorded reason: no code runs, no step is added (scripts stay code only). Explain button per step
+  (API 49). Numbers in an explanation that the step's output does not show are flagged (significance levels excepted); a
+  failed step is explained by its error only ("THIS STEP FAILED: it has no results"); p-values described as "if there were no
+  real difference, a gap this large would be rare". Analyses phrased with "why"/"explain ... by/using" still run as code.
+- First test (qwen2.5-coder:7b): the explanation of a FAILED step invented t = 2.34, p = 0.02 and "95% confidence"; fixed and
+  checked again (real t = 3.86, p = 0.0001, correct p wording). Also found: newer matplotlib renamed boxplot(labels=) to
+  tick_labels=; told to the model and fixed by rule (KNOWN_FIXES) when it happens.
+- Model comparison for explanations (same step, thinking off): Qwen3.5:4b clearest (9 s), qwen2.5-coder:7b correct (8 s),
+  Qwen3.5:9b, qwen3:8b fine, gemma4:e2b thinnest. qwen2.5-coder:7b stays the default (one model in memory).

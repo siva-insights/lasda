@@ -140,6 +140,11 @@ press Enter. The model writes a few lines of Python, the helper runs them in a s
 variable made so far, and each question becomes a numbered step with its table, chart and a one-sentence answer.
 - **Run: Auto** runs the code at once; **Manual** shows it first and waits for **Run**. A failed run gets one fix from
   the real error. Code you edit yourself runs exactly as written; editing or deleting a step runs the later ones again.
+- **Why and what it means:** each step shows the reason the model gave for its method ("Why this method: Welch t-test,
+  two groups whose spread differs"). Ask "why did you use this test?", "what does this mean?" or "does this prove…?",
+  or click **Explain** on a step: the same model answers in plain words from that step's code and results (why the
+  method fits, what the result means, what it cannot show), no code runs and nothing is added to the script. Numbers in
+  the explanation that the step did not compute are flagged; a failed step is explained by its error only.
 - Numbers in the answer that the code did not compute are flagged. **Retry** asks again with the model chosen now; the
   model and its reasoning level can be changed by clicking its name.
 - **Download** (in the code pane) gives one clean script, `.py` or `.ipynb`: the setup, then the numbered steps. LASDA

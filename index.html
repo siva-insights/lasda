@@ -824,6 +824,10 @@
     .ask-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
     .ask-edit-actions button { min-height: 32px; padding: 4px 12px; font-size: var(--text-sm); }
     .ask-card-meta { font-size: var(--text-xs); color: var(--text-4); }
+    .ask-why { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--text-3); }
+    .ask-explain-btn { min-height: 28px; padding: 2px 10px; font-size: var(--text-xs); font-weight: 600; border-radius: 999px; color: var(--accent); background: var(--surface); }
+    .ask-msg.is-explain .ask-explain-text { white-space: pre-line; }
+    .ask-msg.is-explain .ask-card-meta { display: block; margin-top: 6px; }
     .ask-code-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); background: var(--surface-2); }
     .ask-code-head .ask-chip { background: var(--surface); border-color: var(--border); }
     .ask-code-head .ask-dl { margin-left: auto; }
@@ -1651,7 +1655,7 @@
         <div class="ask-composer">
           <div class="ask-status" id="askStatus" hidden><span class="ask-spin" aria-hidden="true"></span><span id="askStatusText">Running code…</span><button type="button" id="askStop">Stop</button></div>
           <div class="ask-box">
-            <textarea id="askInput" rows="1" placeholder="Ask about your data…" aria-label="Ask about your data. Enter sends, Shift+Enter starts a new line."></textarea>
+            <textarea id="askInput" rows="1" placeholder="Ask about your data, or why a step was done…" aria-label="Ask about your data, or ask why a step was done and what it means. Enter sends, Shift+Enter starts a new line."></textarea>
             <div class="ask-tools">
               <div class="ask-menu-wrap">
                 <button type="button" class="ask-icon" id="askPlus" aria-haspopup="true" aria-expanded="false" aria-controls="askPlusMenu" aria-label="Choose the data" title="Choose the data"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
@@ -4379,7 +4383,25 @@
     if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
     const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run, samples: $("#includeSamples").checked });
     if (!step) return;
+    if (step.kind === "explain") { askExplained(step); return; }   // a question about a step: answered in words, no code runs
     ASK.steps.push(step); askRender(); askReport(step);
+  }
+  // Explain: a step in plain words (why this method, what the result means, what it cannot show), by the chosen model
+  async function askExplain(s) {
+    if (ASK.busy) { askNote("Wait for the current step to finish, or click Stop."); return; }
+    const m = askModel();
+    if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
+    askNote(`Explain step ${s.n || ""}: ${s.title}`, "is-user");
+    const r = await askJob("/ask/explain", { session: ASK.session, step: s.id, llm: askConfig() });
+    if (r) askExplained(r);
+  }
+  function askExplained(r) {
+    askEl("askEmpty")?.remove();
+    const link = r.n ? `<button type="button" class="ask-step-link" data-goto="${esc(r.about)}">Step ${r.n}</button> · ` : "";
+    const flag = (r.unchecked || []).length ? `<br><span style="color:var(--warn)">Check: ${esc(r.unchecked.join(", "))} ${r.unchecked.length === 1 ? "is" : "are"} not in the step's results.</span>` : "";
+    askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-answer is-explain">${link}<span class="ask-explain-text">${esc(r.text)}</span>${flag}<span class="ask-card-meta">Explained by ${esc(r.model)}${r.seconds ? ` · ${r.seconds} s` : ""}</span></div>`);
+    askEl("askMsgs").lastElementChild.querySelector("[data-goto]")?.addEventListener("click", (e) => askLight(e.target.dataset.goto, true));
+    askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
   }
   // A helper job with the status line (Thinking… / Running the code… and the time) and Stop
   async function askJob(path, body) {
@@ -4428,8 +4450,9 @@
     const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     return `<article class="ask-card is-${s.status === "ok" ? "ok" : s.status}" id="askCard-${esc(s.id)}" data-step="${esc(s.id)}">
       <div class="ask-card-head"><span class="ask-num" aria-hidden="true">${askNum(s)}</span>
-        <div class="ask-card-title"><b>${s.status === "ok" ? "" : s.status === "pending" ? "Not run yet: " : "Failed: "}${esc(s.title)}</b><span>Asked: ${esc(s.question)}</span></div>
+        <div class="ask-card-title"><b>${s.status === "ok" ? "" : s.status === "pending" ? "Not run yet: " : "Failed: "}${esc(s.title)}</b><span>Asked: ${esc(s.question)}</span>${s.why ? `<span class="ask-why">Why this method: ${esc(s.why)}</span>` : ""}</div>
         <div class="ask-card-actions">
+          ${(S.api || 0) >= 49 && s.status !== "pending" ? `<button type="button" class="ask-explain-btn" data-act="explain" aria-label="Explain ${esc(s.title)} in plain words" title="Why this method, and what the result means">Explain</button>` : ""}
           <button type="button" class="ask-icon" data-act="edit" aria-label="Edit the code of ${esc(s.title)}" title="Edit the code">${icon('<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/>')}</button>
           <button type="button" class="ask-icon" data-act="delete" aria-label="Delete ${esc(s.title)}" title="Delete this step">${icon('<path d="M5 7h14M10 11v6M14 11v6M6.5 7l1 12a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2l1-12M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2"/>')}</button>
         </div></div>
@@ -4472,6 +4495,7 @@
     const id = card.dataset.step, s = ASK.steps.find((x) => x.id === id), act = e.target.closest("[data-act]")?.dataset.act;
     if (!act) { askLight(id, false); return; }
     if (act === "run") return askRunStep(s, s.code);
+    if (act === "explain") return askExplain(s);
     if (act === "delete") {
       if (!confirm(`Delete "${s.title}"?${s.status === "ok" ? " The steps after it run again, in case they used it." : ""}`)) return;
       if (s.status !== "ok") { ASK.steps = ASK.steps.filter((x) => x !== s); askRender(); return; }

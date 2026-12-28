@@ -263,9 +263,11 @@ repeat {
 SYSTEM = """You write {lang} code for an interactive data analysis. The data is already loaded, and the code runs in a session that keeps every variable made by earlier steps.
 Rules:
 - Reply with one ```{fence} code block and nothing else. Its first line is a comment: # Title: <a short title for this step, 2 to 6 words>
+- Its second line is a comment: # Why: <one plain sentence: why this method fits the question and these data, e.g. "Welch t-test: two groups whose spread differs">
 - Use pandas, numpy, scipy, statsmodels and matplotlib. Do not read or write files, do not install packages, do not use the internet.
 - Use the tables and variables by the names given below. Never make up example data. Join tables only when the question asks for it, on the column they share.
-- Show a table with display(table), only the rows that matter. Make at most one chart, with matplotlib, with a title and axis labels.
+- Show a table with display(table), only the rows that matter. Make at most one chart, with matplotlib, with a title and axis labels
+  (a boxplot names its boxes with tick_labels=, not labels=).
 - End with one sentence that answers the question, printed from the computed values, for example:
   print(f"Answer: {{top_region}} has the highest total sales ({{top_total:,.0f}}).")
 - Every number must come from the code; never type a number in yourself."""
@@ -274,6 +276,7 @@ Rules:
 SYSTEM_R = """You write R code for an interactive data analysis. The data is already loaded (data.frames), and the code runs in a session that keeps every variable made by earlier steps.
 Rules:
 - Reply with one ```r code block and nothing else. Its first line is a comment: # Title: <a short title for this step, 2 to 6 words>
+- Its second line is a comment: # Why: <one plain sentence: why this method fits the question and these data, e.g. "Welch t-test: two groups whose spread differs">
 - Use base R, dplyr and ggplot2; load a package you use with library(). Do not read or write files, do not install packages, do not use the internet.
 - Use the tables and variables by the names given below. Never make up example data. Join tables only when the question asks for it, on the column they share.
 - Show a table with display(table), only the rows that matter. Make at most one chart (ggplot2, then print it), with a title and axis labels.
@@ -409,7 +412,7 @@ class Session:
 
 def step_view(s, session):
     n = next((i + 1 for i, k in enumerate(session.kept()) if k["id"] == s["id"]), None)
-    return {k: s.get(k) for k in ("id", "question", "title", "code", "status", "outputs", "printed", "error", "answer", "unchecked", "model", "seconds", "fixed", "uploaded")} | {"n": n}
+    return {k: s.get(k) for k in ("id", "question", "title", "why", "code", "status", "outputs", "printed", "error", "answer", "unchecked", "model", "seconds", "fixed", "uploaded")} | {"n": n}
 
 
 def _profile(folder, files):
@@ -589,6 +592,12 @@ def _title(code, question):
     return t[:70] or "Step"
 
 
+def _why(code):
+    """The reason the model recorded for its method (# Why: ...), or ""."""
+    m = re.search(r"^\s*#\s*Why:\s*(.+)$", code or "", re.M)
+    return m.group(1).strip()[:300] if m else ""
+
+
 def _answer(printed):
     """The answer line; without one, the last lines the code printed."""
     m = re.findall(r"^Answer:\s*(.+)$", printed or "", re.M)
@@ -669,8 +678,97 @@ def _check(code, language, allow_files=False):
     return hits
 
 
+EXPLAIN_SYSTEM = """You explain one step of a data analysis to a student or researcher who is not a statistician.
+Use only what is given: the question, the reason recorded for the method, the code and its output. Never invent numbers:
+every number you write must appear in the output. Answer in plain words, in at most 150 words, without code.
+- Say why this method fits (use the recorded reason; if there is none, say what the code does and that its reason was not recorded).
+- Say what the result means in everyday words, with its size and how sure it is.
+- Say what it cannot show, e.g. "it shows that the two groups differ, not that sleep causes the higher scores: other
+  things, such as study time, may explain both".
+- A p-value is not a confidence level and not the chance the result is true. Say it like this: "if there were no real
+  difference, a gap this large would be rare (p = ...)". A 95% confidence interval is the range of values the data fit.
+- If the step FAILED it has no results at all: explain only the error in plain words and what to change. Never describe
+  a result for a failed step."""
+
+EXPLAIN_WORDS = re.compile(
+    r"\bwhy (did|do|does|was|were|is|are) (you|we|it|this|that|the|lasda)\b|\bwhy (this|that|these|the|a|an) (test|method|model|chart|plot|"
+    r"graph|step|code|approach|analysis|result|table)|\b(can|could|would) you explain\b|^\s*(please )?explain\b(?![\w\s-]{1,40}\b(by|with|using|from|across|for each)\b)|"
+    r"\bexplain (this|that|it|these|the (result|output|code|step|test|method|model|chart|table|numbers?|p[- ]?value)|step \d+|what|why|how|me)\b|"
+    r"\bwhat (does|do) (this|that|it|these|those|the [\w\s-]{1,30}) mean\b|\bhow (do|should|can) i (read|interpret|understand)\b|"
+    r"\binterpret\b|\bhelp me understand\b|\bin (plain|simple) (words|english|terms)\b|"
+    r"\bwhat (is|are) (a |an |the )?(p[- ]?values?|confidence intervals?|t[- ]?tests?|coefficients?|r[- ]?squared|odds ratios?|standard errors?|"
+    r"effect sizes?|interactions?|indirect effects?|degrees of freedom|null hypothes[ie]s)\b|\bis (this|that|it|the result) (significant|good|bad|"
+    r"enough|strong|reliable|meaningful)\b|\bdoes (this|that|it) (prove|mean|show|tell)\b", re.I)
+
+
+def wants_explanation(question):
+    """A question about the analysis itself ("why did you use a t-test?", "what does this mean?"), not a new analysis."""
+    return bool(EXPLAIN_WORDS.search(question or ""))
+
+
+def _step_text(s):
+    """One step as text for the explanation: the reason, the code, what it printed and its tables."""
+    tables = []
+    for o in (s.get("outputs") or [])[:3]:
+        if o.get("type") == "table":
+            rows = [" | ".join(map(str, o["columns"]))] + [" | ".join(map(str, r)) for r in o["rows"][:15]]
+            tables.append("\n".join(rows))
+    return (f"Question asked: {s.get('question', '')}\nReason recorded for the method: {s.get('why') or '(none recorded)'}\n"
+            f"Code:\n```\n{(s.get('code') or '')[:4000]}\n```\n"
+            + ("Tables shown:\n" + "\n\n".join(tables) + "\n" if tables else "")
+            + (f"Printed:\n{(s.get('printed') or '')[-3000:]}\n" if s.get("printed") else "")
+            + (f"THIS STEP FAILED: it has no results. The error:\n{(s.get('error') or '')[-1500:]}\n" if s.get("status") == "failed" else ""))
+
+
+def _explain_unchecked(text, step):
+    """Numbers in an explanation that the step's output does not show (a failed step shows none)."""
+    found = [] if step.get("status") != "ok" else _numbers(step.get("printed") or "")
+    for o in (step.get("outputs") or []) if step.get("status") == "ok" else []:
+        if o.get("type") == "table":
+            for r in o["rows"]:
+                found += _numbers(" ".join(map(str, r)))
+    asked = set(NUM.findall(" ".join([step.get("question") or "", step.get("why") or ""])))
+    bad = []
+    for m in NUM.findall(text or ""):
+        try:
+            v = float(m.rstrip("%").replace(",", ""))
+        except ValueError:
+            continue
+        decimals = len(m.rstrip("%").split(".")[1]) if "." in m else 0
+        close = any(abs(v - f) <= 0.5 * 10 ** -decimals + 1e-9 for f in found)
+        usual = m in ("0.05", "0.01", "0.001", "0.1", "0.10", "95%", "99%", "90%", "5%", "1%")   # significance and confidence levels
+        if not close and not usual and m not in asked and not _harmless(m) and m not in bad:
+            bad.append(m)
+    return bad
+
+
+def explain(job, session_id, question, cfg_dict, step_id=None):
+    """Explain a step in words (no code runs): the step named (or "step 3" in the question), else the latest one."""
+    session = get(session_id)
+    cfg = llm.LLMConfig.from_dict(cfg_dict)
+    steps = [s for s in session.steps if s["status"] in ("ok", "failed")]
+    if not steps:
+        raise RuntimeError("There is no step to explain yet. Ask a question about the data first.")
+    step = next((s for s in steps if s["id"] == step_id), None)
+    m = re.search(r"\bstep\s+(\d+)\b", question or "", re.I)
+    if not step and m:
+        kept = session.kept()
+        k = int(m.group(1))
+        step = kept[k - 1] if 0 < k <= len(kept) else None
+    step = step or steps[-1]
+    t0 = time.time()
+    job.set_stage("Explaining…")
+    text = llm.chat(cfg, EXPLAIN_SYSTEM, _step_text(step) + f"\nThe student asks: {question}", job=job, timeout=600, temperature=0.2).strip()
+    text = re.sub(r"```.*?```", "", text, flags=re.S).strip()
+    return {"kind": "explain", "about": step["id"], "n": step_view(step, session)["n"], "title": step["title"], "question": question,
+            "text": text, "unchecked": _explain_unchecked(text, step),
+            "model": cfg.model, "seconds": round(time.time() - t0, 1)}
+
+
 def ask(job, session_id, question, cfg_dict, mode="auto", samples=True):
     session = get(session_id)
+    if wants_explanation(question) and any(s["status"] in ("ok", "failed") for s in session.steps):
+        return explain(job, session_id, question, cfg_dict)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
     cloud = cfg.provider != "ollama"
     system = system_for(session.language)
@@ -681,7 +779,7 @@ def ask(job, session_id, question, cfg_dict, mode="auto", samples=True):
     code = codegen.extract_code(reply)
     if session.language == "python":
         code, _ = codegen.autofix_python(code)
-    step = {"id": uuid.uuid4().hex[:8], "question": question, "title": _title(code, question), "code": code, "model": cfg.model,
+    step = {"id": uuid.uuid4().hex[:8], "question": question, "title": _title(code, question), "why": _why(code), "code": code, "model": cfg.model,
             "status": "pending", "outputs": [], "printed": "", "error": None, "answer": "", "fixed": False}
     session.steps.append(step)
     if mode == "manual":
@@ -713,6 +811,10 @@ def _run_step(job, session, step, cfg=None, system=None, user=None):
         if not r["error"]:
             step["status"] = "ok"
             return
+        mended = _known_fix(step["code"], r["error"])
+        if mended and not attempt:   # a renamed argument of a newer package: fixed by rule, no model needed
+            step.update(code=mended, fixed=True)
+            continue
         if attempt or not cfg:
             break
         job.set_stage("Fixing the code…")
@@ -722,8 +824,22 @@ def _run_step(job, session, step, cfg=None, system=None, user=None):
         code = codegen.extract_code(reply)
         if session.language == "python":
             code, _ = codegen.autofix_python(code)
-        step.update(code=code, title=_title(code, step["question"]), fixed=True)
+        step.update(code=code, title=_title(code, step["question"]), why=_why(code) or step.get("why", ""), fixed=True)
     step["status"] = "failed"
+
+
+KNOWN_FIXES = [   # (error text, what to change): arguments renamed in newer versions of the packages
+    (r"boxplot\(\) got an unexpected keyword argument 'labels'", r"(\bboxplot\((?:[^()]|\([^()]*\))*?)\blabels\s*=", r"\1tick_labels="),
+]
+
+
+def _known_fix(code, error):
+    for err, pattern, repl in KNOWN_FIXES:
+        if re.search(err, error or ""):
+            new = re.sub(pattern, repl, code)
+            if new != code:
+                return new
+    return ""
 
 
 def _packages(job, language, code, uploaded=False):
@@ -743,6 +859,7 @@ def run_code(job, session_id, step_id, code, cfg_dict=None, samples=True):
     later = [s for s in session.steps[session.steps.index(step) + 1:] if s["status"] == "ok"]
     step["code"] = code
     step["title"] = _title(code, step["title"])
+    step["why"] = _why(code)
     if later:   # it sits before kept steps: run the whole timeline again, in order, with the new code in its place
         step["status"] = "ok"
         job.set_stage("Running every step again from the start…")
