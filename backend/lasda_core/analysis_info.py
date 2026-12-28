@@ -15,7 +15,8 @@ from .config import LASDA_VERSION
 LANGS = {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}
 PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
              "openrouter": "OpenRouter"}
-HYP_ROLES = (("Moderator", "moderator"), ("Mediator", "mediator"), ("Grouped by", "cluster_variable"), ("Second measure", "paired_with"))
+HYP_ROLES = (("Moderator", "moderator"), ("Mediator", "mediator"), ("Grouped by", "cluster_variable"), ("Second measure", "paired_with"),
+             ("Reference group", "reference_group"), ("One group vs the rest", "one_vs_rest"))
 DASH_CHART = (("Title", "title"), ("Type", "type"), ("Across (x)", "x"), ("Up (y)", "y"), ("Colour by", "color"), ("Summary", "agg"),
               ("Description", "description"))
 DIRECTIONS = ("positive", "negative", "difference", "none")
@@ -250,6 +251,8 @@ def build(path, cfg):
             for key, k in HYP_ROLES:
                 if h.get(k):
                     _kv(doc, key, h[k])
+            if h.get("squared"):
+                _kv(doc, "Curved effect (squared term)", ", ".join(h["squared"]))
             more(h)
     doc.save(path)
 
@@ -433,6 +436,7 @@ def parse(path):
                     "key_quantity": kv.get("key quantity", ""), "assumption_checks": kv.get("assumption checks", ""),
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
                     **{k: kv.get(name.lower(), "") for name, k in HYP_ROLES},
+                    "squared": [x.strip() for x in kv.get("curved effect (squared term)", "").split(",") if x.strip()],
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
             new = [plan[k][-1] for k in ("text", "charts", "prescriptive", "predictive", "descriptive", "explore", "hypotheses") if plan.get(k)
                    and plan[k][-1]["id"] == head.split(" ")[-1].strip()]

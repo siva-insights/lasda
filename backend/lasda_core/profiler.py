@@ -16,7 +16,7 @@ from .names import clean_names, dataset_name
 MAX_PROFILE_ROWS = 200_000  # very large files are profiled from their first rows
 
 PROFILE_SCRIPT = r'''
-import csv, json, math, sys, warnings
+import csv, json, math, re, sys, warnings
 from pathlib import Path
 import pandas as pd
 warnings.filterwarnings("ignore")
@@ -99,6 +99,67 @@ def kind(s):
         return "date (text)"
     return "text"
 
+THOUSANDS = re.compile(r"^[-+]?\d{1,3}([,' ]\d{3})+(\.\d+)?$")
+NEG_CODES = {-1, -7, -8, -9, -77, -88, -97, -98, -99, -999, -9999, -99999}
+POS_CODES = {98, 99, 998, 999, 9998, 9999, 99999, 999999}
+MISSING_WORDS = re.compile(r"missing|don'?t know|do not know|refus|not applicable|no answer|n/a|not asked|skipped", re.I)
+
+def as_number(v):
+    """A number written as text ("1,250", "$3,400", "45%"), or None."""
+    t = re.sub(r"\s*%$", "", re.sub(r"^([-+]?)[\s$€£¥]+", r"\1", v.strip()))
+    if THOUSANDS.match(t):
+        t = re.sub(r"[,' ]", "", t)
+    try:
+        x = float(t)
+        return None if math.isnan(x) else x
+    except ValueError:
+        return None
+
+def text_numbers(s):
+    """Mostly numbers, stored as text: separators, currency, percent signs or a few words such as "n/a"."""
+    vc = s.dropna().astype(str).value_counts()
+    if not len(vc):
+        return None
+    parsed = {v: as_number(v) for v in vc.index}
+    good = sum(n for v, n in vc.items() if parsed[v] is not None)
+    total = int(vc.sum())
+    if good < 0.9 * total or good < 3:
+        return None
+    styled = [v for v in vc.index if parsed[v] is not None and not re.fullmatch(r"[-+]?\d+(\.\d+)?", v.strip())]
+    other = {str(v)[:30]: int(n) for v, n in vc.items() if parsed[v] is None}
+    if not styled and not other:
+        return None
+    return {"type": "text_numbers", "examples": [str(v)[:20] for v in styled[:3]], "other": dict(list(other.items())[:5])}
+
+def missing_codes(s, value_labels):
+    """Values that look like codes for a missing answer (-99, 999, 9 on a 1-5 scale) rather than real values."""
+    vals = s.dropna()
+    if not len(vals) or not (vals % 1 == 0).all():
+        return None
+    counts = vals.value_counts()
+    found = {}
+    for code, n in counts.items():
+        code = int(code)
+        rest = vals[vals != code]
+        if not len(rest):
+            continue
+        if code in NEG_CODES and rest.min() >= 0:
+            found[code] = int(n)
+        elif code in POS_CODES and code >= 1.1 * rest.max() and n >= 2:
+            found[code] = int(n)
+        elif code in (8, 9) and rest.max() <= 7 and rest.min() >= 0 and n >= 2 and rest.nunique() >= 3:
+            found[code] = int(n)
+    for code, label in (value_labels or {}).items():   # SPSS or Stata labels such as 99 = "Don't know"
+        try:
+            c = int(float(code))
+        except ValueError:
+            continue
+        if MISSING_WORDS.search(str(label)) and c in counts.index:
+            found[c] = int(counts[c])
+    if not found:
+        return None
+    return {"type": "missing_codes", "codes": {str(k): v for k, v in sorted(found.items())}}
+
 out = []
 for spec in args["files"]:
     ext = spec["ext"]
@@ -112,7 +173,7 @@ for spec in args["files"]:
     for i, c in enumerate(df.columns):
         s = df[c]
         info = {"original": str(c), "kind": kind(s), "missing_pct": round(float(s.isna().mean()) * 100, 1),
-                "n_unique": int(s.nunique(dropna=True))}
+                "n_missing": int(s.isna().sum()), "n_unique": int(s.nunique(dropna=True))}
         lab = meta["labels"].get(c) if meta.get("labels") else None
         if lab:
             info["label"] = str(lab)
@@ -122,11 +183,19 @@ for spec in args["files"]:
             vals = s.dropna()
             info["integer"] = bool(len(vals) and (vals % 1 == 0).all())
         else:
-            top = s.astype("string").value_counts(dropna=True).head(6)
+            top = s.astype("string").value_counts(dropna=True).head(20 if info["n_unique"] <= 20 else 6)   # every group of a category
             info["top_values"] = {str(k)[:60]: int(v) for k, v in top.items()}
         vl = (meta.get("value_labels") or {}).get(c)
         if vl:
             info["value_labels"] = dict(list(vl.items())[:12])
+        try:   # data problems Step 3 shows (fixed only if the researcher asks for it in Step 4)
+            numeric = pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
+            issue = missing_codes(s, vl) if numeric else (
+                text_numbers(s) if s.dtype == object or pd.api.types.is_string_dtype(s) else None)
+            if issue:
+                info["issues"] = [issue]
+        except Exception:
+            pass
         cols.append(info)
     sample = df.head(5).astype(object).where(df.head(5).notna(), None)
     rows = [[(str(v)[:40] if v is not None else None) for v in r] for r in sample.values.tolist()]
@@ -225,6 +294,7 @@ def profile_for_prompt(prof, include_samples, max_cols=150, hide_flags=False):
                 parts.append("values: " + ", ".join(f"{k} ({v})" for k, v in list(c["top_values"].items())[:5]))
             if c.get("value_labels"):
                 parts.append("codes: " + ", ".join(f"{k}={v}" for k, v in list(c["value_labels"].items())[:8]))
+            parts += [f"check: {issue_text(x)}" for x in c.get("issues") or []]
             lines.append("; ".join(parts))
         if len(d["columns"]) > max_cols:
             rest = ", ".join(c["name"] for c in d["columns"][max_cols:])
@@ -235,6 +305,19 @@ def profile_for_prompt(prof, include_samples, max_cols=150, hide_flags=False):
                 lines.append("  " + " | ".join("NA" if v is None else str(v) for v in r[:30]))
         lines.append("")
     return "\n".join(lines)
+
+
+def issue_text(x):
+    """One data problem the profile found, in plain words."""
+    if x.get("type") == "text_numbers":
+        ex = ", ".join(f'"{v}"' for v in x.get("examples") or [])
+        other = ", ".join(f'"{k}" ({v})' for k, v in (x.get("other") or {}).items())
+        return ("numbers stored as text" + (f" (written like {ex})" if ex else "")
+                + (f"; values that are not numbers: {other}" if other else ""))
+    if x.get("type") == "missing_codes":
+        codes = ", ".join(f"{k} ({v} rows)" for k, v in (x.get("codes") or {}).items())
+        return f"possible missing-value codes, counted as real values unless treated as missing: {codes}"
+    return ""
 
 
 def all_column_names(prof):

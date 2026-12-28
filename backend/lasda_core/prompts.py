@@ -134,8 +134,11 @@ PLAN_SCHEMA = """{
       "mediator": "exact variable name if the effect is said to work through it (e.g. 'through trust'), else empty",
       "cluster_variable": "exact variable name if cases are grouped (e.g. students in schools, repeated rows per person), else empty",
       "paired_with": "exact variable name of a second measure of the same cases (e.g. score_post for score_pre), else empty",
+      "squared": ["exact names of numeric predictors whose effect is said to be curved (diminishing, levelling off, U-shaped, inverted U, too much or too little): adds a squared term; else empty"],
+      "reference_group": "variable=group the other groups are compared with, if the researcher names one (e.g. major=Arts for 'compared with Arts'), else empty",
+      "one_vs_rest": "variable=group when ONE group is compared with all the others together (e.g. major=CS for 'CS vs other majors'), else empty",
       "test": "the statistical test or model, e.g. OLS regression, logistic regression, Welch t-test, chi-square test",
-      "expected_direction": "positive | negative | difference | none",
+      "expected_direction": "positive | negative | difference | none (a curved effect: the sign of the squared term, negative for diminishing or inverted U)",
       "key_quantity": "which number decides the hypothesis, e.g. the coefficient on x",
       "assumption_checks": "checks to run",
       "rationale": "one sentence on why this test fits"
@@ -333,6 +336,18 @@ ITEM_HOW = {
 }
 
 
+def option_words(h):
+    """The extra terms of a hypothesis in plain words (for the code model and the code summary)."""
+    from .selection import options
+    o, out = options(h), []
+    if o["squared"]:
+        out.append(f"with a squared term for {', '.join(o['squared'])} (a curved effect; the key quantity is the squared term "
+                   f"of {o['squared'][0]})")
+    out += [f"each group of {v} compared with {g} (the reference group)" for v, g in o["reference"].items()]
+    out += [f"{v} = {g} compared with all the other groups of {v} together (a 0/1 variable, 1 = {g})" for v, g in o["versus_rest"].items()]
+    return out
+
+
 def section_task(section, alpha, robustness=()):
     if section.get("kind") in ("prepare", "eda", "eda_extra"):
         return prep_task(section["kind"], section.get("prep_text", ""))
@@ -374,7 +389,8 @@ def section_task(section, alpha, robustness=()):
     return (f"Test hypothesis {h['id']} only, on the prepared dataset {h.get('data') or 'analysis_data'}: {h['statement']}\n"
             f"Planned test: {h['test']}; outcome {h['dependent_variable']}; predictors "
             f"{', '.join(h['independent_variables']) or 'none'}; controls {', '.join(h['controls']) or 'none'}; "
-            f"key quantity: {h['key_quantity'] or 'the main estimate'}; assumption checks: {h['assumption_checks'] or 'none'}.\n"
+            f"key quantity: {h['key_quantity'] or 'the main estimate'}; assumption checks: {h['assumption_checks'] or 'none'}"
+            + "".join(f"; {w}" for w in option_words(h)) + ".\n"
             f"Call record_result for \"{h['id']}\" FIRST with the main test (numbers, not text), then optional extra rows "
             f"for assumption checks. The estimate must be the key quantity itself: a regression coefficient, a "
             f"difference in means (state which group minus which in note), a correlation r, an odds ratio; never one "

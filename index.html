@@ -366,6 +366,7 @@
     .corrections.is-clean { border-color: var(--success-border); background: var(--success-bg); }
     .corrections .brief-title { font-size: var(--text-md); }
     .corrections ul { margin: 6px 0 0; padding-left: 18px; }
+    .data-checks ul { margin: 6px 0 6px; padding-left: 18px; } .data-checks li { margin: 4px 0; } .data-checks li .btn-sm { margin-left: 6px; padding: 2px 8px; }
     .corrections li { margin: 5px 0; }
     .corrections .why { display: block; color: var(--text-3); font-size: var(--text-sm); }
     .fix-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; }
@@ -1117,6 +1118,7 @@
           </div>
         </div>
         <div id="dataNote" class="note" style="white-space:pre-line"></div>
+        <div id="dataChecks" class="note is-warn data-checks" role="status" hidden></div>
         <div id="profileBox"></div>
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">3.2</span>Hypotheses and questions</h3>
@@ -1911,6 +1913,7 @@
 
   // The page and the helper must match: an older helper is asked to update itself, and the user can start it now
   function checkHelperVersion(h) {
+    S.api = h.api || 0;   // features newer than REQUIRED_API are shown only when the helper has them
     const old = !(h.api >= REQUIRED_API), box = $("#updateBanner");
     box.hidden = !old;
     if (!old) return;
@@ -2290,10 +2293,53 @@
       setNote($("#dataNote"), errors.length ? errors.map((x) => `${x.file}: ${x.error}`).join("\n") : "", errors.length ? "error" : null);
       const good = d.datasets.some((x) => !x.error);
       done(3, good);
+      renderDataChecks();
       refreshDataChoices();
       api("/prep/earlier", { folder: $("#folder").value.trim() }).then((x) => { S.earlier = x.earlier; refreshDataChoices(); }).catch(() => {});
       if (good) { unlock(4); checkLanguage("prepLanguage", "prep"); warm(writerConfig()); }   // the interpretation model plans the preparation
     } catch (e) { setNote($("#dataNote"), e.message, "error"); }
+  }
+  // Possible data problems (numbers stored as text, codes such as -99 for missing): shown, never fixed by themselves.
+  // A fix is one line added to the Step 4 instruction, where the researcher can check, edit or delete it.
+  function dataIssues(prof) {
+    const sets = ((prof || {}).datasets || []).filter((x) => !x.error), out = [];
+    sets.forEach((x) => (x.columns || []).forEach((c) => (c.issues || []).forEach((i) => {
+      const where = sets.length > 1 ? `In ${x.file}, ` : "", col = c.name;
+      if (i.type === "text_numbers") {
+        const ex = i.examples || [], other = Object.keys(i.other || {});
+        const signs = [ex.some((v) => /\d[,' ]\d{3}/.test(v)) && "thousands separators", ex.some((v) => /[$€£¥]/.test(v)) && "currency signs", ex.some((v) => /%/.test(v)) && "percent signs"].filter(Boolean);
+        out.push({ file: x.file, col, text: `numbers stored as text${ex.length ? ` (written like ${ex.map((v) => `"${v}"`).join(", ")})` : ""}${other.length ? `, with values that are not numbers: ${other.map((v) => `"${v}"`).join(", ")}` : ""}. As it is, ${col} is analysed as text, not as numbers.`,
+          fix: `${where}convert ${col} to numbers${signs.length ? ` (remove the ${signs.join(" and ")})` : ""}${other.length ? `; treat ${other.map((v) => `"${v}"`).join(", ")} as missing` : ""}.` });
+      } else if (i.type === "missing_codes") {
+        const codes = Object.entries(i.codes || {});
+        out.push({ file: x.file, col, text: `${codes.map(([k, n]) => `${k} appears ${n} time${n === 1 ? "" : "s"}`).join(", ")}: it looks like a code for a missing answer. As it is, it counts as a real value of ${col}.`,
+          fix: `${where}treat ${codes.map(([k]) => k).join(" and ")} in ${col} as missing.` });
+      }
+    })));
+    return out;
+  }
+  const fixAdded = (fix) => $("#prepInstructions").value.split("\n").some((l) => l.trim().toLowerCase() === fix.toLowerCase());
+  function addFix(fix) {
+    if ($("#dataReady").value !== "prep") { $("#dataReady").value = "prep"; $("#dataReady").dispatchEvent(new Event("change", { bubbles: true })); }
+    if (!fixAdded(fix)) {
+      const box = $("#prepInstructions"), now = box.value.replace(/\s+$/, "");
+      box.value = (now ? now + "\n" : "") + fix.charAt(0).toUpperCase() + fix.slice(1);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+  function renderDataChecks() {
+    const box = $("#dataChecks"), list = dataIssues(S.profile);
+    box.hidden = !list.length;
+    if (!list.length) { box.innerHTML = ""; showDataUsed(); return; }
+    box.innerHTML = `<b>Check your data: LASDA found ${list.length === 1 ? "a possible problem" : `${list.length} possible problems`}.</b> Nothing is changed unless you choose a fix. A fix is added to the preprocessing instruction in Step 4 (4.4), where you can check or edit it.
+      <ul>${list.map((x, k) => `<li><code>${esc(x.col)}</code>${S.profile.datasets.length > 1 ? ` <span class="muted">(${esc(x.file)})</span>` : ""}: ${esc(x.text)}
+        <button type="button" class="btn-ghost btn-sm" data-fix="${k}">${fixAdded(x.fix) ? "Added to 4.4 ✓" : "Add the fix to Step 4"}</button></li>`).join("")}</ul>
+      ${list.length > 1 && list.some((x) => !fixAdded(x.fix)) ? '<button type="button" class="btn-sm" data-fix="all">Add all fixes to Step 4</button>' : ""}`;
+    box.querySelectorAll("[data-fix]").forEach((b) => b.onclick = () => {
+      (b.dataset.fix === "all" ? list : [list[+b.dataset.fix]]).forEach((x) => addFix(x.fix));
+      renderDataChecks();
+    });
+    showDataUsed();
   }
   function syncAll(col) {
     const boxes = [...document.querySelectorAll(`#filesBody input[data-col=${col}]:not(:disabled)`)];
@@ -2360,7 +2406,7 @@
         <div class="data-view" data-file="${esc(x.file)}" hidden></div>
         <div class="table-wrap var-view"><table class="data">
           <thead><tr><th>Variable (as the model sees it)</th><th>Original name</th><th>Type</th><th>Missing</th><th>Summary</th></tr></thead>
-          <tbody>${x.columns.map((c) => `<tr><td><code>${esc(c.name)}</code>${c.label ? `<div class="muted">${esc(c.label)}</div>` : ""}</td><td>${esc(c.original)}</td><td>${esc(c.kind)}</td><td>${c.missing_pct}%</td><td>${
+          <tbody>${x.columns.map((c) => `<tr><td><code>${esc(c.name)}</code>${c.label ? `<div class="muted">${esc(c.label)}</div>` : ""}</td><td>${esc(c.original)}</td><td>${esc(c.kind)}${(c.issues || []).length ? ` <span class="badge warn" title="${c.issues[0].type === "text_numbers" ? "Numbers stored as text" : "Possible codes for missing answers: " + Object.keys(c.issues[0].codes || {}).join(", ")}">check</span>` : ""}</td><td>${c.missing_pct}%</td><td>${
             c.mean != null ? `mean ${c.mean}, sd ${c.sd}, ${c.min} to ${c.max}` : esc(Object.entries(c.top_values || {}).slice(0, 4).map(([k, v]) => `${k} (${v})`).join(", "))
           }</td></tr>`).join("")}</tbody>
         </table></div>
@@ -2493,6 +2539,9 @@
         <div><label>Mediator <span class="muted">(effect works through)</span></label><input type="text" data-f="mediator" value="${esc(h.mediator || "")}"></div>
         <div><label>Grouped by <span class="muted">(e.g. school, repeated person id)</span></label><input type="text" data-f="cluster_variable" value="${esc(h.cluster_variable || "")}"></div>
         <div><label>Second measure <span class="muted">(paired designs)</span></label><input type="text" data-f="paired_with" value="${esc(h.paired_with || "")}"></div>
+        ${(S.api || 0) >= 47 ? `<div><label>Curved effect ${tip("Numbers whose effect bends: it levels off, or rises and falls (U shape). LASDA adds a squared term and decides the hypothesis on it: negative = levels off.", "a curved effect")}</label><input type="text" data-f="squared" placeholder="e.g. study_hours" value="${esc((h.squared || []).join(", "))}"></div>
+        <div><label>Reference group ${tip("The group the other groups are compared with, as variable=group. Empty: the first group in alphabetical order.", "the reference group")}</label><input type="text" data-f="reference_group" placeholder="e.g. major=Arts" value="${esc(h.reference_group || "")}"></div>
+        <div><label>One group vs the rest ${tip("Compares one group with all the other groups together, as variable=group (e.g. CS students against every other major).", "one group against the rest")}</label><input type="text" data-f="one_vs_rest" placeholder="e.g. major=CS" value="${esc(h.one_vs_rest || "")}"></div>` : ""}
         <div class="span-2 model-box">
           <label>Model</label>
           <select data-f="model">${Object.entries(S.models || {}).map(([k, l]) => `<option value="${k}" ${h.model === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
@@ -2607,7 +2656,7 @@
     S.figures = plan.figures || [];
     S.notes = plan.notes || [];
     S.corrections = plan.corrections || []; S.combined = plan.combined || [];
-    renderCorrections($("#planCorrections"), S.corrections);
+    renderCorrections($("#planCorrections"), S.corrections, (warnings || []).length);
     if (opts && opts.keepText != null) { S.refinedMode = "own"; setRefinedText(opts.keepText); renderPlanList(); }
     else { S.refinedMode = "plan"; renderPlanList(true); }
     showWarnings(warnings);
@@ -2640,7 +2689,9 @@
       const sel = c.querySelector('[data-f="model"]');
       const model = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "A hypothesis test";
       const parts = [q(c, "dependent_variable") && `outcome ${q(c, "dependent_variable")}`, and(q(c, "independent_variables")) && `explained by ${and(q(c, "independent_variables"))}`,
-        and(q(c, "controls")) && `taking into account ${and(q(c, "controls"))}`, q(c, "moderator") && `depending on ${q(c, "moderator")}`, q(c, "mediator") && `through ${q(c, "mediator")}`].filter(Boolean);
+        and(q(c, "controls")) && `taking into account ${and(q(c, "controls"))}`, q(c, "moderator") && `depending on ${q(c, "moderator")}`, q(c, "mediator") && `through ${q(c, "mediator")}`,
+        and(q(c, "squared")) && `a curved effect of ${and(q(c, "squared"))} (squared term)`, q(c, "reference_group") && `groups compared with ${q(c, "reference_group").split("=").pop()}`,
+        q(c, "one_vs_rest") && `${q(c, "one_vs_rest").split("=").pop()} against the other groups of ${q(c, "one_vs_rest").includes("=") ? q(c, "one_vs_rest").split("=")[0] : "the predictor"}`].filter(Boolean);
       add(c, q(c, "statement") || "Hypothesis", `${model}${parts.length ? ": " + parts.join("; ") : ""}.`);
     });
     document.querySelectorAll("#explCards .item-card").forEach((c) => add(c, q(c, "question") || "Explore the data",
@@ -2721,11 +2772,12 @@
       .map((i) => { const l = i.closest("label"), b = l && l.querySelector("b"); return (b || l || i).textContent.trim(); });
   }
   // What the model (or LASDA's rules) changed from the request, and why: in its own box, never in the instruction
-  function renderCorrections(box, list) {
+  function renderCorrections(box, list, warned) {
     box.className = "corrections" + (list.length ? "" : " is-clean");
     box.innerHTML = list.length
       ? `<p class="brief-title">What the model checked and changed</p><p class="brief-sub">Part of your request could not be done exactly as written, so the instruction below does this instead. This box is for you only: it is not sent to the code model.</p>
         <ul>${list.map((c) => `<li>${c.asked ? `<b>You asked:</b> ${esc(c.asked)} → ` : ""}<b>Now:</b> ${esc(c.done)}${c.why ? `<span class="why">Why: ${esc(c.why)}</span>` : ""}</li>`).join("")}</ul>`
+      : warned ? `<p class="brief-title">Checked against your data</p><p class="brief-sub">Nothing was changed, but some parts need your check: see <b>Check before approving</b> below.</p>`
       : `<p class="brief-title">Checked against your data</p><p class="brief-sub">Nothing needed changing: the model only made the wording clear and used the exact variable names.</p>`;
   }
   // When a choice the text mentions changes (4.3, 5.1-5.3, settings), the refined text follows, unless you edited it
@@ -2764,6 +2816,7 @@
           expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"),
           rationale: f("rationale"), llm_test: f("llm_test"), moderator: f("moderator").trim(), mediator: f("mediator").trim(),
           cluster_variable: f("cluster_variable").trim(), paired_with: f("paired_with").trim(), model: f("model"),
+          ...(c.querySelector('[data-f="squared"]') ? { squared: split(f("squared")), reference_group: f("reference_group").trim(), one_vs_rest: f("one_vs_rest").trim() } : {}),
           model_locked: !!f("model_locked"), enabled: f("enabled"), suggested: !!c.querySelector(".badge.warn"), ...readTable(c) };
       }),
       combined: S.combined || [], corrections: S.corrections || [], notes: S.notes || [],
@@ -2872,6 +2925,8 @@
     $("#asIsState").textContent = how === "prep" ? "" : !planChoice() ? planDataText() : how !== "ready" ? "Step 5 analyses this data."
       : f.length > 1 ? `Step 5 can use all ${f.length} files: ${f.join(", ")}. They stay separate. To analyse variables of different files together, say so in 5.4, e.g. Merge the files by customer_id.`
         : `Step 5 analyses ${f[0]} as it is. Nothing more to do here.`;
+    const open = how === "ready" ? dataIssues(S.profile).length : 0;
+    if (open && planChoice()) $("#asIsState").textContent = $("#asIsState").textContent.replace(" Nothing more to do here.", "") + ` Note: Step 3 found ${open === 1 ? "a possible data problem" : `${open} possible data problems`} (numbers stored as text or codes for missing answers); as it is, the data is analysed with ${open === 1 ? "it" : "them"}.`;
     $("#planDataState").textContent = planDataText();
     // 7.1: the same data; with several files (or merged ones from Step 5) one is shown
     const sel = $("#dashTable"), keep = sel.value, opts = how === "ready" ? usedFiles().map((x) => [x.dataset, x.file]) : [];
@@ -3316,7 +3371,7 @@
     $("#applyProgress").firstElementChild.style.width = "100%";
     const rows = r.items.map((x) => {
       const ci = x.ci_lower != null && x.ci_upper != null ? `[${fmt(x.ci_lower)}, ${fmt(x.ci_upper)}]` : "";
-      return `<tr><td><b>${esc(x.id)}</b> <span class="muted">${esc(x.kind)}</span><br>${esc(x.question)}</td><td>${esc(x.test)}</td><td>${fmt(x.estimate)}</td><td>${ci}</td><td>${fmt(x.p_value, true)}</td><td>${fmt(x.n)}</td><td>${esc(x.robustness || "")}</td>
+      return `<tr><td><b>${esc(x.id)}</b> <span class="muted">${esc(x.kind)}</span><br>${esc(x.question)}</td><td>${esc(x.test)}</td><td>${fmt(x.estimate)}</td><td>${ci}</td><td>${fmt(x.p_value, true)}</td><td${x.rows_note ? ` title="${esc(x.rows_note)}"` : ""}>${x.rows_note && x.n != null && x.rows_total && x.n < x.rows_total ? `${fmt(x.n)} of ${x.rows_total.toLocaleString()}` : fmt(x.n)}</td><td>${esc(x.robustness || "")}</td>
         <td><span class="badge ${decisionClass(x.decision)}">${esc(x.decision)}</span><span class="step-detail">${x.tables.length} table(s), ${x.figures.length} figure(s)</span></td></tr>`;
     }).join("");
     const concerns = r.concerns.map((c) => `${c.hypothesis}: ${c.issue}`);

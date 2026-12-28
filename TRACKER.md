@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-27 (Notebook workspace planned: chat + Jupyter; waiting for the user's decisions)
+Last updated: 2026-12-27 (second review items built: data checks, rows used, library options, plan check)
 
 ## Where things stand
 
@@ -594,3 +594,30 @@ Wrong results (fix first):
 4. Descriptives include ID columns (student_id mean 1160.5).
 Experience: Ask your data says "No local model" when the helper is closed; Ask does not load Step 3's data by itself; first model in the list (Qwen3.5:9b, thinking on) is the default in a fresh browser (slowest); Mac install needs a Terminal command (unsigned app); report on NB uses log-scale estimates students cannot read.
 Fixed already: step numbers in messages (da4f4ab, local); five example rows on by default (1081385, local).
+- Review fixes pushed 2026-12-27 (6159979): count rule (count_like), overall Wald test for group predictors (Py + R, ols/logit/poisson/negbin/ordinal/mixed), dashboard "share" summary, IDs out of lasda_describe (keep_ids=True keeps) and shown as ID in the report, default local model qwen2.5-coder:7b (page + helper's install box), Ask says "Open the LASDA Helper". Walkthrough again: OLS (+1.75/hour), ANOVA F=8.01 p=0.00004, pass rate 65.3%. 232 tests pass.
+
+## Second review (2026-12-27)
+Breaks: numbers with thousands separators read as text with no hint in Step 3 (Ready to analyse is the default); missing codes (-99, 999) taken as real values, not flagged, no cleaning option; report never says rows were dropped for missing values (Q: 308 of 320); "Checked against your data: nothing needed changing" even when the plan does not test the hypothesis.
+Plan gaps (qwen2.5-coder:7b, 63 s): curved/diminishing effect -> plain linear OLS (no squared term); moderation "CS vs other majors" -> all-majors interaction (no derived CS indicator); mediation with a yes/no outcome -> custom code; controls from one hypothesis leak into others.
+Flexibility missing: survey/sampling weights; choosing the reference group; squared terms/log transforms in the library; imputation choice (listwise only); directional contrasts (one group vs the rest).
+
+Siva chose to build all four (2026-12-27), and asked that the Mac and Windows helpers are both up to date and work:
+- Step 3 **Check your data** (`profiler.py` issues: text_numbers, missing_codes; n_missing per column; top_values keep every group of a
+  category with <= 20 groups). Nothing is fixed by itself: "Add the fix to Step 4" adds one line to 4.4 and sets 4.1 to Needs
+  preprocessing. 4.1 Ready to analyse says when problems are left. The model's data description has a "check:" note per column.
+- Library (Py + R): `squared=[...]` (curved effect, decided on the squared term, note with the turning point, curved line in the
+  figure, no Spearman check), `reference={var: group}`, `versus_rest={var: group}` (a 0/1 column takes the variable's place, also
+  for a moderator or the outcome). Plan fields `squared`, `reference_group`, `one_vs_rest` ("var=group"), in the schema, the cards
+  (shown only with helper API >= 47), the Info file, SPSS syntax (COMPUTE lines), the code-model prompt. API_LEVEL 47 (page still
+  requires 45).
+- `wording.py`: at drafting, clear mismatches are put right and listed in corrections (curved -> squared + direction, "X vs the
+  other ..." -> one_vs_rest, "compared with X" -> reference, a control named for one hypothesis removed from the others); after
+  edits only warnings. Warnings: effect said to differ without a moderator, "works through" without a mediator, a variable the
+  statement names but the test leaves out, custom (no library test). The corrections box no longer says "Nothing needed changing"
+  when there are warnings.
+- Rows used: `engine.rows_used` -> each decision has rows_total / rows_note ("305 of 320 rows were used; 15 were left out because of
+  missing values (missing in exam_score 12, age 3) ..."); report summary n column "305 of 320", a line under each hypothesis, the
+  report model sees it, the page's results table shows it.
+- Walkthrough (students.csv, qwen2.5-coder:7b, 47 s plan): H2 CS vs other majors -> one_vs_rest; H5 diminishing -> squared,
+  direction negative; sleep_hours copied into H2/H5 removed; H3 binary mediation flagged (custom). Binary-outcome mediation and
+  survey weights / imputation are still not built.

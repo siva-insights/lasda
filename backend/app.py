@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from lasda_core import analysis_info, ask, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater
+from lasda_core import analysis_info, ask, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, wording
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -751,7 +751,8 @@ def analysis_plan(req: AnalysisSettings):
         return _tables(engine.make_plan(job, writer, prof, req.analysis_prompt(), req.run_language(), req.alpha, req.seed,
                                         req.include_samples, not req.hypotheses.strip() and "diagnostic" in req.insights, req.insights,
                                         req.charts, authoritative=final, own_hypotheses=bool(req.hypotheses.strip()), own_words=own,
-                                        run_dir=run_dir, merge_words=req.instruction if final else own))
+                                        run_dir=run_dir, merge_words=req.instruction if final else own,
+                                        hyp_words=req.hypotheses, general_words=req.analysis_instructions))
 
     return {"job_id": start_job("plan", run).id}
 
@@ -779,8 +780,9 @@ def check_plan(req: PlanCheckRequest):
     if req.data_dir and combine.several(prof):   # several files: the tables are made again, which takes a few seconds
         run_dir = _lasda_dir(req.data_dir)
         return {"job_id": start_job("plan", lambda job: _tables(engine.check_tables(job, run_dir, plan, prof, req.words))).id}
-    warnings = engine.plan_warnings(plan, prof)
+    warnings = engine.plan_warnings(plan, prof) + wording.check(plan, prof, fix=False)
     selection.apply(plan, prof)
+    warnings += wording.after_models(plan)
     return {"plan": plan, "warnings": warnings, "models": selection.MODELS}
 
 

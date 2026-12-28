@@ -6,7 +6,10 @@ and compare in SPSS. It reads the cleaned dataset (data_preparation/output/analy
 or one dataset per file when several files were used as they are."""
 from datetime import datetime
 
+import re
+
 from . import combine
+from .selection import options
 from .config import LASDA_VERSION
 
 CI = 95
@@ -52,11 +55,26 @@ def _hypothesis(h, cols, alpha):
     x = list(h.get("independent_variables") or [])
     ctrl = list(h.get("controls") or [])
     mod, med, cl, second = (h.get(k) or "" for k in ("moderator", "mediator", "cluster_variable", "paired_with"))
-    preds = x + ctrl + ([mod] if mod else [])
+    opts, pre = options(h), []
+    cols = dict(cols)
+    for v, g in opts["versus_rest"].items():   # one group against all the others: a 0/1 variable takes its place
+        new = f"{v}_{re.sub(r'[^A-Za-z0-9]+', '_', str(g)).strip('_')}"
+        pre.append(f"COMPUTE {new} = ({v} = {g if _is_num(cols, v) else _q(g)}).\nVARIABLE LABELS {new} {_q(f'{v} = {g} (1) against the other groups (0)')}.")
+        cols[new] = {"kind": "numeric"}
+        swap = lambda a: new if a == v else a   # noqa: E731
+        y, x, ctrl, mod = swap(y), [swap(a) for a in x], [swap(a) for a in ctrl], swap(mod)
+    sq = []
+    for v in opts["squared"]:                  # a curved effect: the squared term too
+        pre.append(f"COMPUTE {v}_sq = {v}**2.")
+        cols[f"{v}_sq"] = {"kind": "numeric"}
+        sq.append(f"{v}_sq")
+    pre += [f"* Reference group for {v}: {g}. SPSS compares with the last category: recode so that {g} comes last, "
+            f"or use /CONTRAST({v})=INDICATOR in LOGISTIC REGRESSION." for v, g in opts["reference"].items()]
+    preds = x + ctrl + sq + ([mod] if mod else [])
     cats, nums = _split(cols, preds)
     design = " ".join(preds + ([f"{x[0]}*{mod}"] if mod and x else []))
     g = x[0] if x else ""
-    out = [f"* ---- {h['id']}: {h.get('statement', '')}".rstrip() + " ----.", f"TITLE {_q(h['id'] + ' ' + m)}."]
+    out = [f"* ---- {h['id']}: {h.get('statement', '')}".rstrip() + " ----.", f"TITLE {_q(h['id'] + ' ' + m)}."] + pre
     if m == "ols":
         out.append(f"UNIANOVA {y}{_by_with(cats, nums)}\n  /METHOD=SSTYPE(3)\n  /PRINT=PARAMETER ETASQ\n"
                    f"  /CRITERIA=ALPHA({alpha})\n  /DESIGN={design}.")

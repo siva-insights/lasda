@@ -29,8 +29,49 @@ def _numeric(s):
     return _pd.api.types.is_numeric_dtype(s) and not _pd.api.types.is_bool_dtype(s)
 
 
-def _term(df, v):
-    return v if _numeric(df[v]) else f"C({v})"
+def _term(df, v, opts=None):
+    if _numeric(df[v]):
+        return v
+    ref = ((opts or {}).get("reference") or {}).get(v)
+    return f"C({v}, Treatment(reference={_level(df[v], ref)!r}))" if ref is not None else f"C({v})"
+
+
+def _level(s, wanted):
+    """The group of s that the researcher named (spelling and case need not match exactly)."""
+    groups = [g for g in _pd.unique(s.dropna())]
+    for g in groups:
+        if str(g) == str(wanted):
+            return g
+    for g in groups:
+        if str(g).strip().lower() == str(wanted).strip().lower():
+            return g
+    raise ValueError(f"{s.name} has no group \"{wanted}\"; its groups are: {', '.join(map(str, sorted(groups, key=str)[:12]))}")
+
+
+def _safe(text):
+    import re as _re
+    return _re.sub(r"\W+", "_", str(text)).strip("_") or "group"
+
+
+def _versus_rest(data, versus_rest, roles):
+    """One group against all the others: a 0/1 column (1 = the group) takes the variable's place in the test.
+    Missing values stay missing."""
+    if not versus_rest:
+        return data, roles
+    data = data.copy()
+    for var, group in versus_rest.items():
+        if var not in data.columns:
+            raise KeyError(f"Not in the data: {var}")
+        level = _level(data[var], group)
+        new = f"{var}_{_safe(level)}"
+        data[new] = (data[var] == level).astype(float).where(data[var].notna())
+        roles = {k: ([new if x == var else x for x in v] if isinstance(v, list) else (new if v == var else v))
+                 for k, v in roles.items()}
+    return data, roles
+
+
+def _sq(v):
+    return f"I({v} ** 2)"
 
 
 def _clean(data, cols):
@@ -61,15 +102,19 @@ def _ci_t(est, se, df, level=0.95):
     return est - t * se, est + t * se
 
 
-def _key_terms(names, predictor, moderator=None, prefix=None):
+def _key_terms(names, predictor, moderator=None, prefix=None, curved=False):
     """The parameters that carry the hypothesis: the predictor's coefficient, or one per group of a categorical
-    predictor (and the same for an interaction with a moderator)."""
+    predictor (and the same for an interaction with a moderator). A curved effect: the squared term."""
     names = list(names)
     if moderator:
         hits = [n for n in names if ":" in n and predictor in n and moderator in n]
         if hits:
             return hits
-    starts = prefix or f"C({predictor})"
+    if curved:
+        hits = [n for n in names if n in (_sq(predictor), f"{predictor}_squared")]
+        if hits:
+            return hits
+    starts = (prefix,) if prefix else (f"C({predictor})", f"C({predictor}, ")
     hits = [n for n in names if n == predictor] or [n for n in names if n.startswith(starts)]
     if hits:
         return hits
@@ -133,12 +178,13 @@ def _without_outliers(df, cols):
 
 # ---------- regression family ----------
 
-def _regress(kind, df, outcome, predictors, controls, moderator, cluster, cov="nonrobust"):
-    terms = [_term(df, v) for v in predictors + controls]
+def _regress(kind, df, outcome, predictors, controls, moderator, cluster, cov="nonrobust", opts=None):
+    terms = [_term(df, v, opts) for v in predictors + controls]
+    terms += [_sq(v) for v in (opts or {}).get("squared", []) if v in predictors + controls and _numeric(df[v])]
     if moderator:
-        terms.append(f"{_term(df, predictors[0])}:{_term(df, moderator)}")
+        terms.append(f"{_term(df, predictors[0], opts)}:{_term(df, moderator, opts)}")
         if moderator not in predictors + controls:
-            terms.append(_term(df, moderator))
+            terms.append(_term(df, moderator, opts))
     formula = f"{outcome} ~ " + (" + ".join(terms) if terms else "1")
     kw = {}
     if cluster:
@@ -156,12 +202,25 @@ def _regress(kind, df, outcome, predictors, controls, moderator, cluster, cov="n
     raise ValueError(kind)
 
 
-def _regression_result(kind, df, outcome, predictors, controls, moderator, cluster, cov="nonrobust"):
+def _curved(opts, predictors, moderator=None):
+    return bool(predictors) and not moderator and predictors[0] in (opts or {}).get("squared", [])
+
+
+def _curve_note(fit, x, sq):
+    """The linear and squared terms of a curved effect, and where the curve turns."""
+    b1, b2 = float(fit.params.get(x, _np.nan)), float(fit.params[sq])
+    turn = -b1 / (2 * b2) if b2 else _np.nan
+    shape = "levels off / turns down as it grows (inverted U)" if b2 < 0 else "rises faster / turns up as it grows (U shape)"
+    return (f"Curved effect of {x}: linear term {b1:.4g}, squared term {b2:.4g} (the hypothesis is decided on the squared "
+            f"term); the effect {shape}" + (f", turning at {x} = {turn:.4g}" if _np.isfinite(turn) else "") + ".")
+
+
+def _regression_result(kind, df, outcome, predictors, controls, moderator, cluster, cov="nonrobust", opts=None):
     if kind == "logit":
         df = df.copy()
         df[outcome], one = _as_binary(df[outcome])
-    fit = _regress(kind, df, outcome, predictors, controls, moderator, cluster, cov)
-    terms = _key_terms(fit.params.index, predictors[0], moderator)
+    fit = _regress(kind, df, outcome, predictors, controls, moderator, cluster, cov, opts)
+    terms = _key_terms(fit.params.index, predictors[0], moderator, curved=_curved(opts, predictors, moderator))
     key = max(terms, key=lambda k: abs(float(fit.params[k])))
     est, se, p = float(fit.params[key]), float(fit.bse[key]), float(fit.pvalues[key])
     lo, hi = [float(x) for x in fit.conf_int().loc[key]]
@@ -173,15 +232,28 @@ def _regression_result(kind, df, outcome, predictors, controls, moderator, clust
         out.update(effect_size=float(_np.exp(est)), effect_size_name="incidence rate ratio")
     elif kind == "ols":
         out.update(effect_size=float(fit.rsquared), effect_size_name="R squared")
+    if _curved(opts, predictors, moderator):
+        out["note"] = _curve_note(fit, predictors[0], key)
     return _with_overall(out, fit, df, predictors[0], terms, key, use_f=kind == "ols")
 
 
-def _ordinal_result(df, outcome, predictors, controls, moderator, cluster, cov=None):
+def _ordinal_result(df, outcome, predictors, controls, moderator, cluster, cov=None, opts=None):
     from statsmodels.miscmodels.ordinal_model import OrderedModel
-    X = _pd.get_dummies(df[predictors + controls], drop_first=True).astype(float)
+    X = df[predictors + controls].copy()
+    for v, ref in ((opts or {}).get("reference") or {}).items():   # the named group first: it becomes the reference
+        if v in X and not _numeric(X[v]):
+            level = _level(X[v], ref)
+            X[v] = _pd.Categorical(X[v], categories=[level] + sorted([g for g in X[v].dropna().unique() if g != level], key=str))
+    X = _pd.get_dummies(X, drop_first=True).astype(float)
+    for v in (opts or {}).get("squared", []):
+        if v in X:
+            X[f"{v}_squared"] = X[v] ** 2
     y = _pd.Categorical(df[outcome], ordered=True)
     fit = OrderedModel(y, X, distr="logit").fit(method="bfgs", disp=False, maxiter=500)
-    terms = [c for c in X.columns if c == predictors[0] or c.startswith(predictors[0] + "_")]
+    if _curved(opts, predictors) and f"{predictors[0]}_squared" in X:
+        terms = [f"{predictors[0]}_squared"]
+    else:
+        terms = [c for c in X.columns if c == predictors[0] or (c.startswith(predictors[0] + "_") and not c.endswith("_squared"))]
     key = max(terms, key=lambda k: abs(float(fit.params[k])))
     est, se = float(fit.params[key]), float(fit.bse[key])
     out = {"estimate": est, "std_error": se, "statistic": est / se, "p_value": float(fit.pvalues[key]),
@@ -190,12 +262,13 @@ def _ordinal_result(df, outcome, predictors, controls, moderator, cluster, cov=N
     return _with_overall(out, fit, df, predictors[0], terms, key, use_f=False)
 
 
-def _mixed_result(df, outcome, predictors, controls, moderator, cluster, cov=None):
-    terms = [_term(df, v) for v in predictors + controls]
+def _mixed_result(df, outcome, predictors, controls, moderator, cluster, cov=None, opts=None):
+    terms = [_term(df, v, opts) for v in predictors + controls]
+    terms += [_sq(v) for v in (opts or {}).get("squared", []) if v in predictors + controls and _numeric(df[v])]
     if moderator:
-        terms.append(f"{_term(df, predictors[0])}:{_term(df, moderator)}")
+        terms.append(f"{_term(df, predictors[0], opts)}:{_term(df, moderator, opts)}")
     fit = _smf.mixedlm(f"{outcome} ~ " + " + ".join(terms), df, groups=df[cluster]).fit(reml=True)
-    keys = _key_terms(fit.params.index, predictors[0], moderator)
+    keys = _key_terms(fit.params.index, predictors[0], moderator, curved=_curved(opts, predictors, moderator))
     key = max(keys, key=lambda k: abs(float(fit.params[k])))
     lo, hi = [float(x) for x in fit.conf_int().loc[key]]
     out = {"estimate": float(fit.params[key]), "std_error": float(fit.bse[key]), "statistic": float(fit.tvalues[key]),
@@ -330,18 +403,18 @@ def _mediation(df, outcome, x, m, controls, n_boot=1000):
 
 # ---------- the entry point ----------
 
-def _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov="nonrobust", trim=False):
+def _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov="nonrobust", trim=False, opts=None):
     cols = [outcome] + predictors + controls + [moderator, mediator, cluster, second]
     df = _clean(data, cols)
     if trim:
         df = _without_outliers(df, [outcome] + predictors[:1])
     x = predictors[0] if predictors else None
     if model in ("ols", "logit", "poisson", "negbin"):
-        return _regression_result(model, df, outcome, predictors, controls, moderator, cluster, cov)
+        return _regression_result(model, df, outcome, predictors, controls, moderator, cluster, cov, opts)
     if model == "ordinal":
-        return _ordinal_result(df, outcome, predictors, controls, moderator, cluster)
+        return _ordinal_result(df, outcome, predictors, controls, moderator, cluster, opts=opts)
     if model == "mixed":
-        return _mixed_result(df, outcome, predictors, controls, moderator, cluster)
+        return _mixed_result(df, outcome, predictors, controls, moderator, cluster, opts=opts)
     if model == "ttest":
         return _ttest(df, outcome, x)
     if model == "mannwhitney":
@@ -365,11 +438,18 @@ _NONPARAMETRIC = {"ttest": "mannwhitney", "anova": "kruskal", "correlation": "sp
 
 
 def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), moderator=None, mediator=None,
-               cluster=None, second=None, robustness=(), figure=True):
-    """Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure."""
+               cluster=None, second=None, robustness=(), figure=True, squared=(), reference=None, versus_rest=None):
+    """Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure.
+    squared: variables entered with a squared term too (a curved effect: the hypothesis is decided on the squared term
+    of the first predictor). reference: {variable: group} the other groups are compared with. versus_rest:
+    {variable: group} compares that group with all the others together (a 0/1 variable takes its place)."""
     predictors, controls = list(predictors or []), list(controls or [])
+    data, roles = _versus_rest(data, versus_rest, {"predictors": predictors, "controls": controls, "moderator": moderator,
+                                                   "outcome": outcome, "squared": list(squared or [])})
+    predictors, controls, moderator, outcome = roles["predictors"], roles["controls"], roles["moderator"], roles["outcome"]
+    opts = {"squared": roles["squared"], "reference": dict(reference or {})}
     label = LASDA_MODELS.get(model, model)
-    res = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second)
+    res = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, opts=opts)
     what = res.get("term") or (predictors[0] if predictors else second)
     record_result(hypothesis_id, f"{label}" + (f" ({what})" if what else ""), estimate=res.get("estimate"),
                   std_error=res.get("std_error"), statistic=res.get("statistic"), df=res.get("df"),
@@ -391,22 +471,22 @@ def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), 
     for check in robustness or ():
         try:
             if check == "robust_se" and model in ("ols", "logit", "poisson", "negbin") and not cluster:
-                r = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov="HC3")
+                r = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov="HC3", opts=opts)
                 name = "Robust (HC3) standard errors"
             elif check == "controls" and controls and model in ("ols", "logit", "poisson", "negbin", "ordinal", "mixed"):
-                r = _run(model, data, outcome, predictors, [], moderator, mediator, cluster, second)
+                r = _run(model, data, outcome, predictors, [], moderator, mediator, cluster, second, opts=opts)
                 name = "Without control variables"
-            elif check == "nonparametric" and (model in _NONPARAMETRIC or (model == "ols" and len(predictors) == 1
+            elif check == "nonparametric" and not opts["squared"] and (model in _NONPARAMETRIC or (model == "ols" and len(predictors) == 1
                                                                            and not controls and not moderator
                                                                            and _numeric(data[predictors[0]]))):
                 alt = _NONPARAMETRIC.get(model, "spearman")
                 df = _clean(data, [outcome] + predictors + [second])
                 r = (_wilcoxon(df, outcome, second) if alt == "wilcoxon" else
-                     _run(alt, data, outcome, predictors, controls, moderator, mediator, cluster, second))
+                     _run(alt, data, outcome, predictors, controls, moderator, mediator, cluster, second, opts=opts))
                 name = {"mannwhitney": "Mann-Whitney U test", "kruskal": "Kruskal-Wallis test", "spearman": "Spearman correlation",
                         "wilcoxon": "Wilcoxon signed-rank test"}[alt]
             elif check == "outliers" and model not in ("chisq",) and _numeric(data[outcome]) and data[outcome].nunique() > 2:
-                r = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, trim=True)
+                r = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, trim=True, opts=opts)
                 name = "Without extreme values (|z| > 3)"
             else:
                 continue
@@ -421,13 +501,14 @@ def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), 
         save_table(_pd.DataFrame([{"check": "model checks", "result": "not run", "advice": str(e)[:150]}]), f"{key}_checks")
     if figure:
         try:
-            _figure(key, model, _clean(data, [outcome] + predictors[:1] + [second]), outcome, predictors, second)
+            _figure(key, model, _clean(data, [outcome] + predictors[:1] + [second]), outcome, predictors, second,
+                    curved=_curved(opts, predictors, moderator))
         except Exception:
             pass
     return res
 
 
-def _figure(key, model, df, outcome, predictors, second):
+def _figure(key, model, df, outcome, predictors, second, curved=False):
     x = predictors[0] if predictors else None
     fig, ax = plt.subplots(figsize=(6, 4))
     if model == "paired_ttest":
@@ -436,9 +517,8 @@ def _figure(key, model, df, outcome, predictors, second):
         ax.set_ylabel("value")
     elif x is not None and _numeric(df[x]) and df[x].nunique() > 2 and _numeric(df[outcome]) and df[outcome].nunique() > 2:
         ax.scatter(df[x], df[outcome], s=12, alpha=0.5, color="#2346c4")
-        b, a = _np.polyfit(df[x], df[outcome], 1)
         xs = _np.linspace(df[x].min(), df[x].max(), 50)
-        ax.plot(xs, a + b * xs, color="#b42318")
+        ax.plot(xs, _np.polyval(_np.polyfit(df[x], df[outcome], 2 if curved else 1), xs), color="#b42318")
         ax.set_xlabel(x); ax.set_ylabel(outcome)
     elif x is not None and _numeric(df[outcome]) and df[outcome].nunique() > 2:
         groups = sorted(df[x].unique(), key=str)

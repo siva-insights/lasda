@@ -44,6 +44,29 @@ def count_like(name, c):
     return (c.get("mean") or 0) <= 20
 
 
+def pair(text, default=""):
+    """'major=CS' -> ('major', 'CS'); a bare 'CS' belongs to the default variable (the first predictor)."""
+    t = str(text or "").strip().strip("'\"")
+    if not t or t.lower() in ("none", "empty", "n/a", "-"):
+        return None
+    var, group = (t.split("=", 1) if "=" in t else (default, t))
+    var, group = var.strip(), group.strip().strip("'\"")
+    return (var, group) if var and group else None
+
+
+def pair_text(text, default=""):
+    p = pair(text, default)
+    return f"{p[0]}={p[1]}" if p else ""
+
+
+def options(h):
+    """The extra terms of one hypothesis: squared (curved effects), the reference group, one group against the rest."""
+    x = (h.get("independent_variables") or [""])[0]
+    ref, vs = pair(h.get("reference_group"), x), pair(h.get("one_vs_rest"), x)
+    return {"squared": [v for v in (h.get("squared") or []) if v], "reference": dict([ref]) if ref else {},
+            "versus_rest": dict([vs]) if vs else {}}
+
+
 def variable_facts(prof):
     """{name: {"type": binary|categorical|ordinal|count|proportion|continuous|id|repeated_id|text|date, ...}}"""
     facts = {}
@@ -95,7 +118,14 @@ def choose(h, facts):
     ty = facts.get(y, {}).get("type")
     x = preds[0] if preds else None
     tx = facts.get(x, {}).get("type") if x else None
-    simple = len(preds) == 1 and not ctrls and not mod
+    opts = options(h)
+    if x and x in opts["versus_rest"]:   # one group against all the others: a yes/no predictor
+        tx = "binary"
+    if y in opts["versus_rest"] and ty:
+        ty = "binary"
+    curved = bool(x) and x in opts["squared"]
+    # a curved effect or a chosen reference group needs a regression (its coefficients), not a plain group test
+    simple = len(preds) == 1 and not ctrls and not mod and not curved and not (x in opts["reference"])
     if not ty:
         return _pick("custom", f"the outcome {y or '(none)'} is not a column of the prepared data")
     for v in [y] + preds:
@@ -120,6 +150,10 @@ def choose(h, facts):
         if simple and tx == "categorical":
             return _pick("anova", f"a numeric outcome{scale} compared across the groups of {x}", ["kruskal", "ols"])
         why = f"a numeric outcome{scale} explained by {', '.join(preds)}" + (f" controlling for {', '.join(ctrls)}" if ctrls else "")
+        if curved:
+            why += f", with a squared term for {x} (a curved effect, decided on the squared term)"
+        if x in opts["reference"]:
+            why += f", each group of {x} compared with {opts['reference'][x]}"
         if mod:
             why += f", with the effect of {x} allowed to differ by {mod} (interaction)"
         if ty == "ordinal":
@@ -143,6 +177,14 @@ def choose(h, facts):
     return _pick("custom", f"no rule for a {ty} outcome")
 
 
+def _with_options(pick, h):
+    """Says in the reason which group is compared with the rest."""
+    for v, g in options(h)["versus_rest"].items():
+        if pick["model"] != "custom":
+            pick["model_reason"] += f"; {v} = {g} is compared with all the other groups of {v} together"
+    return pick
+
+
 def _pick(model, reason, alternatives=()):
     return {"model": model, "model_label": MODELS.get(model, model), "model_reason": reason,
             "model_alternatives": [a for a in alternatives]}
@@ -155,7 +197,7 @@ def apply(plan, prof):
         if h.get("model_locked"):   # the researcher chose the model by hand
             continue
         llm_test = h.get("llm_test") or h.get("test", "")
-        pick = choose(h, facts)
+        pick = _with_options(choose(h, facts), h)
         h.update(pick)
         h["llm_test"] = llm_test
         words = FAMILY_WORDS.get(pick["model"], [])

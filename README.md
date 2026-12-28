@@ -47,7 +47,11 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**
    (the first 500 rows, header fixed while scrolling) and a **Variable view** (types, missing values, summaries). The
    model sees only the variable description and five example rows per file (on by default; switch them off for more
-   privacy with a cloud model); never the data files.
+   privacy with a cloud model); never the data files. **Check your data** lists possible problems in the files you
+   ticked: numbers stored as text ("1,250", "45%", or a few words such as "unknown" in a number column) and codes that
+   look like missing answers (-99, 999, 9 on a 1-5 scale, or a value labelled "Don't know"). Nothing changes by itself:
+   **Add the fix to Step 4** writes one line into the preprocessing instruction (4.4) and sets 4.1 to Needs
+   preprocessing, where you check, edit or delete it.
    3.2 *Hypotheses and questions*: what you want to know; each hypothesis becomes a formal test, questions guide the
    other analyses, and the report quotes them word for word. 3.3 *What insights do you need*: Explore patterns,
    Descriptive, Diagnostic, Predictive, Prescriptive; ticked kinds are planned in Step 5, others only suggested.
@@ -81,11 +85,19 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    (hypotheses, kinds of analysis, checks and settings are added for you) → **Refine my instruction**: the model checks
    it all against the data (e.g. ANOVA asked for a yes/no outcome becomes logistic regression) and LASDA's rules check
    each test; 5.5 **Check the refined instruction**: one editable text, one line per analysis, that the code is written
-   from; what was changed and why sits in a separate box; the model's extra ideas are tick boxes. Edit the text if you
+   from; what was changed and why sits in a separate box; the model's extra ideas are tick boxes. LASDA also checks that
+   each test answers what its hypothesis says: a curved effect ("diminishing", "levels off", "U-shaped") gets a squared
+   term, "CS vs the other majors" compares that one group with the rest, "compared with Arts" makes Arts the reference
+   group, and a control you named for one hypothesis is not copied into the others. These changes are listed in the box;
+   what LASDA cannot settle (an effect said to differ by something without a moderator, a variable the hypothesis names but
+   the test leaves out, a test no library model fits) is under **Check before approving**. Each hypothesis's details
+   have the fields **Curved effect**, **Reference group** and **One group vs the rest** (as variable=group) to set them
+   yourself. Edit the text if you
    like (LASDA then turns your text into the plan again before any code), then **Approve & generate code**: the code model writes and test-runs each analysis (LASDA's
    tested library for the common models), and the interpretation model checks it against the plan. Edit the code if
    you like, then **Fix this error** on a part that stopped repairs only the line that failed, and **Fix this part** changes a working part in your own words (**Tries per error**, in 4.6 and 5.6, sets how often the model may try); **Apply the code & produce results**: every table and figure, `results.json` (an index of every
-   analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`.
+   analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`. Each test says
+   how many rows it used ("308 of 320") and, in the report, why the others were left out (missing values per variable).
    **Prescriptive** items take levers (numbers you can change), controls (other causes of the outcome), what-if
    scenarios (`price -10%`, `staff +2`, `budget =3`) and optionally a budget with costs per unit and allowed changes.
    LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it

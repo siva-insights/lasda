@@ -36,6 +36,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: bash backend/build_mac.sh
+      - name: Smoke test (the built app starts, has this API level and serves the page)
+        run: |
+          "backend/dist/LASDA Helper.app/Contents/MacOS/LASDA Helper" --no-gui > smoke.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8765/health > health.json && break; sleep 2; done
+          want=$(sed -n 's/^API_LEVEL = \([0-9]*\).*/\1/p' backend/lasda_core/config.py)
+          python3 -c "import json,sys; h=json.load(open('health.json')); print(h); assert h['api'] == int(sys.argv[1]), 'wrong API level'" "$want" || { cat smoke.log; exit 1; }
+          curl -sf http://127.0.0.1:8765/ | grep -q 'id="dataChecks"' || { echo "the page is not served"; cat smoke.log; exit 1; }
+          pkill -f "LASDA Helper" || true
       - run: cd backend/dist && zip -r -y "LASDA-Helper-mac.zip" "LASDA Helper.app"
       - uses: actions/upload-artifact@v4
         with:
@@ -54,6 +62,19 @@ jobs:
       - name: Build Windows exe
         shell: cmd
         run: backend\build_windows.bat
+      - name: Smoke test (the built exe starts, has this API level and serves the page)
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "backend\dist\LASDA-Helper.exe" -ArgumentList "--no-gui"
+          $h = $null
+          for ($i = 0; $i -lt 90; $i++) { try { $h = Invoke-RestMethod http://127.0.0.1:8765/health; break } catch { Start-Sleep 2 } }
+          if (-not $h) { throw "the helper did not start" }
+          $want = [int]((Select-String -Path backend\lasda_core\config.py -Pattern '^API_LEVEL = (\d+)').Matches[0].Groups[1].Value)
+          Write-Output "api $($h.api), version $($h.version), commit $($h.build_commit)"
+          if ($h.api -ne $want) { throw "wrong API level: $($h.api), expected $want" }
+          $page = Invoke-WebRequest http://127.0.0.1:8765/ -UseBasicParsing
+          if ($page.Content -notmatch 'id="dataChecks"') { throw "the page is not served" }
+          Stop-Process -Name "LASDA-Helper" -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: windows-build

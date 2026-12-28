@@ -31,18 +31,41 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   lv <- .lasda_two(y)
   list(y = as.numeric(as.character(y) == lv[2]), one = lv[2])
 }
-.lasda_keys <- function(names, predictor, moderator = NULL) {
-  # The coefficients that carry the hypothesis: one, or one per group of a categorical predictor
+.lasda_keys <- function(names, predictor, moderator = NULL, curved = FALSE) {
+  # The coefficients that carry the hypothesis: one, or one per group of a categorical predictor; a curved effect: the squared term
   if (!is.null(moderator)) {
     hit <- names[grepl(":", names, fixed = TRUE) & grepl(predictor, names, fixed = TRUE) & grepl(moderator, names, fixed = TRUE)]
     if (length(hit)) return(hit)
   }
+  if (isTRUE(curved) && .lasda_sq(predictor) %in% names) return(.lasda_sq(predictor))
   hit <- names[names == predictor]
   if (!length(hit)) hit <- names[startsWith(names, paste0("factor(", predictor, ")"))]
   if (!length(hit)) stop(paste("No coefficient for", predictor))
   hit
 }
 .lasda_key <- function(names, predictor, moderator = NULL) .lasda_keys(names, predictor, moderator)[1]
+.lasda_sq <- function(v) paste0("I(", v, "^2)")
+.lasda_sq_terms <- function(df, vars, squared) {
+  v <- intersect(squared, vars)
+  vapply(v[vapply(v, function(x) is.numeric(df[[x]]), TRUE)], .lasda_sq, "")
+}
+.lasda_curved <- function(squared, predictors, moderator = NULL) length(predictors) > 0 && is.null(moderator) && predictors[1] %in% squared
+.lasda_curve_note <- function(b, x) {
+  b1 <- if (x %in% names(b)) unname(b[x]) else NA; b2 <- unname(b[.lasda_sq(x)])
+  turn <- if (!is.na(b1) && b2 != 0) -b1 / (2 * b2) else NA
+  shape <- if (b2 < 0) "levels off / turns down as it grows (inverted U)" else "rises faster / turns up as it grows (U shape)"
+  paste0(sprintf("Curved effect of %s: linear term %.4g, squared term %.4g (the hypothesis is decided on the squared term); the effect %s",
+                 x, b1, b2, shape), if (!is.na(turn) && is.finite(turn)) sprintf(", turning at %s = %.4g", x, turn) else "", ".")
+}
+.lasda_level <- function(x, wanted, name = "the variable") {
+  # The group the researcher named (spelling and case need not match exactly)
+  groups <- unique(as.character(x[!is.na(x)]))
+  hit <- groups[groups == as.character(wanted)]
+  if (!length(hit)) hit <- groups[tolower(trimws(groups)) == tolower(trimws(as.character(wanted)))]
+  if (!length(hit)) stop(sprintf('%s has no group "%s"; its groups are: %s', name, wanted,
+                                 paste(utils::head(sort(groups), 12), collapse = ", ")))
+  hit[1]
+}
 .lasda_overall <- function(res, b, V, keys, df, predictor, df2 = NA) {
   # Several groups: one Wald test of all of them together decides the hypothesis (F with df2, else chi-square)
   if (length(keys) < 2) return(res)
@@ -85,8 +108,8 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
 
 # ---------- models ----------
 
-.lasda_regression <- function(kind, df, outcome, predictors, controls, moderator, cluster, cov = "classic") {
-  terms <- vapply(c(predictors, controls), function(v) .lasda_term(df, v), "")
+.lasda_regression <- function(kind, df, outcome, predictors, controls, moderator, cluster, cov = "classic", squared = c()) {
+  terms <- c(vapply(c(predictors, controls), function(v) .lasda_term(df, v), ""), .lasda_sq_terms(df, c(predictors, controls), squared))
   if (!is.null(moderator)) {
     terms <- c(terms, paste0(.lasda_term(df, predictors[1]), ":", .lasda_term(df, moderator)))
     if (!(moderator %in% c(predictors, controls))) terms <- c(terms, .lasda_term(df, moderator))
@@ -96,7 +119,8 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   if (kind == "logit") { b <- .lasda_binary(df[[outcome]]); df[[outcome]] <- b$y; one <- b$one }
   fit <- switch(kind, ols = stats::lm(f, df), logit = stats::glm(f, stats::binomial(), df),
                 poisson = stats::glm(f, stats::poisson(), df), negbin = MASS::glm.nb(f, df))
-  keys <- .lasda_keys(names(stats::coef(fit)), predictors[1], moderator)
+  curved <- .lasda_curved(squared, predictors, moderator)
+  keys <- .lasda_keys(names(stats::coef(fit)), predictors[1], moderator, curved)
   key <- keys[which.max(abs(stats::coef(fit)[keys]))]
   est <- unname(stats::coef(fit)[key])
   V <- if (cov == "HC3" || !is.null(cluster)) .lasda_sandwich(fit, if (!is.null(cluster)) df[[cluster]] else NULL) else stats::vcov(fit)
@@ -112,14 +136,15 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   esn <- switch(kind, ols = "R squared", logit = paste0("odds ratio (outcome = ", one, ")"), "incidence rate ratio")
   res <- list(estimate = est, std_error = se, statistic = stat, p_value = p, ci_lower = est - crit * se, ci_upper = est + crit * se,
               n = stats::nobs(fit), df = dfr, effect_size = es, effect_size_name = esn, term = key, table = table, fit = fit)
+  if (curved) res$note <- .lasda_curve_note(stats::coef(fit), predictors[1])
   .lasda_overall(res, stats::coef(fit), V, keys, df, predictors[1], if (kind == "ols") dfr else NA)
 }
 
-.lasda_ordinal <- function(df, outcome, predictors, controls) {
-  terms <- vapply(c(predictors, controls), function(v) .lasda_term(df, v), "")
+.lasda_ordinal <- function(df, outcome, predictors, controls, squared = c()) {
+  terms <- c(vapply(c(predictors, controls), function(v) .lasda_term(df, v), ""), .lasda_sq_terms(df, c(predictors, controls), squared))
   df[[outcome]] <- factor(df[[outcome]], ordered = TRUE)
   fit <- MASS::polr(stats::as.formula(paste(outcome, "~", paste(terms, collapse = " + "))), df, Hess = TRUE)
-  keys <- .lasda_keys(names(stats::coef(fit)), predictors[1])
+  keys <- .lasda_keys(names(stats::coef(fit)), predictors[1], NULL, .lasda_curved(squared, predictors))
   key <- keys[which.max(abs(stats::coef(fit)[keys]))]
   est <- unname(stats::coef(fit)[key]); se <- sqrt(stats::vcov(fit)[key, key])
   res <- list(estimate = est, std_error = se, statistic = est / se, p_value = 2 * stats::pnorm(-abs(est / se)),
@@ -128,13 +153,13 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   .lasda_overall(res, stats::coef(fit), stats::vcov(fit), keys, df, predictors[1])
 }
 
-.lasda_mixed <- function(df, outcome, predictors, controls, moderator, cluster) {
-  terms <- vapply(c(predictors, controls), function(v) .lasda_term(df, v), "")
+.lasda_mixed <- function(df, outcome, predictors, controls, moderator, cluster, squared = c()) {
+  terms <- c(vapply(c(predictors, controls), function(v) .lasda_term(df, v), ""), .lasda_sq_terms(df, c(predictors, controls), squared))
   if (!is.null(moderator)) terms <- c(terms, paste0(.lasda_term(df, predictors[1]), ":", .lasda_term(df, moderator)))
   fit <- nlme::lme(stats::as.formula(paste(outcome, "~", paste(terms, collapse = " + "))),
                    random = stats::as.formula(paste("~ 1 |", cluster)), data = df, method = "REML")
   tt <- summary(fit)$tTable
-  keys <- .lasda_keys(rownames(tt), predictors[1], moderator)
+  keys <- .lasda_keys(rownames(tt), predictors[1], moderator, .lasda_curved(squared, predictors, moderator))
   key <- keys[which.max(abs(tt[keys, "Value"]))]
   est <- tt[key, "Value"]; se <- tt[key, "Std.Error"]; dfk <- tt[key, "DF"]
   res <- list(estimate = est, std_error = se, statistic = tt[key, "t-value"], p_value = tt[key, "p-value"], df = dfk,
@@ -225,14 +250,14 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
 # ---------- the entry point ----------
 
 .lasda_run <- function(model, data, outcome, predictors, controls, moderator, mediator, cluster, second,
-                       cov = "classic", trim = FALSE) {
+                       cov = "classic", trim = FALSE, squared = c()) {
   df <- .lasda_clean(data, c(outcome, predictors, controls, moderator, mediator, cluster, second))
   if (trim) df <- .lasda_trim(df, c(outcome, predictors[1]))
   x <- if (length(predictors)) predictors[1] else NULL
   switch(model,
-    ols = , logit = , poisson = , negbin = .lasda_regression(model, df, outcome, predictors, controls, moderator, cluster, cov),
-    ordinal = .lasda_ordinal(df, outcome, predictors, controls),
-    mixed = .lasda_mixed(df, outcome, predictors, controls, moderator, cluster),
+    ols = , logit = , poisson = , negbin = .lasda_regression(model, df, outcome, predictors, controls, moderator, cluster, cov, squared),
+    ordinal = .lasda_ordinal(df, outcome, predictors, controls, squared),
+    mixed = .lasda_mixed(df, outcome, predictors, controls, moderator, cluster, squared),
     ttest = .lasda_ttest(df, outcome, x), mannwhitney = .lasda_mannwhitney(df, outcome, x),
     paired_ttest = .lasda_paired(df, outcome, second), anova = .lasda_anova(df, outcome, x),
     kruskal = .lasda_kruskal(df, outcome, x), chisq = .lasda_chisq(df, outcome, x),
@@ -246,10 +271,27 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
                                spearman = "Spearman correlation", wilcoxon = "Wilcoxon signed-rank test")
 
 lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), controls = c(), moderator = NULL,
-                       mediator = NULL, cluster = NULL, second = NULL, robustness = c(), figure = TRUE) {
+                       mediator = NULL, cluster = NULL, second = NULL, robustness = c(), figure = TRUE,
+                       squared = c(), reference = list(), versus_rest = list()) {
   # Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure.
+  # squared: variables entered with a squared term too (a curved effect: decided on the squared term of the first predictor).
+  # reference: list(variable = "group") the other groups are compared with. versus_rest: list(variable = "group") compares
+  # that group with all the others together (a 0/1 variable takes its place; missing values stay missing).
+  data <- as.data.frame(data)
+  for (v in names(versus_rest)) {
+    if (!(v %in% names(data))) stop(paste("Not in the data:", v))
+    level <- .lasda_level(data[[v]], versus_rest[[v]], v)
+    new <- paste0(v, "_", gsub("^_+|_+$", "", gsub("[^A-Za-z0-9]+", "_", level)))
+    data[[new]] <- ifelse(is.na(data[[v]]), NA, as.numeric(as.character(data[[v]]) == level))
+    swap <- function(x) if (is.null(x)) x else replace(x, x == v, new)
+    predictors <- swap(predictors); controls <- swap(controls); moderator <- swap(moderator); outcome <- swap(outcome)
+    squared <- swap(squared)
+  }
+  for (v in names(reference)) {
+    if (v %in% names(data) && !is.numeric(data[[v]])) data[[v]] <- stats::relevel(factor(data[[v]]), ref = .lasda_level(data[[v]], reference[[v]], v))
+  }
   label <- if (model %in% names(LASDA_MODELS)) LASDA_MODELS[[model]] else model
-  res <- .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second)
+  res <- .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, squared = squared)
   what <- if (!is.null(res$term)) res$term else if (length(predictors)) predictors[1] else second
   record_result(hypothesis_id, if (!is.null(what)) paste0(label, " (", what, ")") else label,
                 estimate = res$estimate, std_error = res$std_error, statistic = res$statistic, df = res$df,
@@ -266,11 +308,11 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
       out <- NULL
       if (check == "robust_se" && model %in% c("ols", "logit", "poisson", "negbin") && is.null(cluster)) {
         out <- list(name = "Robust (HC3) standard errors",
-                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov = "HC3"))
+                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov = "HC3", squared = squared))
       } else if (check == "controls" && length(controls) && model %in% c("ols", "logit", "poisson", "negbin", "ordinal", "mixed")) {
         out <- list(name = "Without control variables",
-                    r = .lasda_run(model, data, outcome, predictors, c(), moderator, mediator, cluster, second))
-      } else if (check == "nonparametric" && (model %in% names(.lasda_nonparametric) ||
+                    r = .lasda_run(model, data, outcome, predictors, c(), moderator, mediator, cluster, second, squared = squared))
+      } else if (check == "nonparametric" && !length(squared) && (model %in% names(.lasda_nonparametric) ||
                  (model == "ols" && length(predictors) == 1 && !length(controls) && is.null(moderator) && is.numeric(data[[predictors[1]]])))) {
         alt <- if (model %in% names(.lasda_nonparametric)) .lasda_nonparametric[[model]] else "spearman"
         rr <- if (alt == "wilcoxon") .lasda_wilcoxon(.lasda_clean(data, c(outcome, second)), outcome, second)
@@ -278,7 +320,7 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
         out <- list(name = .lasda_nonparametric_name[[alt]], r = rr)
       } else if (check == "outliers" && model != "chisq" && is.numeric(data[[outcome]]) && length(unique(data[[outcome]])) > 2) {
         out <- list(name = "Without extreme values (|z| > 3)",
-                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, trim = TRUE))
+                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, trim = TRUE, squared = squared))
       }
       out
     }, error = function(e) list(name = paste0(check, " (could not run)"), r = list(), note = conditionMessage(e)))
@@ -292,11 +334,11 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
                   error = function(e) data.frame(check = "model checks", result = "not run", advice = substr(conditionMessage(e), 1, 150)))
   save_table(chk, paste0(key, "_checks"))
   if (isTRUE(figure)) try(.lasda_figure(key, model, .lasda_clean(data, c(outcome, if (length(predictors)) predictors[1], second)),
-                                        outcome, predictors, second), silent = TRUE)
+                                        outcome, predictors, second, .lasda_curved(squared, predictors, moderator)), silent = TRUE)
   invisible(res)
 }
 
-.lasda_figure <- function(key, model, df, outcome, predictors, second) {
+.lasda_figure <- function(key, model, df, outcome, predictors, second, curved = FALSE) {
   x <- if (length(predictors)) predictors[1] else NULL
   title <- paste0(toupper(key), ": ", outcome, if (!is.null(x)) paste(" by", x) else "")
   num <- function(v) is.numeric(df[[v]]) && length(unique(df[[v]])) > 2
@@ -304,7 +346,10 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
     save_figure(paste0(key, "_plot"), function() graphics::boxplot(df[c(outcome, second)], col = "#b9cbf5", main = title))
   } else if (!is.null(x) && num(x) && num(outcome)) {
     save_figure(paste0(key, "_plot"), function() { graphics::plot(df[[x]], df[[outcome]], pch = 16, col = "#2346c480",
-      xlab = x, ylab = outcome, main = title); graphics::abline(stats::lm(df[[outcome]] ~ df[[x]]), col = "#b42318", lwd = 2) })
+      xlab = x, ylab = outcome, main = title)
+      xs <- seq(min(df[[x]]), max(df[[x]]), length.out = 50)
+      fit <- if (curved) stats::lm(df[[outcome]] ~ df[[x]] + I(df[[x]]^2)) else stats::lm(df[[outcome]] ~ df[[x]])
+      b <- stats::coef(fit); graphics::lines(xs, b[1] + b[2] * xs + (if (curved) b[3] * xs^2 else 0), col = "#b42318", lwd = 2) })
   } else if (!is.null(x) && num(outcome)) {
     save_figure(paste0(key, "_plot"), function() graphics::boxplot(df[[outcome]] ~ factor(df[[x]]), col = "#b9cbf5",
       xlab = x, ylab = outcome, main = title))

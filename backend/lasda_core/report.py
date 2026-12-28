@@ -282,6 +282,14 @@ def _new_doc():
     return doc
 
 
+def _n_of(d):
+    """n, or "308 of 320" when the test left rows out."""
+    n, total = d.get("n"), d.get("rows_total")
+    if n is not None and total and round(n) < total and not d.get("rows_note", "").startswith("All"):
+        return f"{_fmt(n)} of {total:,}" if d.get("rows_note") else _fmt(n)
+    return _fmt(n)
+
+
 def codegen_label(language):
     return {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}.get(language or "python", "Python")
 
@@ -327,7 +335,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         ci = (f"[{_fmt(d['ci_lower'])}, {_fmt(d['ci_upper'])}]" if d["ci_lower"] is not None and d["ci_upper"] is not None
               else "")
         rows.append([f"{d['id']}: {d['statement']}"[:160], d["test"], _fmt(d["estimate"]), ci,
-                     _fmt(d["p_value"], p=True), _fmt(d["n"]), d["decision"]]
+                     _fmt(d["p_value"], p=True), _n_of(d), d["decision"]]
                     + ([f"holds in {d['robust_holds']} of {d['robust_total']}" if d["robust_total"] else "–"] if has_robust else []))
     if decisions:
         _table(doc, rows, font=8.5)
@@ -435,6 +443,8 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
     for d in decisions:
         _heading(doc, f"{d['id']}: {d['decision']}", level=2)
         doc.add_paragraph(d["statement"]).runs[0].italic = True
+        if d.get("rows_note"):
+            doc.add_paragraph().add_run(f"Rows used: {d['rows_note']}").italic = True
         if hyp_text.get(d["id"]):
             _para(doc, hyp_text[d["id"]], allowed, flagged)
         key = d["id"].lower()

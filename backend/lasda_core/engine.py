@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, combine, formats, packages, prompts, repair, selection, texts
+from . import analysis_info, codegen, combine, formats, packages, prompts, repair, selection, texts, wording
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -136,6 +136,9 @@ def normalize_plan(plan, exploratory=False):
             "assumption_checks": _join(h.get("assumption_checks")),
             "rationale": _join(h.get("rationale")),
             **{k: _role(h.get(k)) for k in ("moderator", "mediator", "cluster_variable", "paired_with")},
+            "squared": _as_list(_join(h.get("squared"))),
+            **{k: selection.pair_text(_join(h.get(k)), (_as_list(h.get("independent_variables")) or [""])[0])
+               for k in ("reference_group", "one_vs_rest")},
             **{k: h[k] for k in ("model", "model_label", "model_reason", "model_alternatives", "llm_test", "model_flag",
                                  "model_locked") if k in h},
         })
@@ -456,6 +459,26 @@ def plan_warnings(plan, prof):
                 if v and v not in here(h):
                     warnings.append(f"{h['id']}: \"{v}\" is not a column in the data. Edit it before approving.")
             h[field] = fixed if isinstance(h[field], list) else fixed[0]
+        h["squared"] = [exact(v) for v in h.get("squared") or []]
+        for v in h["squared"]:
+            if v not in here(h):
+                warnings.append(f"{h['id']}: \"{v}\" (curved effect) is not a column in the data.")
+            elif v not in h["independent_variables"] + h["controls"]:
+                warnings.append(f"{h['id']}: {v} has a curved effect but is not in the test; add it as a predictor or control.")
+        x = (h.get("independent_variables") or [""])[0]
+        for k, what in (("reference_group", "reference group"), ("one_vs_rest", "one group vs the rest")):
+            pr = selection.pair(h.get(k), x)
+            if not pr:
+                continue
+            var = exact(pr[0])
+            h[k] = f"{var}={pr[1]}"
+            if var not in here(h):
+                warnings.append(f"{h['id']}: \"{var}\" ({what}) is not a column in the data.")
+                continue
+            col = next((c for d in prof.get("datasets", []) for c in d.get("columns", []) if c["name"] == var), {})
+            groups = [str(g) for g in (col.get("top_values") or {})]
+            if groups and (col.get("n_unique") or 99) <= len(groups) and pr[1].strip().lower() not in [g.strip().lower() for g in groups]:
+                warnings.append(f"{h['id']}: {var} has no group \"{pr[1]}\" ({what}); its groups are {', '.join(groups[:12])}.")
     for item in plan_items(plan):
         item["variables"] = [exact(v) for v in item["variables"]]
         for k in ("group_by", "time_var", "outcome"):
@@ -508,7 +531,7 @@ def plan_warnings(plan, prof):
 
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
               insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False, own_words="", run_dir=None,
-              merge_words=""):
+              merge_words="", hyp_words="", general_words=""):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt.
     With several data files, LASDA then finds the file of each analysis; it merges files only where the researcher said so."""
     several = bool(run_dir) and combine.several(prof)
@@ -551,7 +574,10 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         prof = prepared
         job.step("combine", "done", "files merged as you asked" if plan["combined"] else "")
     warnings = text_notes + links + plan_warnings(plan, prof)
+    # the test must answer what the hypothesis says (curved, one group vs the rest, a reference group, controls per hypothesis)
+    warnings += wording.check(plan, prof, "" if authoritative else hyp_words, general_words, fix=True)
     selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
+    warnings += wording.after_models(plan)
     for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)
         if h.get("model_flag") and h.get("llm_test"):
             plan["corrections"].append({"asked": f"{h['id']}: {h['llm_test']}", "done": h.get("model_label") or h.get("test", ""),
@@ -575,8 +601,9 @@ def check_tables(job, run_dir, plan, prof, words=""):
     combine.resolve(plan, prof)
     plan_warnings(plan, prof)
     warnings, prepared = combine_files(job, run_dir, plan, prof, words)
-    warnings += plan_warnings(plan, prepared)
+    warnings += plan_warnings(plan, prepared) + wording.check(plan, prepared, fix=False)
     selection.apply(plan, prepared)
+    warnings += wording.after_models(plan)
     job.step("combine", "done")
     return {"plan": plan, "warnings": warnings, "prepared": prepared, "models": selection.MODELS}
 
@@ -1602,7 +1629,8 @@ def _collect_results(run_dir, rep, state):
     tables = _read_tables(rep)
     figures = sorted((rep / "output" / "figures").glob("*.png"))
     alpha = state.get("alpha", 0.05)
-    decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in state.get("robustness", []))
+    decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in state.get("robustness", []),
+                       prof=_load_state(rep / "data_profile.json"))
     prep_state = _load_state(Path(run_dir) / PREP_DIR / "lasda_log" / "prepare.json") or state.get("prep") or {}
     concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(
         tables, decisions, plan.get("predictive", []) + plan.get("prescriptive", []) + plan.get("text", []))
@@ -1618,6 +1646,7 @@ def _collect_results(run_dir, rep, state):
         items.append({"id": d["id"], "kind": "Hypothesis", "question": d["statement"], "test": d["test"],
                       "estimate": d["estimate"], "ci_lower": d["ci_lower"], "ci_upper": d["ci_upper"],
                       "p_value": d["p_value"], "n": d["n"], "decision": d["decision"],
+                      "rows_total": d.get("rows_total"), "rows_note": d.get("rows_note", ""),
                       "robustness": f"{d['robust_holds']} of {d['robust_total']} hold" if d["robust_total"] else "",
                       "tables": t, "figures": f,
                       "concerns": [c["issue"] for c in concerns if c.get("hypothesis") == d["id"]]})
@@ -1785,7 +1814,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
                                      brief.get("instructions", ""), alpha, seed, shown)
 
     job.step("report", "running")
-    allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None}
+    allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None} | {
+        float(x.replace(",", "")) for d in decisions for x in re.findall(r"\d[\d,]*", d.get("rows_note") or "")}
     sections = state.get("sections", [])
     models = state.get("models", brief_saved.get("model", ""))
     lang_label = codegen.LANG_LABEL[language] + (" (SPSS chosen: LASDA's Python library; SPSS syntax in analysis.sps)"
@@ -2235,18 +2265,24 @@ def library_call(h, language, robustness):
 
 def _library_call(h, language, robustness):
     checks = [k for k in robustness if k != "multiple_testing"]
+    opts = selection.options(h)
     if language == "python":
         val = lambda v: repr(v) if v else "None"   # noqa: E731
+        extra = "".join(f", {k}={opts[k]!r}" for k in ("squared", "reference", "versus_rest") if opts[k])
         return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome={h["dependent_variable"]!r}, '
                 f'predictors={h["independent_variables"]!r}, controls={h["controls"]!r}, moderator={val(h.get("moderator"))}, '
                 f'mediator={val(h.get("mediator"))}, cluster={val(h.get("cluster_variable"))}, '
-                f'second={val(h.get("paired_with"))}, robustness={checks!r})\n')
-    vec = lambda xs: "c(" + ", ".join(f'"{x}"' for x in xs) + ")"   # noqa: E731
-    val = lambda v: f'"{v}"' if v else "NULL"                        # noqa: E731
+                f'second={val(h.get("paired_with"))}, robustness={checks!r}{extra})\n')
+    q = lambda x: json.dumps(str(x), ensure_ascii=False)                # noqa: E731
+    vec = lambda xs: "c(" + ", ".join(q(x) for x in xs) + ")"           # noqa: E731
+    val = lambda v: q(v) if v else "NULL"                              # noqa: E731
+    named = lambda d: "list(" + ", ".join(f"{k} = {q(g)}" for k, g in d.items()) + ")"   # noqa: E731
+    extra = (f", squared = {vec(opts['squared'])}" if opts["squared"] else "") + "".join(
+        f", {k} = {named(opts[k])}" for k in ("reference", "versus_rest") if opts[k])
     return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome = "{h["dependent_variable"]}", '
             f'predictors = {vec(h["independent_variables"])}, controls = {vec(h["controls"])}, '
             f'moderator = {val(h.get("moderator"))}, mediator = {val(h.get("mediator"))}, '
-            f'cluster = {val(h.get("cluster_variable"))}, second = {val(h.get("paired_with"))}, robustness = {vec(checks)})\n')
+            f'cluster = {val(h.get("cluster_variable"))}, second = {val(h.get("paired_with"))}, robustness = {vec(checks)}{extra})\n')
 
 
 def _item_body(kind, x, language):
@@ -2367,6 +2403,7 @@ def _library_section(ctx, sec, prior, robustness):
     for k, label in (("moderator", "moderator"), ("mediator", "mediator"), ("cluster_variable", "grouped by"), ("paired_with", "paired with")):
         if h.get(k):
             roles.append(f"{label} {h[k]}")
+    roles += prompts.option_words(h)
     body = (f"{mark} Summary: Tests {h['id']} with {h.get('model_label', h['model'])} from the LASDA test library: "
             f"{'; '.join(roles)}" + (", with the chosen robustness checks." if [r for r in robustness if r != 'multiple_testing'] else ".")
             + "\n" + library_call(h, lang, robustness))
@@ -2427,7 +2464,32 @@ def fmt(x, p=False):
     return f"{x:.2e}"
 
 
-def decide(plan, results, alpha, failed=None, holm=False):
+def rows_used(h, n, prof):
+    """How many rows a test used of the rows in its data, and why the rest were left out (missing values per variable)."""
+    sets = [d for d in combine.only(prof or {}, h.get("data")).get("datasets", []) if not d.get("error")] if prof else []
+    if n is None or len(sets) != 1 or not sets[0].get("rows"):
+        return None, ""
+    total, cols = int(sets[0]["rows"]), {c["name"]: c for c in sets[0].get("columns", [])}
+    n = int(round(n))
+    if h.get("paired_with") or n > total:   # pairs, or counts that are not rows: nothing to compare
+        return total, ""
+    if n == total:
+        return total, f"All {total:,} rows were used."
+    roles = [h.get("dependent_variable"), *(h.get("independent_variables") or []), *(h.get("controls") or []),
+             h.get("moderator"), h.get("mediator"), h.get("cluster_variable")]
+    miss = []
+    for v in dict.fromkeys(r for r in roles if r):
+        c = cols.get(v) or {}
+        k = c.get("n_missing")
+        k = k if k is not None else round((c.get("missing_pct") or 0) * total / 100)
+        if k:
+            miss.append(f"{v} {k:,}")
+    why = (f" because of missing values (missing in {', '.join(miss)}; a row is left out when any variable of the test is missing)"
+           if miss else " (a subset of the data, or rows the test could not use)")
+    return total, f"{n:,} of {total:,} rows were used; {total - n:,} were left out{why}."
+
+
+def decide(plan, results, alpha, failed=None, holm=False, prof=None):
     failed = failed or {}
     out = []
     for h in plan["hypotheses"]:
@@ -2457,6 +2519,7 @@ def decide(plan, results, alpha, failed=None, holm=False):
                     "note": main.get("note", ""), "decision": decision, "all_rows": main_rows, "robustness": checks,
                     "robust_holds": sum(1 for c in checks if c["agrees"]), "robust_total": sum(1 for c in checks if c["agrees"] is not None),
                     "holm_p": None, "holm_decision": None})
+        out[-1]["rows_total"], out[-1]["rows_note"] = rows_used(h, main.get("n"), prof)
     if holm:
         tested = [x for x in out if x["p_value"] is not None and not x["decision"].startswith("Not analysed")]
         m, running = len(tested), 0.0
@@ -2491,6 +2554,8 @@ def _results_text(plan, decisions):
             parts.append(f"effect size measure {d['effect_size_name']}")
         if d["note"]:
             parts.append(f"note: {d['note']}")
+        if d.get("rows_note"):
+            parts.append(f"rows: {d['rows_note']}")
         lines.append("- " + "; ".join(parts))
         for c in d["robustness"]:
             agree = {True: "agrees with the main test", False: "differs from the main test", None: "cannot be compared"}[c["agrees"]]
