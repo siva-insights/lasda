@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import codegen, formats, llm, packages, profiler
+from . import codegen, formats, languages, llm, packages, profiler
 from .config import LASDA_VERSION
 from .env_manager import analysis_python, rscript_path
 from .jobs import StopRequested, _no_window
@@ -29,8 +29,10 @@ MARK = "\x1eLASDA "   # the worker's replies start with this; anything else on i
 # one namespace (like a notebook) and answers with one line: printed text, tables, charts, the error if any, and the
 # variables that now exist (so the model knows what earlier steps made).
 WORKER = r'''
-import ast, base64, io, json, os, sys, traceback
+import ast, base64, io, json, os, sys, traceback, warnings
 os.environ.setdefault("MPLBACKEND", "Agg")
+warnings.filterwarnings("ignore", message=".*non-interactive.*")   # plt.show() with no screen: the chart is captured anyway
+warnings.filterwarnings("ignore", message="Glyph .* missing from")   # a character no installed font has: drawn as a box
 MARK = "\x1eLASDA "
 reply_to = os.fdopen(os.dup(1), "w", encoding="utf-8")
 NS = {"__name__": "__main__"}
@@ -298,8 +300,15 @@ def _lang_name(language):
     return "Python" if language == "python" else "R"
 
 
-def system_for(language):
-    return SYSTEM.format(lang="Python", fence="python") if language == "python" else SYSTEM_R
+def system_for(language, reply_language=""):
+    base = SYSTEM.format(lang="Python", fence="python") if language == "python" else SYSTEM_R
+    rule = languages.instruction(reply_language)
+    if rule:   # the reader's language: the step's title, reason and answer sentence; the markers stay as they are
+        base += (f"\n- Write the Title, the Why and the Answer sentence in {languages.name(reply_language)}; keep the markers "
+                 f"'# Title:', '# Why:' and 'Answer:' in English. {rule}")
+        if languages.BY_CODE.get(reply_language, ("", "", "ltr"))[2] == "rtl":   # charts cannot shape right-to-left text
+            base += " Keep chart titles and axis labels in English."
+    return base
 
 
 # ---------- The session ----------
@@ -412,7 +421,7 @@ class Session:
 
 def step_view(s, session):
     n = next((i + 1 for i, k in enumerate(session.kept()) if k["id"] == s["id"]), None)
-    return {k: s.get(k) for k in ("id", "question", "title", "why", "code", "status", "outputs", "printed", "error", "answer", "unchecked", "model", "seconds", "fixed", "uploaded")} | {"n": n}
+    return {k: s.get(k) for k in ("id", "question", "title", "why", "lang", "code", "status", "outputs", "printed", "error", "answer", "unchecked", "model", "seconds", "fixed", "uploaded")} | {"n": n}
 
 
 def _profile(folder, files):
@@ -465,10 +474,19 @@ def common_columns(tables):
     return out
 
 
+CHART_FONTS = ["Arial Unicode MS", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Thonburi", "Microsoft YaHei",
+               "Yu Gothic", "Malgun Gothic", "Leelawadee UI", "Nirmala UI", "Noto Sans CJK SC", "Noto Sans CJK JP",
+               "Noto Sans CJK KR", "Noto Sans Thai"]
+
+
 def setup_code(prof, tables, folder):
     """Loading the data, written by LASDA (not the model): the same lines start the downloaded script."""
     datasets = [t["_d"] for t in tables]
-    L = ["from pathlib import Path", "import random", "import numpy as np", "import pandas as pd", "import matplotlib.pyplot as plt"]
+    L = ["from pathlib import Path", "import random", "import numpy as np", "import pandas as pd", "import matplotlib.pyplot as plt",
+         "from scipy import stats",
+         "# Fonts for charts in other scripts (Chinese, Japanese, Korean, Thai, ...): those this computer has",
+         "from matplotlib import font_manager as _fm",
+         f"plt.rcParams['font.family'] = ['DejaVu Sans'] + [f for f in {CHART_FONTS!r} if f in {{x.name for x in _fm.fontManager.ttflist}}]"]
     helpers = formats.python_helpers(datasets)
     if helpers.strip():
         L += helpers.strip("\n").splitlines()
@@ -607,14 +625,34 @@ def _answer(printed):
     return "\n".join(lines[-3:])[:600]
 
 
-NUM = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?%?")
+NUM = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?%?")
+
+
+def _to_float(m):
+    """A number as written: 1,250 (thousands), 3,86 (a decimal comma, as in German or French), 8.25e-05, 45%."""
+    t = m.rstrip("%")
+    if "," in t and "." not in t and not re.fullmatch(r"-?\d{1,3}(,\d{3})+", t):
+        t = t.replace(",", ".")
+    return float(t.replace(",", ""))
+
+
+def _computed(m, found):
+    """Is the written number m one of the computed ones, at the precision it is written with? 3,86 and 3.86 are the same;
+    8.25e-05 and 0.0000825 too; large numbers within 0.5%."""
+    v = _to_float(m)
+    t = m.rstrip("%").replace(",", ".") if ("," in m and "." not in m and not re.fullmatch(r"-?\d{1,3}(,\d{3})+%?", m)) else m.rstrip("%")
+    if "e" in t.lower():
+        return any(f and abs(v - f) <= abs(f) * 0.006 for f in found)
+    decimals = len(t.split(".")[1]) if "." in t else 0
+    return any(abs(v - f) <= 0.5 * 10 ** -decimals + 1e-9 or (f and abs(f) >= 1000 and abs(v - f) / abs(f) < 0.005)
+               or (f and abs(f) < 0.001 and abs(v - f) <= abs(f) * 0.006) for f in found)
 
 
 def _numbers(text):
     out = []
     for m in NUM.findall(text or ""):
         try:
-            out.append(float(m.rstrip("%").replace(",", "")))
+            out.append(_to_float(m))
         except ValueError:
             pass
     return out
@@ -626,6 +664,7 @@ def unchecked_numbers(answer, printed, outputs, code=""):
     answer's rounding."""
     if not answer:
         return []
+    answer, printed = languages.ascii_digits(answer), languages.ascii_digits(printed)
     other = "\n".join(x for x in (printed or "").splitlines() if not x.startswith("Answer:"))
     found = _numbers(other)
     for o in outputs:
@@ -646,11 +685,9 @@ def unchecked_numbers(answer, printed, outputs, code=""):
     typed = set()
     for m in NUM.findall(answer):
         try:
-            v = float(m.rstrip("%").replace(",", ""))
+            close = _computed(m, found)
         except ValueError:
             continue
-        decimals = len(m.rstrip("%").split(".")[1]) if "." in m else 0
-        close = any(abs(v - f) <= 0.5 * 10 ** -decimals + 1e-9 or (abs(f) >= 1000 and abs(v - f) / abs(f) < 0.005) for f in found)
         if not close and not _harmless(m):
             bad.append(m)
     return bad
@@ -659,7 +696,7 @@ def unchecked_numbers(answer, printed, outputs, code=""):
 def _harmless(m):
     """Small whole numbers and years: words of the question ("top 3", "in 2023"), not results."""
     try:
-        v = float(m.rstrip("%").replace(",", ""))
+        v = _to_float(m)
     except ValueError:
         return True
     return "." not in m and not m.endswith("%") and (abs(v) < 13 or 1900 <= v <= 2100)
@@ -727,22 +764,21 @@ def _explain_unchecked(text, step):
         if o.get("type") == "table":
             for r in o["rows"]:
                 found += _numbers(" ".join(map(str, r)))
-    asked = set(NUM.findall(" ".join([step.get("question") or "", step.get("why") or ""])))
+    text = languages.ascii_digits(text)
+    asked = set(NUM.findall(languages.ascii_digits(" ".join([step.get("question") or "", step.get("why") or ""]))))
     bad = []
     for m in NUM.findall(text or ""):
         try:
-            v = float(m.rstrip("%").replace(",", ""))
+            close = _computed(m, found)
         except ValueError:
             continue
-        decimals = len(m.rstrip("%").split(".")[1]) if "." in m else 0
-        close = any(abs(v - f) <= 0.5 * 10 ** -decimals + 1e-9 for f in found)
         usual = m in ("0.05", "0.01", "0.001", "0.1", "0.10", "95%", "99%", "90%", "5%", "1%")   # significance and confidence levels
         if not close and not usual and m not in asked and not _harmless(m) and m not in bad:
             bad.append(m)
     return bad
 
 
-def explain(job, session_id, question, cfg_dict, step_id=None):
+def explain(job, session_id, question, cfg_dict, step_id=None, reply_language=""):
     """Explain a step in words (no code runs): the step named (or "step 3" in the question), else the latest one."""
     session = get(session_id)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
@@ -758,20 +794,22 @@ def explain(job, session_id, question, cfg_dict, step_id=None):
     step = step or steps[-1]
     t0 = time.time()
     job.set_stage("Explaining…")
-    text = llm.chat(cfg, EXPLAIN_SYSTEM, _step_text(step) + f"\nThe student asks: {question}", job=job, timeout=600, temperature=0.2).strip()
+    rule = languages.instruction(reply_language)
+    text = llm.chat(cfg, EXPLAIN_SYSTEM + (f"\n- {rule}" if rule else ""), _step_text(step) + f"\nThe student asks: {question}",
+                    job=job, timeout=600, temperature=0.2).strip()
     text = re.sub(r"```.*?```", "", text, flags=re.S).strip()
     return {"kind": "explain", "about": step["id"], "n": step_view(step, session)["n"], "title": step["title"], "question": question,
             "text": text, "unchecked": _explain_unchecked(text, step),
-            "model": cfg.model, "seconds": round(time.time() - t0, 1)}
+            "model": cfg.model, "seconds": round(time.time() - t0, 1), "lang": reply_language or "en"}
 
 
-def ask(job, session_id, question, cfg_dict, mode="auto", samples=True):
+def ask(job, session_id, question, cfg_dict, mode="auto", samples=True, reply_language=""):
     session = get(session_id)
     if wants_explanation(question) and any(s["status"] in ("ok", "failed") for s in session.steps):
-        return explain(job, session_id, question, cfg_dict)
+        return explain(job, session_id, question, cfg_dict, reply_language=reply_language)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
     cloud = cfg.provider != "ollama"
-    system = system_for(session.language)
+    system = system_for(session.language, reply_language)
     user = _context(session, cloud, samples) + f"\n\n## Question\n{question}"
     t0 = time.time()
     job.set_stage("Thinking…")
@@ -780,6 +818,7 @@ def ask(job, session_id, question, cfg_dict, mode="auto", samples=True):
     if session.language == "python":
         code, _ = codegen.autofix_python(code)
     step = {"id": uuid.uuid4().hex[:8], "question": question, "title": _title(code, question), "why": _why(code), "code": code, "model": cfg.model,
+            "lang": reply_language or "en",
             "status": "pending", "outputs": [], "printed": "", "error": None, "answer": "", "fixed": False}
     session.steps.append(step)
     if mode == "manual":
@@ -791,8 +830,10 @@ def ask(job, session_id, question, cfg_dict, mode="auto", samples=True):
 
 
 def _run_step(job, session, step, cfg=None, system=None, user=None):
-    """Run the step's code; with a model, a failed run gets one fix from the real error."""
-    for attempt in (0, 1):
+    """Run the step's code; with a model, a failed run gets one fix from the real error. A renamed argument of a newer
+    package is fixed by rule first, and that does not use up the model's fix."""
+    attempt, ruled = 0, False
+    while attempt < 2:
         hits = _check(step["code"], session.language, allow_files=step.get("uploaded"))
         need = "" if hits else _packages(job, session.language, step["code"], step.get("uploaded"))
         if hits:
@@ -811,12 +852,14 @@ def _run_step(job, session, step, cfg=None, system=None, user=None):
         if not r["error"]:
             step["status"] = "ok"
             return
-        mended = _known_fix(step["code"], r["error"])
-        if mended and not attempt:   # a renamed argument of a newer package: fixed by rule, no model needed
+        mended = "" if ruled else _known_fix(step["code"], r["error"])
+        if mended:   # a renamed argument of a newer package: fixed by rule, no model needed
             step.update(code=mended, fixed=True)
+            ruled = True
             continue
         if attempt or not cfg:
             break
+        attempt += 1
         job.set_stage("Fixing the code…")
         fix = (f"{user}\n\n## Your code\n```{session.language}\n{step['code']}\n```\n\n## It failed with this error\n{r['error'][-2500:]}\n\n"
                "Reply with the whole corrected code block, following the same rules.")
@@ -828,17 +871,32 @@ def _run_step(job, session, step, cfg=None, system=None, user=None):
     step["status"] = "failed"
 
 
-KNOWN_FIXES = [   # (error text, what to change): arguments renamed in newer versions of the packages
-    (r"boxplot\(\) got an unexpected keyword argument 'labels'", r"(\bboxplot\((?:[^()]|\([^()]*\))*?)\blabels\s*=", r"\1tick_labels="),
+KNOWN_FIXES = [   # (error text, function, old argument, new argument): renamed in newer versions of the packages
+    (r"boxplot\(\) got an unexpected keyword argument 'labels'", "boxplot", "labels", "tick_labels"),
 ]
 
 
+def _rename_argument(code, func, old, new):
+    """old= -> new= inside every call of func(...), however deeply its brackets nest."""
+    out, pos = [], 0
+    for m in re.finditer(rf"\b{func}\s*\(", code):
+        if m.start() < pos:
+            continue
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"(": 1, ")": -1}.get(code[i], 0)
+            i += 1
+        out += [code[pos:m.end()], re.sub(rf"(?<![\w.]){old}(\s*=)(?!=)", rf"{new}\1", code[m.end():i])]
+        pos = i
+    return "".join(out) + code[pos:]
+
+
 def _known_fix(code, error):
-    for err, pattern, repl in KNOWN_FIXES:
+    for err, func, old, new in KNOWN_FIXES:
         if re.search(err, error or ""):
-            new = re.sub(pattern, repl, code)
-            if new != code:
-                return new
+            fixed = _rename_argument(code, func, old, new)
+            if fixed != code:
+                return fixed
     return ""
 
 
@@ -867,7 +925,7 @@ def run_code(job, session_id, step_id, code, cfg_dict=None, samples=True):
         return session.view()
     if cfg_dict:   # the model's code as it wrote it (Manual mode): one fix from the real error, as in Auto mode
         cfg = llm.LLMConfig.from_dict(cfg_dict)
-        system = system_for(session.language)
+        system = system_for(session.language, step.get("lang"))
         _run_step(job, session, step, cfg, system, _context(session, cfg.provider != "ollama", samples) + f"\n\n## Question\n{step['question']}")
     else:   # the user's own edit runs exactly as written
         _run_step(job, session, step)

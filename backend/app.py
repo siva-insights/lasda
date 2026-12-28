@@ -970,6 +970,7 @@ class AskRequest(BaseModel):
     question: str
     history: list[dict] = []
     page_state: str = ""
+    reply_language: str = ""
 
 
 @app.post("/assistant/ask", dependencies=guard)
@@ -983,7 +984,7 @@ def assistant_ask(req: AskRequest):
     if not req.question.strip():
         _fail("Type a question first.")
     return {"job_id": start_job("chat", assistant.answer, cfg, req.question[:2000], req.history[-6:],
-                                req.page_state[:3000]).id}
+                                req.page_state[:3000], req.reply_language).id}
 
 
 class ReportRequest(BaseModel):
@@ -992,6 +993,7 @@ class ReportRequest(BaseModel):
     run_code: bool = False           # True: run the analysis script from a clean start first
     instructions: str | None = None  # report instructions for the interpretation model (Step 6)
     template: dict | None = None     # the structure of the researcher's report template (headings + example text)
+    reply_language: str = ""         # the language the report's text is written in (headings stay English)
 
 
 @app.post("/analysis/report", dependencies=guard)
@@ -1004,7 +1006,7 @@ def analysis_report(req: ReportRequest):
 
     def run(job):
         result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code, instructions=req.instructions,
-                                            template=req.template)
+                                            template=req.template, reply_language=req.reply_language)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"], result["info"]})
         return result
@@ -1050,13 +1052,15 @@ class AskQuestion(BaseModel):
     llm: dict
     mode: str = "auto"
     samples: bool = True   # Step 3's switch: five example rows per file for the model
+    reply_language: str = ""   # the language the model writes in (languages.py); empty: English
 
 
 @app.post("/ask/ask", dependencies=guard)
 def ask_question(req: AskQuestion):
     if req.session not in ask.SESSIONS:
         _fail("This Ask session has ended (the helper restarted). Choose the data again.")
-    return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode, req.samples).id}
+    return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode, req.samples,
+                                req.reply_language).id}
 
 
 class AskExplain(BaseModel):
@@ -1064,6 +1068,7 @@ class AskExplain(BaseModel):
     step: str = ""
     question: str = "Explain this step: why this method, and what does the result mean?"
     llm: dict
+    reply_language: str = ""          # the language the model writes in (languages.py); empty: English
 
 
 @app.post("/ask/explain", dependencies=guard)
@@ -1071,7 +1076,8 @@ def ask_explain(req: AskExplain):
     """An explanation in words of one step (Explain button): no code runs."""
     if req.session not in ask.SESSIONS:
         _fail("This Ask session has ended (the helper restarted). Choose the data again.")
-    return {"job_id": start_job("ask", ask.explain, req.session, req.question.strip(), req.llm, req.step or None).id}
+    return {"job_id": start_job("ask", ask.explain, req.session, req.question.strip(), req.llm, req.step or None,
+                                req.reply_language).id}
 
 
 class AskRun(BaseModel):

@@ -366,6 +366,12 @@
     .corrections.is-clean { border-color: var(--success-border); background: var(--success-bg); }
     .corrections .brief-title { font-size: var(--text-md); }
     .corrections ul { margin: 6px 0 0; padding-left: 18px; }
+    .lang-pick { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--text-3); font-weight: 500; }
+    .lang-pick .icon { width: 16px; height: 16px; flex: none; }
+    .lang-pick select { field-sizing: content; min-width: 0; min-height: 30px; width: auto; max-width: 7rem; padding: 2px 20px 2px 6px; font-size: var(--text-sm); border-radius: 8px; background-position: right 6px center; }
+    .ask-lang-pick { margin-left: auto; }
+    .ask-lang-pick + .ask-data-wrap { margin-left: 8px; }
+    @media (max-width: 760px) { .lang-pick select { max-width: 7.5rem; } }
     .process-box { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 8px 12px; background: var(--surface-2); }
     .process-box summary { cursor: pointer; font-weight: 600; font-size: var(--text-sm); }
     .process-box .grid-2 { margin-top: 8px; }
@@ -880,6 +886,7 @@
         <a href="#step7" data-step="7"><span class="nav-step">7</span>Dashboard</a>
       </div>
       <div class="nav-end">
+        <label class="lang-pick" hidden title="The language the model answers in. You can also type in it. Buttons and help stay in English."><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg><span class="sr-only">Language the model answers in (you can type in it too)</span><select class="reply-lang" id="replyLang"></select></label>
         <div class="nav-community">
           <button type="button" id="communityMenuBtn" class="nav-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="communityMenu">Community <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
           <div id="communityMenu" class="nav-menu" role="menu" hidden>
@@ -1131,7 +1138,7 @@
           <h3 class="sub-title"><span class="sub-tag">3.2</span>Hypotheses and questions</h3>
           <label for="hypotheses">Hypotheses or questions <span class="tooltip" tabindex="0" role="button" aria-label="What are hypotheses and questions?">?<span class="tooltip-text" role="tooltip">They become the analyses: each hypothesis is tested formally (Diagnostic), and questions guide the descriptive, exploratory, predictive and prescriptive analyses. The model drafts the plan from them in Step 5, and the report quotes them word for word. Leave empty and the model suggests analyses from the data.</span></span></label>
           <p class="hint">One per line, using the variable names above where you can. Or leave it empty and choose insights in 3.3: LASDA then proposes questions from the data.</p>
-          <textarea id="hypotheses" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;Q1: How does spending differ by region?"></textarea>
+          <textarea id="hypotheses" dir="auto" placeholder="H1: Customers with higher income report higher satisfaction, controlling for age.&#10;H2: Women and men differ in loyalty.&#10;Q1: How does spending differ by region?"></textarea>
         </div>
 
         <div class="sub">
@@ -1186,7 +1193,7 @@
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">4.4</span><label for="prepInstructions" style="margin:0">Instruct the model to create the preprocessing plan</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the preprocessing instruction?">?<span class="tooltip-text" role="tooltip">Say in plain words how the files fit together and what to fix, exclude, compute or reshape. Click Refine my instruction: the model checks it against your files, fixes wording, corrects what cannot be done as asked, and writes one clear instruction for you to check in 3.5.</span></span></h3>
-          <textarea id="prepInstructions" style="min-height:90px" placeholder="Merge purchases.csv with survey.csv on respondent_id.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Compute satisfaction as the mean of sat1-sat3."></textarea>
+          <textarea id="prepInstructions" dir="auto" style="min-height:90px" placeholder="Merge purchases.csv with survey.csv on respondent_id.&#10;Exclude respondents who failed the attention check (attention_ok = 0).&#10;Compute satisfaction as the mean of sat1-sat3."></textarea>
           <div class="actions">
             <button type="button" class="btn-primary" id="prepPlanBtn">Refine my instruction</button>
             <button type="button" class="btn-stop" id="prepPlanStopBtn" hidden>Stop</button>
@@ -1298,7 +1305,7 @@
           <div class="row lib-row"><label class="row" style="margin:0;font-weight:500"><input type="checkbox" class="switch" id="useLibrary" checked> Use the LASDA library for common analyses</label>
             <span class="tooltip" tabindex="0" role="button" aria-label="What is the LASDA library?">?<span class="tooltip-text" role="tooltip">On: LASDA's own tested code runs the common analyses (regressions, t-tests, ANOVA, chi-square, mixed models, descriptive, explore, predict, forecast, what-if, themes in texts), so the numbers are right and it is fast. The code model writes only what the library cannot do: other tests, the charts you ask for, techniques you name. Off: the code model writes the code for every part; LASDA still runs and checks it.</span></span></div>
           <label for="analysisInstructions">Your instruction (optional)</label>
-          <textarea id="analysisInstructions" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan.&#10;Find the main themes in the column comment and compare them by plan."></textarea>
+          <textarea id="analysisInstructions" dir="auto" style="min-height:90px" placeholder="Use age groups (18-29, 30-44, 45+) instead of age.&#10;Keep region as a control in every model.&#10;Bar chart of the average monthly fee by plan.&#10;Find the main themes in the column comment and compare them by plan."></textarea>
           <textarea id="template" hidden aria-hidden="true"></textarea>
           <details class="setup-tip more-settings">
             <summary>More settings (significance level, random seed)</summary>
@@ -1449,7 +1456,7 @@
         <div id="templateInfo" class="note" role="status"></div>
         <label for="instructions">Report instructions</label>
         <p class="hint">For the interpretation model: audience, tone, length, what to emphasise.</p>
-        <textarea id="instructions" style="min-height:90px" placeholder="Audience: marketing managers; keep it short and plain.&#10;Explain effect sizes in practical terms.&#10;Start with what we should do differently."></textarea>
+        <textarea id="instructions" dir="auto" style="min-height:90px" placeholder="Audience: marketing managers; keep it short and plain.&#10;Explain effect sizes in practical terms.&#10;Start with what we should do differently."></textarea>
         <div class="actions">
           <button type="button" class="btn-primary btn-lg" id="runBtn">Write the report</button>
           <button type="button" class="btn-stop btn-lg" id="stopBtn" hidden><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop analysis</button>
@@ -1630,6 +1637,7 @@
       <button type="button" class="ask-back" id="askBack"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>Steps</button>
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2346c4"/><rect x="7" y="17" width="4" height="8" rx="1" fill="#fff"/><rect x="14" y="12" width="4" height="13" rx="1" fill="#fff"/><rect x="21" y="8" width="4" height="17" rx="1" fill="#b9cbf5"/></svg>
       <h1 class="ask-heading">Ask your data</h1>
+      <label class="lang-pick ask-lang-pick" hidden title="The language the model answers in. You can also type in it."><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg><span class="sr-only">Language the model answers in (you can type in it too)</span><select class="reply-lang" id="askReplyLang"></select></label>
       <div class="ask-data-wrap">
         <button type="button" class="ask-chip ask-data-btn" id="askDataBtn" aria-haspopup="true" aria-expanded="false" aria-controls="askDataMenu" disabled>No data chosen yet</button>
         <div class="nav-menu ask-menu ask-data-menu" id="askDataMenu" role="menu" hidden></div>
@@ -1655,7 +1663,7 @@
         <div class="ask-composer">
           <div class="ask-status" id="askStatus" hidden><span class="ask-spin" aria-hidden="true"></span><span id="askStatusText">Running code…</span><button type="button" id="askStop">Stop</button></div>
           <div class="ask-box">
-            <textarea id="askInput" rows="1" placeholder="Ask about your data, or why a step was done…" aria-label="Ask about your data, or ask why a step was done and what it means. Enter sends, Shift+Enter starts a new line."></textarea>
+            <textarea id="askInput" dir="auto" rows="1" placeholder="Ask about your data, or why a step was done…" aria-label="Ask about your data, or ask why a step was done and what it means. Enter sends, Shift+Enter starts a new line."></textarea>
             <div class="ask-tools">
               <div class="ask-menu-wrap">
                 <button type="button" class="ask-icon" id="askPlus" aria-haspopup="true" aria-expanded="false" aria-controls="askPlusMenu" aria-label="Choose the data" title="Choose the data"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
@@ -1812,7 +1820,7 @@
     </header>
     <div id="chatMessages" aria-live="polite"></div>
     <form id="chatForm">
-      <textarea id="chatInput" rows="1" placeholder="Ask about a step, a button or an error" aria-label="Your question"></textarea>
+      <textarea id="chatInput" dir="auto" rows="1" placeholder="Ask about a step, a button or an error" aria-label="Your question"></textarea>
       <button type="submit" id="chatSend">Send</button>
     </form>
     <p id="chatFooter">Bunny works through the LASDA Helper app with your interpretation model (Step 1). It sees which steps are done and any error on the page, never your data or API key. With a local model nothing leaves this computer.</p>
@@ -1821,6 +1829,20 @@
   <script>
   "use strict";
   const REQUIRED_API = 45;   // the helper features this page uses (lasda_core/config.py API_LEVEL)
+  // The language the model answers in (Ask your data, Bunny, the report text); the user can type in it too. The list is
+  // lasda_core/languages.py: by number of speakers, only those the default model wrote well in LASDA's test.
+  const REPLY_LANGS = [["en", "English", "English", "ltr"], ["zh", "Chinese (Simplified)", "简体中文", "ltr"], ["es", "Spanish", "Español", "ltr"], ["ar", "Arabic", "العربية", "rtl"], ["fr", "French", "Français", "ltr"], ["pt", "Portuguese", "Português", "ltr"], ["ru", "Russian", "Русский", "ltr"], ["id", "Indonesian", "Bahasa Indonesia", "ltr"], ["de", "German", "Deutsch", "ltr"], ["ja", "Japanese", "日本語", "ltr"], ["vi", "Vietnamese", "Tiếng Việt", "ltr"], ["tr", "Turkish", "Türkçe", "ltr"], ["ko", "Korean", "한국어", "ltr"], ["fa", "Persian", "فارسی", "rtl"], ["it", "Italian", "Italiano", "ltr"], ["pl", "Polish", "Polski", "ltr"], ["nl", "Dutch", "Nederlands", "ltr"]];
+  const replyLang = () => ($("#replyLang") && $("#replyLang").value) || saved.replyLang || "en";
+  const replyBody = () => (S.api || 0) >= 50 && replyLang() !== "en" ? { reply_language: replyLang() } : {};
+  const langAttrs = (code) => { const l = REPLY_LANGS.find((x) => x[0] === (code || "en")); return l ? `lang="${l[0]}" dir="${l[3]}"` : 'dir="auto"'; };
+  function setupReplyLang() {
+    const opts = REPLY_LANGS.map(([c, en, native]) => `<option value="${c}" lang="${c}" title="${esc(en)}">${esc(native)}</option>`).join("");   // each in its own name, as language menus do
+    document.querySelectorAll(".reply-lang").forEach((sel) => {
+      sel.innerHTML = opts; sel.value = REPLY_LANGS.some((x) => x[0] === saved.replyLang) ? saved.replyLang : "en";
+      sel.addEventListener("change", () => { document.querySelectorAll(".reply-lang").forEach((o) => { o.value = sel.value; }); persist(); });
+    });
+  }
+  function showReplyLang() { document.querySelectorAll(".lang-pick").forEach((l) => { l.hidden = (S.api || 0) < 50; }); }
   const HELPER = document.querySelector('meta[name="lasda-helper"]') ? location.origin : "http://localhost:8765";
   const STORE = "lasda_state_v1";
   const $ = (sel) => document.querySelector(sel);
@@ -1841,7 +1863,7 @@
       template: $("#template").value && $("#template").value !== DEFAULT_TEMPLATE ? $("#template").value : undefined,
       robustness: $("#robustBox input") ? robustnessKeys() : saved.robustness,
       cleaning: $("#cleaningBox input") ? cleaningKeys() : saved.cleaning, prepInstructions: $("#prepInstructions").value,
-      insights: insightKeys(), useLibrary: $("#useLibrary").checked, includeSamples: $("#includeSamples").checked, instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
+      insights: insightKeys(), useLibrary: $("#useLibrary").checked, includeSamples: $("#includeSamples").checked, replyLang: replyLang(), instructions: $("#instructions").value, analysisInstructions: $("#analysisInstructions").value,
       alpha: $("#alpha").value, seed: $("#seed").value, maxAttempts: $("#maxAttempts").value,
     };
     localStorage.setItem(STORE, JSON.stringify(keep));
@@ -1921,6 +1943,7 @@
   // The page and the helper must match: an older helper is asked to update itself, and the user can start it now
   function checkHelperVersion(h) {
     S.api = h.api || 0;   // features newer than REQUIRED_API are shown only when the helper has them
+    showReplyLang();
     const old = !(h.api >= REQUIRED_API), box = $("#updateBanner");
     box.hidden = !old;
     if (!old) return;
@@ -3554,7 +3577,7 @@
   }
   function runReport(folder) {
     done(6, false);
-    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value, template: S.template || null });
+    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value, template: S.template || null, ...replyBody() });
   }
   async function interpretOwn() {
     try {
@@ -3641,6 +3664,7 @@
     if (saved.alpha) $("#alpha").value = saved.alpha;
     $("#useLibrary").checked = saved.useLibrary !== false;
     $("#includeSamples").checked = saved.includeSamples !== false;   // on unless switched off (with a cloud model, for more privacy)
+    setupReplyLang(); showReplyLang();
     if (saved.insights) document.querySelectorAll('input[name="insight"]:not(:disabled)').forEach((i) => { i.checked = saved.insights.includes(i.value); });
     showChoices();
     applyMode(); applyLanguage();
@@ -3759,7 +3783,7 @@
     ["analysisName", "folder", "hypotheses", "prepInstructions", "instructions", "analysisInstructions", "dashInstruction"].some((id) => $("#" + id).value.trim());
   window.addEventListener("beforeunload", (e) => { if (pageHasWork()) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    const keepKeys = ["think", "mode", "localModel", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary", "includeSamples"];
+    const keepKeys = ["think", "mode", "localModel", "provider", "cloudModel", "cloudWriter", "stataPath", "prepStataPath", "maxAttempts", "overwrite", "useLibrary", "includeSamples", "replyLang"];
     const cur = JSON.parse(localStorage.getItem(STORE) || "{}");
     localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(keepKeys.filter((k) => cur[k] != null).map((k) => [k, cur[k]]))));
     ["lasda_last_run", "lasda_last_code"].forEach((k) => localStorage.removeItem(k));
@@ -4051,7 +4075,7 @@
     CHAT.busy = true; $("#chatSend").disabled = true; $(".chat-avatar").dataset.mood = "analyse";
     const wait = chatAdd("info", "Looking it up…");
     try {
-      const { job_id } = await api("/assistant/ask", { llm: llmConfig(), writer, question, history: CHAT.history.slice(-6), page_state: chatPageState() });
+      const { job_id } = await api("/assistant/ask", { llm: llmConfig(), writer, question, history: CHAT.history.slice(-6), page_state: chatPageState(), ...replyBody() });
       const d = await pollJob(job_id, (j) => {
         const st = (j.steps || []).find((x) => x.status === "running");
         if (st) wait.textContent = st.label + (st.detail ? ` (${st.detail})` : "") + "…";
@@ -4060,7 +4084,9 @@
       if (d.status !== "done") throw new Error(d.error || "The model did not answer.");
       const r = d.result || {};
       const src = (r.sources || []).length ? `<span class="chat-src">From: ${esc(r.sources.join(", "))}</span>` : "";
-      chatAdd("bot", chatFormat(r.answer || "(no answer)") + src);
+      const bot = chatAdd("bot", chatFormat(r.answer || "(no answer)") + src);
+      const lang = replyBody().reply_language;   // the answer's language, for screen readers and right-to-left scripts
+      if (lang) { const l = REPLY_LANGS.find((x) => x[0] === lang); bot.lang = lang; bot.dir = l ? l[3] : "auto"; }
       if ($("#chatPanel").hidden) {   // answered while minimised: Bunny says so
         CHAT.unread = true; $("#chatDot").hidden = false; bunnyMood("party", "Your answer is ready!");
         $("#chatButton").setAttribute("aria-label", "Ask Bunny, LASDA's help chat: your answer is ready");
@@ -4357,7 +4383,7 @@
     askEl("askEmpty")?.remove();
     if (cls === "is-upload") { askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-user">${esc(text)}</div>`); askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight; return; }
     askEl("askMsgs").insertAdjacentHTML("beforeend", cls === "is-user"
-      ? `<div class="ask-turn"><div class="ask-msg is-user">${esc(text)}</div><button type="button" class="ask-retry" title="Ask again with the model selected now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5"/></svg>Retry</button></div>`
+      ? `<div class="ask-turn"><div class="ask-msg is-user" dir="auto">${esc(text)}</div><button type="button" class="ask-retry" title="Ask again with the model selected now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5"/></svg>Retry</button></div>`
       : `<div class="ask-msg ${cls}">${esc(text)}</div>`);
     if (cls === "is-user") askEl("askMsgs").lastElementChild.querySelector(".ask-retry").onclick = () => askSend(text, true);
     askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
@@ -4381,7 +4407,7 @@
     if (!ASK.session) { askNote("Choose the data first: click + and pick Use data from Step 3 or Select a data file."); return; }
     const m = askModel();
     if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
-    const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run, samples: $("#includeSamples").checked });
+    const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run, samples: $("#includeSamples").checked, ...replyBody() });
     if (!step) return;
     if (step.kind === "explain") { askExplained(step); return; }   // a question about a step: answered in words, no code runs
     ASK.steps.push(step); askRender(); askReport(step);
@@ -4392,14 +4418,14 @@
     const m = askModel();
     if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
     askNote(`Explain step ${s.n || ""}: ${s.title}`, "is-user");
-    const r = await askJob("/ask/explain", { session: ASK.session, step: s.id, llm: askConfig() });
+    const r = await askJob("/ask/explain", { session: ASK.session, step: s.id, llm: askConfig(), ...replyBody() });
     if (r) askExplained(r);
   }
   function askExplained(r) {
     askEl("askEmpty")?.remove();
     const link = r.n ? `<button type="button" class="ask-step-link" data-goto="${esc(r.about)}">Step ${r.n}</button> · ` : "";
     const flag = (r.unchecked || []).length ? `<br><span style="color:var(--warn)">Check: ${esc(r.unchecked.join(", "))} ${r.unchecked.length === 1 ? "is" : "are"} not in the step's results.</span>` : "";
-    askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-answer is-explain">${link}<span class="ask-explain-text">${esc(r.text)}</span>${flag}<span class="ask-card-meta">Explained by ${esc(r.model)}${r.seconds ? ` · ${r.seconds} s` : ""}</span></div>`);
+    askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-answer is-explain">${link}<span class="ask-explain-text" ${langAttrs(r.lang)}>${esc(r.text)}</span>${flag}<span class="ask-card-meta">Explained by ${esc(r.model)}${r.seconds ? ` · ${r.seconds} s` : ""}</span></div>`);
     askEl("askMsgs").lastElementChild.querySelector("[data-goto]")?.addEventListener("click", (e) => askLight(e.target.dataset.goto, true));
     askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
   }
@@ -4461,7 +4487,7 @@
         ${s.status === "failed" ? `<pre class="ask-out-error" tabindex="0">${esc(s.error || "")}</pre>` : ""}
         ${askOutputs(s)}
         ${printed && s.status !== "pending" ? `<pre class="ask-out-text" tabindex="0">${esc(printed)}</pre>` : ""}
-        ${s.status === "ok" && s.answer && /^Answer:/m.test(s.printed || "") ? `<div class="ask-answer">${esc(s.answer)}</div>` : ""}
+        ${s.status === "ok" && s.answer && /^Answer:/m.test(s.printed || "") ? `<div class="ask-answer" ${langAttrs(s.lang)}>${esc(s.answer)}</div>` : ""}
         ${s.unchecked && s.unchecked.length ? `<div class="ask-flag">Check this answer: ${esc(s.unchecked.join(", "))} ${s.unchecked.length === 1 ? "does" : "do"} not appear in the computed results. The model may have typed ${s.unchecked.length === 1 ? "it" : "them"} itself.</div>` : ""}
         ${s.uploaded ? `<div class="ask-card-meta">Your code, run as written</div>` : s.model ? `<div class="ask-card-meta">${esc(s.model)}${s.seconds ? ` · ${s.seconds} s` : ""}${s.fixed ? " · fixed once after an error" : ""}</div>` : ""}
       </div></article>`;

@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, combine, formats, packages, process_models, prompts, repair, selection, texts, wording
+from . import analysis_info, codegen, combine, formats, languages, packages, process_models, prompts, repair, selection, texts, wording
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -1755,7 +1755,8 @@ def _results_xlsx(out_dir):
         return None
 
 
-def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None, template=None):
+def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None, template=None,
+                       reply_language=""):
     """Step 6: the interpretation model reads the results Step 5 produced (or results the researcher produced by
     running the code themselves), flags concerns, interprets them, and LASDA builds the Word report and the
     replication package. run_code=True first runs the analysis script from a clean start."""
@@ -1841,13 +1842,15 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     results_text = _results_text(plan, decisions)
     tables_text = "\n\n".join(f"Table {t['name']}:\n" + _table_text(t["rows"][:16]) for t in shown[:12])
     data_summary = profile_for_prompt(prof, include_samples=False, max_cols=60)
+    rule = languages.instruction(reply_language)
+    text_system = prompts.NARRATIVE_SYSTEM + (f"\n{rule} Keep the JSON keys in English." if rule else "")
     if template and template.get("sections"):   # the researcher's template: its structure, section by section
         (rep / "report_template.json").write_text(json.dumps(template, indent=1, ensure_ascii=False), encoding="utf-8")
         written = _write_template_sections(job, writer, convo, template, results_text, tables_text, shown, rep, plan,
-                                           data_summary, brief.get("instructions", ""), seed)
+                                           data_summary, brief.get("instructions", ""), seed, system=text_system)
     else:
         narrative = _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary,
-                                     brief.get("instructions", ""), alpha, seed, shown)
+                                     brief.get("instructions", ""), alpha, seed, shown, system=text_system)
 
     job.step("report", "running")
     allowed = _allowed_numbers(results, tables, prof, alpha, seed) | {d["holm_p"] for d in decisions if d["holm_p"] is not None} | {
@@ -1907,7 +1910,7 @@ def _check_flags(tables, decisions, items=()):
 
 
 def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_text, data_summary, instructions, alpha, seed,
-                     tables=()):
+                     tables=(), system=prompts.NARRATIVE_SYSTEM):
     """The report text in short parts (overview, one per hypothesis in parallel, closing), each held to a JSON schema.
     A part that fails leaves only that paragraph out; the tables and numbers never depend on it."""
     parts = [("overview", None, prompts.OVERVIEW_SCHEMA)] + [("hypothesis", d["id"], prompts.HYPOTHESIS_TEXT_SCHEMA)
@@ -1928,8 +1931,8 @@ def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_t
                 if part == "item" else
                 prompts.narrative_part_prompt(part, plan, results_text, tables_text, data_summary, instructions, alpha, hid))
         try:
-            out, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job, schema=sch)
-            convo.add(f"text_{hid or part}", prompts.NARRATIVE_SYSTEM, user, reply)
+            out, reply = chat_json(writer, system, user, seed=seed, job=job, schema=sch)
+            convo.add(f"text_{hid or part}", system, user, reply)
             return part, hid, out
         except StopRequested:
             raise
@@ -1959,7 +1962,7 @@ def _write_narrative(job, writer, convo, plan, decisions, results_text, tables_t
 
 
 def _write_template_sections(job, writer, convo, template, results_text, tables_text, tables, rep, plan, data_summary,
-                             instructions, seed):
+                             instructions, seed, system=prompts.NARRATIVE_SYSTEM):
     """One model call per template section (in parallel when the model is not local): the text and which figures and
     tables belong there. A section that fails is left with a note; the tables and figures still appear."""
     owners = {x["id"].lower(): x.get("question") or x.get("statement") or "" for x in plan["hypotheses"] + plan_items(plan)}
@@ -1973,8 +1976,8 @@ def _write_template_sections(job, writer, convo, template, results_text, tables_
     def write(sec):
         user = prompts.template_section_prompt(sec, results_text, tables_text, figures, data_summary, instructions)
         try:
-            out, reply = chat_json(writer, prompts.NARRATIVE_SYSTEM, user, seed=seed, job=job, schema=sch)
-            convo.add(f"template_{sec['heading'][:40]}", prompts.NARRATIVE_SYSTEM, user, reply)
+            out, reply = chat_json(writer, system, user, seed=seed, job=job, schema=sch)
+            convo.add(f"template_{sec['heading'][:40]}", system, user, reply)
             return {"text": str(out.get("text") or ""), "figures": [x for x in out.get("figures") or [] if x in names_f],
                     "tables": [x for x in out.get("tables") or [] if x in names_t]}
         except StopRequested:

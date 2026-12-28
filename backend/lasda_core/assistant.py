@@ -191,7 +191,7 @@ def search(question, k=8, budget=14000):
     return picked
 
 
-def answer(job, cfg, question, history=(), page_state=""):
+def answer(job, cfg, question, history=(), page_state="", reply_language=""):
     """One answer: the question, the conversation so far, the page state and the relevant excerpts."""
     question = question.strip()
     if not question:
@@ -221,6 +221,9 @@ def answer(job, cfg, question, history=(), page_state=""):
 ## The question
 {question}"""
     job.step("answer", "running")
-    reply = chat(cfg, SYSTEM, user, job=job, on_progress=lambda n: job.step("answer", detail=f"{n} tokens"))
+    from .languages import instruction
+    rule = instruction(reply_language)   # the reader's language; LASDA's button and step names stay as on the page (English)
+    system = SYSTEM + (f"\n{rule} Keep LASDA's button and step names in English, as the page shows them." if rule else "")
+    reply = chat(cfg, system, user, job=job, on_progress=lambda n: job.step("answer", detail=f"{n} tokens"))
     job.step("answer", "done")
     return {"answer": reply.strip(), "sources": list(dict.fromkeys(c["label"].split(":")[0].split(" (")[0] for c in found))}

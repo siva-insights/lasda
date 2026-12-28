@@ -658,3 +658,19 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   tick_labels=; told to the model and fixed by rule (KNOWN_FIXES) when it happens.
 - Model comparison for explanations (same step, thinking off): Qwen3.5:4b clearest (9 s), qwen2.5-coder:7b correct (8 s),
   Qwen3.5:9b, qwen3:8b fine, gemma4:e2b thinnest. qwen2.5-coder:7b stays the default (one model in memory).
+
+## Language setting (2026-12-28, Siva: "model's words + typing"; languages by speakers, only where qwen works perfectly)
+- Globe menu top right (main bar and Ask's bar, in sync, saved, shown with helper API >= 50): the model answers in that
+  language (Ask answers/titles/why/explanations, Bunny, report text); typing in it works; buttons/headings stay English.
+  languages.py: list, prompt rule (digits 0-9, decimal point, names unchanged), digits of any script normalised for checks.
+  Text the model writes is marked lang=/dir= (screen readers, right-to-left); typing boxes dir="auto".
+- Test (tests in TRACKER): the same question typed in 26 languages through Ask with qwen2.5-coder:7b (real code on data2),
+  then Explain in that language; read by me. Kept (17): en zh es ar fr pt ru id de ja vi tr ko fa it pl nl. Left out: hi,
+  bn, ur, mr, te, ta, sw, tl (repetitive/garbled/contradicting), th (confused the groups on the second run). One or two runs
+  each: a first look, not a benchmark; Siva has not yet chosen whether to try another model for the Indic languages.
+- Found on the way: CJK/Thai chart text drew as boxes and the font warning became the "answer" -> setup code sets
+  font.family to DejaVu Sans + the CJK/Thai fonts the computer has (font.sans-serif does not fall back), glyph warnings
+  silenced; RTL languages keep chart labels in English (matplotlib cannot shape Arabic script); `from scipy import stats` in
+  the setup (the model forgot it in Japanese); number check now reads 3,86 (decimal comma) and 8.25e-05; the boxplot
+  labels= fix follows nested brackets and no longer uses up the model's one repair.
+- Voice input: not built; asked Siva again in plain words.

@@ -131,6 +131,19 @@ draws with the analysis.
 on **Ready to analyse**. Each button checks what it needs: the models are validated
 when first needed, and a file you have not cleaned is used as it is.
 
+### Language
+
+The globe menu at the top right (also in Ask your data) sets the language the model answers in: Ask your data's
+answers, step titles and explanations, Bunny's answers and the report's text. You can type your questions, hypotheses
+and instructions in it too. LASDA's buttons, labels and report headings stay in English for now. Offered (by number of
+speakers): English, Chinese, Spanish, Arabic, French, Portuguese, Russian, Indonesian, German, Japanese, Vietnamese,
+Turkish, Korean, Persian, Italian, Polish and Dutch: the languages in which the default local model (qwen2.5-coder:7b)
+wrote correct, fluent answers in LASDA's test (the same question typed in each language, real code run on real data,
+then explained). Hindi, Bengali, Urdu, Marathi, Telugu, Tamil, Swahili, Filipino and Thai were tested and left out
+for now. Numbers are checked against the computed results in any script; charts show Chinese, Japanese, Korean and
+Thai text with a font the computer has; with Arabic or Persian the charts' labels stay in English (charts cannot shape
+right-to-left text). The answers are marked with their language and direction for screen readers.
+
 ### Ask your data
 
 **Ask your data** (next to Cite this tool) opens a page of its own for interactive analysis: the chat on the left, the
