@@ -6,7 +6,7 @@ kept, and a disagreement is flagged for the researcher, never applied silently.
 """
 import re
 
-from . import combine, process_models
+from . import assumptions, combine, process_models
 
 MODELS = {
     "ols": "OLS regression", "logit": "Logistic regression", "ordinal": "Ordinal logistic regression",
@@ -224,11 +224,13 @@ def _pick(model, reason, alternatives=()):
             "model_alternatives": [a for a in alternatives]}
 
 
-def apply(plan, prof):
-    """Set each hypothesis's model by the rule; keep the LLM's suggestion and flag a disagreement."""
+def apply(plan, prof, fresh=False):
+    """Set each hypothesis's model by the rule; keep the LLM's suggestion and flag a disagreement. Each method's
+    assumptions come from LASDA's fixed list (fresh: a new plan, so the model's own list is replaced)."""
     for h in plan.get("hypotheses", []):
         facts = variable_facts(combine.only(prof, h.get("data")))
         if h.get("model_locked"):   # the researcher chose the model by hand
+            assumptions.fill(h, fresh)
             continue
         llm_test = h.get("llm_test") or h.get("test", "")
         pick = _with_options(choose(h, facts), h)
@@ -242,4 +244,5 @@ def apply(plan, prof):
         h["test"] = pick["model_label"] if pick["model"] != "custom" else (llm_test or "custom analysis")
         if pick["model"] == "process":
             h["process_model"] = process_models.spec(h)["model"] or ""
+        assumptions.fill(h, fresh)
     return plan

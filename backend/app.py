@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse, Response  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from lasda_core import analysis_info, ask, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, wording
+from lasda_core import analysis_info, ask, assumptions, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, wording
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -544,6 +544,7 @@ class AnalysisSettings(BaseModel):
 def analysis_template():
     """The default analysis prompt, robustness checks and cleaning options the page offers."""
     return {"template": prompts.DEFAULT_TEMPLATE, "default_robustness": prompts.DEFAULT_ROBUSTNESS, "models": selection.MODELS,
+            "assumptions": {m: assumptions.listing(m) for m in assumptions.METHODS},   # each method's fixed list
             "robustness": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.ROBUSTNESS_PLAIN.items()],
             "default_cleaning": prompts.DEFAULT_CLEANING,
             "cleaning": [{"key": k, "label": v[0], "detail": v[1]} for k, v in prompts.CLEANING_PLAIN.items()]}
@@ -672,6 +673,7 @@ class ApplyRequest(BaseModel):
     run_dir: str
     code: str | None = None          # the code as the researcher edited it (None: as generated)
     writer: LLMBody | None = None    # the interpretation model: a script that has texts coded in the cloud needs its key
+    show_assumptions: bool = True    # hidden study switch (?assumptions=off): no Assumption checks section
 
 
 @app.post("/prep/apply", dependencies=guard)
@@ -868,7 +870,7 @@ def analysis_apply(req: ApplyRequest):
     coder = _writer(req, None) if req.writer and req.writer.api_key else None
 
     def run(job):
-        result = engine.apply_analysis(job, run_dir, req.code, coder=coder)
+        result = engine.apply_analysis(job, run_dir, req.code, coder=coder, show_assumptions=req.show_assumptions)
         OPENABLE.update({result["results_dir"], result["results_json"], result["code_zip"]}
                         | ({result["results_xlsx"]} if result["results_xlsx"] else set()))
         return result
@@ -994,6 +996,7 @@ class ReportRequest(BaseModel):
     instructions: str | None = None  # report instructions for the interpretation model (Step 6)
     template: dict | None = None     # the structure of the researcher's report template (headings + example text)
     reply_language: str = ""         # the language the report's text is written in (headings stay English)
+    show_assumptions: bool | None = None   # hidden study switch; None: as Step 5 showed it
 
 
 @app.post("/analysis/report", dependencies=guard)
@@ -1006,7 +1009,8 @@ def analysis_report(req: ReportRequest):
 
     def run(job):
         result = engine.report_from_folder(job, writer, req.folder, run_code=req.run_code, instructions=req.instructions,
-                                            template=req.template, reply_language=req.reply_language)
+                                            template=req.template, reply_language=req.reply_language,
+                                            show_assumptions=req.show_assumptions)
         OPENABLE.update({result["run_dir"], result["report"], result["replication_dir"], result["replication_zip"],
                          result["script"], result["info"]})
         return result

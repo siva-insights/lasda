@@ -203,8 +203,26 @@ def _approved_plan_appendix(doc, plan, meta):
             f"Test or model: {h.get('test', '')}",
             f"Expected direction: {h.get('expected_direction', '')}",
             f"Key quantity: {h.get('key_quantity', '')}",
-            f"Assumption checks: {h.get('assumption_checks', '')}",
+            f"Assumptions: {h.get('assumption_checks', '')}",
         ]))
+
+
+def _assumption_section(doc, rows):
+    """The method's assumptions, each Pass, Fail, Not testable or Not needed; what a failure means and how to fix it."""
+    if not rows:
+        return
+    fails = sum(r["result"] == "Fail" for r in rows)
+    doc.add_paragraph().add_run("Assumption checks" + (f": {fails} need attention" if fails else ": none failed")).bold = True
+    table = [["Assumption", "Result", "Check"]]
+    for r in rows:
+        table.append([r["assumption"], r["result"], r["detail"]])
+    _table(doc, table)
+    for r in rows:
+        if r["result"] in ("Fail", "Not testable") and r.get("meaning"):
+            p = doc.add_paragraph(style="List Bullet")
+            p.add_run(f"{r['assumption']} ({r['result'].lower()}). ").bold = True
+            p.add_run(f"{r['meaning']} How to fix: {r['fix']}" if r["result"] == "Fail" else
+                      f"{r['meaning']} If it does not hold: {r['fix']}")
 
 
 def _is_data_part(name):
@@ -383,7 +401,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                   f"Predictors: {', '.join(h['independent_variables']) or 'none'}. "
                   f"Controls: {', '.join(h['controls']) or 'none'}. Expected direction: {h['expected_direction']}.")
         if h.get("assumption_checks"):
-            p.add_run(f" Assumption checks: {h['assumption_checks']}.")
+            p.add_run(f" Assumptions: {h['assumption_checks']}.")
 
     if meta.get("sections"):
         doc.add_paragraph().add_run("What the analysis code does").bold = True
@@ -451,6 +469,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         if hyp_text.get(d["id"]):
             _para(doc, hyp_text[d["id"]], allowed, flagged)
         key = d["id"].lower()
+        shown_tables.add(f"{key}_checks")   # the Assumption checks section below says it in words
         for t in tables:
             if t["name"] not in shown_tables and t["name"].lower().startswith(key + "_"):
                 doc.add_paragraph().add_run(f"Table: {t['name'].replace('_', ' ')}").bold = True
@@ -461,6 +480,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
                 _picture(doc, f, Inches(5.8), f"Figure {name.replace('_', ' ')} for hypothesis {d['id']}: {d['statement']}")
                 doc.add_paragraph(f"Figure: {name.replace('_', ' ')}").runs[0].italic = True
                 shown_figs.add(name)
+        _assumption_section(doc, (meta.get("assumptions") or {}).get(d["id"]))
         if d["robustness"]:
             doc.add_paragraph().add_run(
                 f"Robustness checks: the result holds in {d['robust_holds']} of {d['robust_total']}").bold = True
@@ -662,8 +682,15 @@ def build_template_report(path, template, written, plan, decisions, tables, figu
                 _picture(doc, f, Inches(5.8), f"Figure {name.replace('_', ' ')}")
                 doc.add_paragraph(f"Figure: {name.replace('_', ' ')}").runs[0].italic = True
                 shown_f.add(name)
-    rest_t = [t for t in tables if t["name"] not in shown_t]
+    checks = {f"{d['id'].lower()}_checks" for d in decisions}   # said in words in the section below (or hidden)
+    rest_t = [t for t in tables if t["name"] not in shown_t and t["name"].lower() not in checks]
     rest_f = [f for n, f in fig_by_name.items() if n not in shown_f]
+    if any((meta.get("assumptions") or {}).get(d["id"]) for d in decisions):
+        _heading(doc, "Assumption checks", level=1)
+        for d in decisions:
+            if (meta.get("assumptions") or {}).get(d["id"]):
+                doc.add_paragraph().add_run(f"{d['id']}: {d['statement']}").italic = True
+                _assumption_section(doc, meta["assumptions"][d["id"]])
     if rest_t or rest_f:
         _heading(doc, "Other tables and figures from the analysis", level=1)
         for t in rest_t:

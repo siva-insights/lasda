@@ -678,3 +678,23 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   helper connected, and `.ask-lang-pick + .ask-data-wrap` still applied to the hidden menu, pulling the data chip left.
   Now the menu always shows (a connected helper below API 50 disables it with "Update the LASDA Helper"), and the rule is
   `:not([hidden])`. Commit 3fbbd42; checked in Chrome at 1440.
+
+## Assumption checks (2026-12-28, Siva: "build it always on, no setting"; hidden switch for a later study)
+- `assumptions.py`: a fixed list per method (A: plain name, testable, what a failure means, how to fix; METHODS per model;
+  custom has none). `selection.apply(fresh=True)` at drafting replaces the model's text; after edits only an empty field or
+  one of LASDA's lists is replaced (the researcher's own text is final); the page swaps the list when the method changes
+  (lists come with /analysis/template).
+- Library (Py + R, same numbers on 20 + 7 cases): each `<id>_checks` row has `assumption`. New checks: Box-Tidwell (logit),
+  events per coefficient, Brant proportional odds (ordinal; matches the brant package except that we transpose the
+  off-diagonal blocks, which the package does not: a covariance matrix must be symmetric), correlation linearity and
+  Cook's distance, mixed residual spread and group-effect normality (7/100 false alarms at 5%: fine), PROCESS per-equation
+  spread and normality, group normality for every group (t-test/ANOVA), Levene not for Welch. R ordinal and mixed results
+  now keep `fit`; `_vif_rows` fixed for ordinal models (threshold names had crashed every check after it).
+- Results: each hypothesis item has `assumptions` (Pass / Fail / Not testable / Not needed / Not checked); page section under
+  the results table; report: "Assumption checks" table + notes per hypothesis (raw checks table no longer printed),
+  template reports get one section. Robustness is separate (re-runs the analysis another way).
+- Hidden switch (not on the page, not in README): `?assumptions=off` in the page link stores `lasdaAssumptions=off` in the
+  browser until `?assumptions=on`. Off: no Assumptions field (sent empty), no section, no check concerns, `_checks` tables kept
+  from the page and the report model; results.json gets `"assumption_info": "hidden"`. The analysis and robustness are
+  unchanged. The repository is public, so the code shows it to anyone who reads it.
+- API_LEVEL 51 (page still requires 45; an older helper simply shows no section). tests/test_assumptions.py (6).

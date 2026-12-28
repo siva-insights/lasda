@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, combine, formats, languages, packages, process_models, prompts, repair, selection, texts, wording
+from . import analysis_info, assumptions, codegen, combine, formats, languages, packages, process_models, prompts, repair, selection, texts, wording
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -608,7 +608,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
     warnings = text_notes + links + plan_warnings(plan, prof)
     # the test must answer what the hypothesis says (curved, one group vs the rest, a reference group, controls per hypothesis)
     warnings += wording.check(plan, prof, "" if authoritative else hyp_words, general_words, fix=True)
-    selection.apply(plan, prof)          # LASDA's rule table chooses each model from the data facts and the roles
+    selection.apply(plan, prof, fresh=True)   # LASDA's rule table chooses each model; each method's assumptions from its fixed list
     warnings += wording.after_models(plan)
     for h in plan["hypotheses"]:         # where the rule overrode the model's test, say so (shown apart from the instruction)
         if h.get("model_flag") and h.get("llm_test"):
@@ -1609,7 +1609,7 @@ def _find_rep(folder):
                        "LASDA made in LASDA_outputs, or the one you unzipped the LASDA code into.")
 
 
-def apply_analysis(job, run_dir, code=None, timeout=1800, coder=None):
+def apply_analysis(job, run_dir, code=None, timeout=1800, coder=None, show_assumptions=True):
     """Step 5b: run the analysis code (as generated, or as the researcher edited it) from a clean start, compare the
     robustness checks and store the results: tables/*.csv, figures/*.png, results.json (the index Steps 6 and 7 read),
     results_summary.csv and results.xlsx."""
@@ -1643,7 +1643,7 @@ def apply_analysis(job, run_dir, code=None, timeout=1800, coder=None):
         raise RuntimeError("The analysis code stopped with an error.\n\nEnd of the run log:\n" + _tail(log_text, 25))
     job.step("run", "done")
     job.step("results", "running")
-    state.update(applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"))
+    state.update(applied_at=_now(), code_edited=_sha(text) != state.get("generated_sha"), show_assumptions=bool(show_assumptions))
     _save_state(log_dir / "generation.json", state)
     out = _collect_results(run_dir, rep, state)
     names = state.get("names") or analysis_info.file_names("Analysis")
@@ -1668,8 +1668,11 @@ def _collect_results(run_dir, rep, state):
     decisions = decide(plan, results, alpha, failed, holm="multiple_testing" in state.get("robustness", []),
                        prof=_load_state(rep / "data_profile.json"))
     prep_state = _load_state(Path(run_dir) / PREP_DIR / "lasda_log" / "prepare.json") or state.get("prep") or {}
+    show = state.get("show_assumptions", True)   # the hidden study switch: off shows only the analysis and its result
     concerns = _sanity_flags(decisions, prep_state.get("prepared_rows")) + _check_flags(
-        tables, decisions, plan.get("predictive", []) + plan.get("prescriptive", []) + plan.get("text", []))
+        tables, decisions if show else [], plan.get("predictive", []) + plan.get("prescriptive", []) + plan.get("text", []))
+    by_name = {t["name"]: t for t in tables}
+    model_of = {h["id"]: h.get("model", "") for h in plan["hypotheses"]}
     tnames, fnames = [t["name"] for t in tables], [f.stem for f in figures]
 
     def own(i):
@@ -1684,7 +1687,9 @@ def _collect_results(run_dir, rep, state):
                       "p_value": d["p_value"], "n": d["n"], "decision": d["decision"],
                       "rows_total": d.get("rows_total"), "rows_note": d.get("rows_note", ""),
                       "robustness": f"{d['robust_holds']} of {d['robust_total']} hold" if d["robust_total"] else "",
-                      "tables": t, "figures": f,
+                      "assumptions": assumptions.section(model_of.get(d["id"], ""), by_name.get(f"{d['id'].lower()}_checks"))
+                      if show and not d["decision"].startswith("Not analysed") else [],
+                      "tables": [n for n in t if show or not n.endswith("_checks")], "figures": f,
                       "concerns": [c["issue"] for c in concerns if c.get("hypothesis") == d["id"]]})
     for k in ITEM_KEYS:
         for x in plan.get(k, []):
@@ -1698,7 +1703,8 @@ def _collect_results(run_dir, rep, state):
     index = {"lasda_version": LASDA_VERSION, "created": _now(), "language": state.get("language"),
              "significance_level": alpha, "prepared_rows": prep_state.get("prepared_rows"),
              "items": items, "tables": [f"tables/{n}.csv" for n in tnames], "figures": [f"figures/{n}.png" for n in fnames],
-             "concerns": concerns, "hypothesis_results": "hypothesis_results.csv" if results else None}
+             "concerns": concerns, "hypothesis_results": "hypothesis_results.csv" if results else None,
+             **({} if show else {"assumption_info": "hidden"})}
     out_dir = rep / "output"
     out_dir.mkdir(exist_ok=True)
     (out_dir / "results.json").write_text(json.dumps(index, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
@@ -1756,7 +1762,7 @@ def _results_xlsx(out_dir):
 
 
 def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1800, instructions=None, template=None,
-                       reply_language=""):
+                       reply_language="", show_assumptions=None):
     """Step 6: the interpretation model reads the results Step 5 produced (or results the researcher produced by
     running the code themselves), flags concerns, interprets them, and LASDA builds the Word report and the
     replication package. run_code=True first runs the analysis script from a clean start."""
@@ -1813,11 +1819,15 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
         job.step("run", "failed")
         raise RuntimeError("No results in this folder yet (the output folder is missing). Apply the analysis code in "
                            "Step 5, or run the code yourself first.")
+    if show_assumptions is not None:
+        state["show_assumptions"] = bool(show_assumptions)
+    show = state.get("show_assumptions", True)
     collected = _collect_results(out_dir, rep, state)
     decisions, concerns = collected["decisions"], list(collected["concerns"])
     results = codegen.read_results(rep) or []
     tables = _read_tables(rep)
-    shown = [t for t in tables if texts.table_for_model(t["name"], plan, writer)]   # texts and quotes only where they may go
+    shown = [t for t in tables if texts.table_for_model(t["name"], plan, writer)   # texts and quotes only where they may go
+             and (show or not _hyp_checks(t["name"], plan))]
     job.step("run", "done", f"{len(collected['items'])} analyses")
 
     # Results review: fixed checks by LASDA (above), then the interpretation model; both only flag, nothing is changed
@@ -1872,7 +1882,9 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
             "sections": sections, "robustness": robustness, "ran_by_user": not state.get("applied_at"), "prep": prep_state,
             "text": plan.get("text", []), "descriptive": plan.get("descriptive", []), "explore": plan.get("explore", []),
             "predictive": plan.get("predictive", []), "prescriptive": plan.get("prescriptive", []), "concerns": concerns, "code_edited": state.get("code_edited"),
-            "raw_profile": _load_state(rep / "data_profile_raw.json") or None, "charts": plan.get("charts", [])}
+            "raw_profile": _load_state(rep / "data_profile_raw.json") or None, "charts": plan.get("charts", []),
+            "assumptions": {x["id"]: x.get("assumptions") or [] for x in collected["items"] if x["kind"] == "Hypothesis"}
+            if show else None}
     report_path = out_dir / names["report"]
     figures = sorted((rep / "output" / "figures").glob("*.png"))
     if template and template.get("sections"):
@@ -1891,6 +1903,11 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     return {"run_dir": str(out_dir), "report": str(report_path), "replication_dir": str(rep), "info": str(info_path),
             "replication_zip": str(zip_path), "script": str(script), "attempts": meta["attempts"],
             "decisions": decisions, "unverified_numbers": unverified, "failed": failed, "concerns": concerns}
+
+
+def _hyp_checks(name, plan):
+    """A hypothesis's assumption-check table (hidden with the study switch off)."""
+    return any(name.lower() == f"{h['id'].lower()}_checks" for h in plan.get("hypotheses", []))
 
 
 def _check_flags(tables, decisions, items=()):

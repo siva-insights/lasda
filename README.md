@@ -98,6 +98,11 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    you like, then **Fix this error** on a part that stopped repairs only the line that failed, and **Fix this part** changes a working part in your own words (**Tries per error**, in 4.6 and 5.6, sets how often the model may try); **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`. Each test says
    how many rows it used ("308 of 320") and, in the report, why the others were left out (missing values per variable).
+   **Assumptions:** each hypothesis's details list the assumptions of its method, filled in by LASDA from a fixed list (not
+   by a model; your own text stays). After the run, **Assumption checks** under the results (and in the report) gives each
+   one as Pass, Fail, Not testable (for example "each row is a separate case", which depends on how the data were collected)
+   or Not needed, with the check and its numbers; for a failure, what it means and how to fix it. Robustness checks are
+   separate: they re-run the analysis another way to see if the conclusion holds.
    **Mediation and moderation:** say it in the hypothesis ("works through trust", "stronger for women", "through trust and
    then loyalty") or name a model ("PROCESS model 7"). LASDA runs every current PROCESS model (Hayes: 1-22, 28, 29, 58-73, 75,
    76, 80-92) and paths of your own: any number of mediators in parallel or in series, up to two moderators on any path (and

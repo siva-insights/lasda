@@ -456,6 +456,12 @@
     table.data th { background: var(--surface-2); color: var(--text-2); font-weight: 600; white-space: nowrap; }
     table.data tr:last-child td { border-bottom: 0; }
     .muted { color: var(--text-4); }
+    .assumption-list { min-height: 0; field-sizing: content; font-size: var(--text-sm); }
+    .assume { margin-top: 18px; }
+    .assume h4 { margin: 0 0 6px; font-size: var(--text-base); }
+    .assume h4 .muted { font-weight: 500; font-size: var(--text-sm); margin-left: 6px; }
+    .assume-notes { margin: 8px 0 0; padding-left: 20px; font-size: var(--text-sm); line-height: 1.55; }
+    .assume-notes li + li { margin-top: 4px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: var(--r-full); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
     .badge.ok { background: var(--success-bg); color: var(--success); }
     .badge.no { background: var(--surface-3); color: var(--text-3); }
@@ -1860,6 +1866,13 @@
 
   // ---------- State (saved in this browser, except the API key) ----------
   const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+  // Hidden study switch (not on the page): ?assumptions=off hides the assumption list and the Assumption checks section
+  // in this browser until ?assumptions=on; the analysis and its robustness checks stay the same
+  const SHOW_ASSUMPTIONS = (() => {
+    const q = new URLSearchParams(location.search).get("assumptions");
+    if (q === "off" || q === "on") localStorage.setItem("lasdaAssumptions", q);
+    return localStorage.getItem("lasdaAssumptions") !== "off";
+  })();
   const S = { prepOverrides: {}, codeOverrides: {}, tableCount: 0, validated: false, profile: null, plan: null, jobs: {}, helper: false, gen: null, prep: null, prepGen: null, applied: null };
   function persist() {
     const keep = {
@@ -2598,13 +2611,15 @@
         </div>
         <div><label>Expected direction</label><select data-f="expected_direction">${DIRS.map(([v, l]) => `<option value="${v}" ${h.expected_direction === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div><label>Key quantity ${tip("The one number that answers the hypothesis, e.g. the regression coefficient of income, or the difference between two group averages.", "the key quantity")}</label><input type="text" data-f="key_quantity" value="${esc(h.key_quantity || "")}"></div>
-        <div class="span-2"><label>Assumption checks ${tip("Conditions the test relies on, e.g. that the leftover errors are roughly normal. LASDA checks them and reports any that fail.", "assumption checks", "are")}</label><input type="text" data-f="assumption_checks" value="${esc(h.assumption_checks || "")}"></div>
+        ${SHOW_ASSUMPTIONS ? `<div class="span-2"><label>Assumptions ${tip("The conditions this method relies on. LASDA fills them in for the chosen method, checks each one after the analysis and says what a failure means and how to fix it.", "assumptions", "are")}</label><textarea data-f="assumption_checks" rows="2" class="assumption-list">${esc(h.assumption_checks || "")}</textarea></div>` : `<input type="hidden" data-f="assumption_checks" value="">`}
       </div>`;
     div.querySelector("[data-remove]").onclick = () => { div.remove(); planChanged(); };
     div.querySelector('[data-f="model"]').addEventListener("change", (e) => {   // the researcher overrides the rule
       div.querySelector('[data-f="model_locked"]').value = "1";
       div.querySelector('[data-f="test"]').value = e.target.options[e.target.selectedIndex].text;
       div.querySelector("[data-reason]").textContent = "Chosen by you.";
+      const list = div.querySelector('[data-f="assumption_checks"]'), lists = S.assumptionLists || {};   // the new method's list, unless the researcher wrote their own
+      if (list && (!list.value.trim() || Object.values(lists).includes(list.value.trim()))) list.value = lists[e.target.value] || "";
     });
     div.addEventListener("input", planChanged);
     const inc = div.querySelector('[data-f="enabled"]');
@@ -2860,7 +2875,7 @@
         const f = (k) => { const el = c.querySelector(`[data-f="${k}"]`); return el.type === "checkbox" ? el.checked : el.value; };
         return { id: f("id").trim(), statement: f("statement"), dependent_variable: f("dependent_variable").trim(),
           independent_variables: split(f("independent_variables")), controls: split(f("controls")), test: f("test"),
-          expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: f("assumption_checks"),
+          expected_direction: f("expected_direction"), key_quantity: f("key_quantity"), assumption_checks: SHOW_ASSUMPTIONS ? f("assumption_checks") : "",
           rationale: f("rationale"), llm_test: f("llm_test"), moderator: f("moderator").trim(),
           ...(c.querySelector('[data-f="mediators"]') ? { mediators: split(f("mediators")), mediator_order: f("mediator_order"), moderator2: f("moderator2").trim(),
             moderator_paths: f("moderator_paths").trim(), moderator2_paths: f("moderator2_paths").trim(), moderators_interact: f("moderators_interact") } : { mediator: f("mediator").trim() }),
@@ -3408,10 +3423,23 @@
   function applyAnalysis() {
     if (!S.gen) return;
     S.applied = null; done(5, false);
-    startJob("apply", "/analysis/apply", { run_dir: S.gen.run_dir, code: $("#analysisCode").value, writer: radio("mode") === "cloud" ? writerConfig() : null });
+    startJob("apply", "/analysis/apply", { run_dir: S.gen.run_dir, code: $("#analysisCode").value, writer: radio("mode") === "cloud" ? writerConfig() : null, show_assumptions: SHOW_ASSUMPTIONS });
   }
   const fmt = (x, p) => x == null ? "" : p ? (x < 0.001 ? "< 0.001" : x.toFixed(3)) : Number.isInteger(x) ? String(x) : Math.abs(x) >= 0.001 ? x.toFixed(3) : x.toExponential(2);
   const decisionClass = (s) => s.startsWith("Supported") || s === "Significant" || s === "Done" ? "ok" : s.startsWith("Not analysed") || s.startsWith("Inconclusive") || s.startsWith("No output") || s.startsWith("Not run") ? "warn" : "no";
+  // Each hypothesis's assumptions: Pass, Fail, Not testable or Not needed; for a failure what it means and how to fix it
+  function assumptionView(items) {
+    const cls = { Pass: "ok", Fail: "warn" };
+    return items.filter((x) => (x.assumptions || []).length).map((x) => {
+      const fails = x.assumptions.filter((a) => a.result === "Fail").length;
+      const notes = x.assumptions.filter((a) => (a.result === "Fail" || a.result === "Not testable") && a.meaning).map((a) =>
+        `<li><b>${esc(a.assumption)}</b> (${esc(a.result.toLowerCase())}): ${esc(a.meaning)} <b>${a.result === "Fail" ? "How to fix" : "If it does not hold"}:</b> ${esc(a.fix)}</li>`).join("");
+      return `<section class="assume" aria-label="Assumption checks for ${esc(x.id)}"><h4>${esc(x.id)} · Assumption checks <span class="muted">${fails ? `${fails} need${fails === 1 ? "s" : ""} attention` : "none failed"}</span></h4>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Assumption</th><th>Result</th><th>Check</th></tr></thead><tbody>${x.assumptions.map((a) =>
+          `<tr><td>${esc(a.assumption)}</td><td><span class="badge ${cls[a.result] || "no"}">${esc(a.result)}</span></td><td class="muted">${esc(a.detail)}</td></tr>`).join("")}</tbody></table></div>
+        ${notes ? `<ul class="assume-notes">${notes}</ul>` : ""}</section>`;
+    }).join("");
+  }
   function renderApplied(r) {
     S.applied = r;
     $("#applyCard").className = "status-card is-success";
@@ -3424,7 +3452,7 @@
         <td><span class="badge ${decisionClass(x.decision)}">${esc(x.decision)}</span><span class="step-detail">${x.tables.length} table(s), ${x.figures.length} figure(s)</span></td></tr>`;
     }).join("");
     const concerns = r.concerns.map((c) => `${c.hypothesis}: ${c.issue}`);
-    $("#resultsView").innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Analysis</th><th>Test</th><th>Estimate ${tip("The size of the effect, e.g. how much the outcome changes for each unit of the predictor.", "the estimate")}</th><th>95% CI ${tip("Confidence interval: the range the true value most likely lies in. If it does not include 0, the effect is clear.", "the confidence interval")}</th><th>p ${tip("How likely a result this strong would be if there were really no effect. Below the significance level (usually 0.05) counts as significant.", "the p value")}</th><th>n</th><th>Robustness</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    $("#resultsView").innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Analysis</th><th>Test</th><th>Estimate ${tip("The size of the effect, e.g. how much the outcome changes for each unit of the predictor.", "the estimate")}</th><th>95% CI ${tip("Confidence interval: the range the true value most likely lies in. If it does not include 0, the effect is clear.", "the confidence interval")}</th><th>p ${tip("How likely a result this strong would be if there were really no effect. Below the significance level (usually 0.05) counts as significant.", "the p value")}</th><th>n</th><th>Robustness</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>${assumptionView(r.items)}`;
     $("#resultsView").hidden = true; $("#viewResultsBtn").textContent = "View Results";
     $("#applyResult").innerHTML = `
       ${concerns.length ? `<div class="note is-warn"><b>LASDA's checks flagged:</b>${bullets(concerns)}</div>` : ""}
@@ -3584,7 +3612,7 @@
   }
   function runReport(folder) {
     done(6, false);
-    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value, template: S.template || null, ...replyBody() });
+    startJob("run", "/analysis/report", { writer: writerConfig(), folder, run_code: false, instructions: $("#instructions").value, template: S.template || null, show_assumptions: SHOW_ASSUMPTIONS, ...replyBody() });
   }
   async function interpretOwn() {
     try {
@@ -3831,7 +3859,7 @@
     try {
       const d = await api("/analysis/template");
       DEFAULT_TEMPLATE = d.template;
-      S.models = d.models;
+      S.models = d.models; S.assumptionLists = d.assumptions || {};
       const chosen = saved.robustness || [];   // nothing chosen at first
       $("#robustBox").innerHTML = d.robustness.map((r) => `<label><input type="checkbox" value="${r.key}" ${chosen.includes(r.key) ? "checked" : ""}><b>${esc(r.label)}</b>${tipAbout(esc(r.detail), esc(r.label.toLowerCase()))}</label>`).join("");
       if (!$("#template").value) $("#template").value = saved.template || d.template;

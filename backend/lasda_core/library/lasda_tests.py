@@ -775,6 +775,7 @@ def _process(df, outcome, x, covariates, spec, boot=5000, seed=None, level=None,
     # what decides the hypothesis
     res = {"n": n, "fit": None, "table": coef_table, "effects": effects_table, "failed": failed, "draws": len(draws),
            "model_number": S["model"], "notes": notes, "spec": S, "X": X, "logit": logit, "eqs": eqs, "B": B0, "covs": covs,
+           "design": design, "yvec": yvec, "fam": fam,
            "probes": probes, "mcols": mcols}
     label = f"PROCESS model {S['model']}" if S["model"] else "Mediation and moderation model (own paths)"
     if not meds:   # moderation: the highest-order interaction with X
@@ -1086,31 +1087,98 @@ def _figure(key, model, df, outcome, predictors, second, curved=False):
 
 # ---------- model checks (assumptions), saved as "<id>_checks" ----------
 
-def _row(check, statistic=None, p=None, ok=True, advice=""):
-    return {"check": check, "statistic": None if statistic is None else round(float(statistic), 4),
+def _row(check, statistic=None, p=None, ok=True, advice="", aid=""):
+    """One check; 'assumption' names the assumption it tests (LASDA's helper words the Assumption checks section)."""
+    return {"assumption": aid, "check": check, "statistic": None if statistic is None else round(float(statistic), 4),
             "p_value": None if p is None else float(p), "result": "OK" if ok else "Check", "advice": "" if ok else advice}
 
 
-def _normality(x, what):
+def _normality(x, what, aid="normality"):
     x = _pd.Series(x).dropna()
     if len(x) < 8:
-        return _row(f"Normality of {what}", ok=True)
+        return _row(f"Normality of {what} (too few cases to test)", ok=True, aid=aid)
     stat, p = _st.shapiro(x.sample(5000, random_state=1) if len(x) > 5000 else x)
     large = len(x) >= 100
     return _row(f"Normality of {what} (Shapiro-Wilk)", stat, p, ok=p >= 0.05 or large,
-                advice="not normal and the sample is small: rely on the nonparametric robustness check")
+                advice="not normal and the sample is small: rely on the nonparametric robustness check", aid=aid)
 
 
 def _vif_rows(fit):
     from statsmodels.stats.outliers_influence import variance_inflation_factor
-    X = _pd.DataFrame(fit.model.exog, columns=fit.model.exog_names)
+    E = _np.asarray(fit.model.exog, dtype=float)
+    X = _pd.DataFrame(E, columns=list(fit.model.exog_names)[:E.shape[1]])   # ordinal models also name the thresholds
     cols = [c for c in X.columns if c.lower() not in ("intercept", "const")]
     if len(cols) < 2:
         return []
+    if len(cols) == len(X.columns):   # no intercept in the design (ordinal models): VIF needs one
+        X.insert(0, "const", 1.0)
     vifs = {c: variance_inflation_factor(X.values, list(X.columns).index(c)) for c in cols}
     worst = max(vifs, key=vifs.get)
     return [_row(f"Multicollinearity (largest VIF: {worst})", vifs[worst], None, ok=vifs[worst] < 5,
-                 advice="predictors overlap strongly: coefficients are unstable; consider dropping or combining predictors")]
+                 advice="predictors overlap strongly: coefficients are unstable; consider dropping or combining predictors",
+                 aid="multicollinearity")]
+
+
+def _lm_test(e, X):
+    """Breusch-Pagan (Koenker) on residuals e and a design X with a constant column: n R^2 of e^2 on X."""
+    X = _np.asarray(X, dtype=float)
+    u = e ** 2
+    b = _np.linalg.lstsq(X, u, rcond=None)[0]
+    r2 = 1 - ((u - X @ b) ** 2).sum() / ((u - u.mean()) ** 2).sum()
+    df = max(_np.linalg.matrix_rank(X) - 1, 1)
+    return len(u) * r2, float(_st.chi2.sf(len(u) * r2, df))
+
+
+def _box_tidwell(fit, df, names):
+    """Linearity of the log-odds for number predictors: adds x*ln(x) (x shifted to start at 1) and compares the fits."""
+    import statsmodels.api as _sm
+    X = _np.asarray(fit.model.exog, dtype=float)
+    cols = list(fit.model.exog_names)
+    extra = []
+    for v in names:
+        if v in cols:
+            x = X[:, cols.index(v)]
+            x = x - x.min() + 1 if x.min() <= 0 else x
+            extra.append(x * _np.log(x))
+    if not extra:
+        return None
+    big = _sm.Logit(fit.model.endog, _np.column_stack([X] + extra)).fit(disp=0, maxiter=200)
+    lr = max(2 * (big.llf - fit.llf), 0.0)
+    return lr, float(_st.chi2.sf(lr, len(extra))), len(extra)
+
+
+def _brant(X, y):
+    """Brant's Wald test of proportional odds: one binary logit per cut-point (y > j), slopes compared jointly."""
+    import statsmodels.api as _sm
+    X = _np.asarray(X, dtype=float)
+    y = _np.asarray(y).astype(int)
+    levels = _np.unique(y)
+    J, (n, K) = len(levels), X.shape
+    if J < 3 or K < 1:
+        return None
+    Xc = _np.column_stack([_np.ones(n), X])
+    betas, pis = [], []
+    for lv in levels[:-1]:
+        b = _sm.Logit((y > lv).astype(float), Xc).fit(disp=0, maxiter=200).params
+        betas.append(_np.asarray(b)[1:])
+        pis.append(1 / (1 + _np.exp(-(Xc @ _np.asarray(b)))))
+    inv = [_np.linalg.inv(Xc.T @ (Xc * (p * (1 - p))[:, None])) for p in pis]
+    m = J - 1
+    V = _np.zeros((m * K, m * K))
+    for j in range(m):
+        for l in range(j, m):
+            w = pis[l] - pis[j] * pis[l]
+            C = (inv[j] @ (Xc.T @ (Xc * w[:, None])) @ inv[l])[1:, 1:]
+            V[j * K:(j + 1) * K, l * K:(l + 1) * K] = C
+            V[l * K:(l + 1) * K, j * K:(j + 1) * K] = C.T
+    D = _np.zeros(((m - 1) * K, m * K))
+    for i in range(m - 1):
+        D[i * K:(i + 1) * K, :K] = _np.eye(K)
+        D[i * K:(i + 1) * K, (i + 1) * K:(i + 2) * K] = -_np.eye(K)
+    d = D @ _np.concatenate(betas)
+    chi = float(d @ _np.linalg.solve(D @ V @ D.T, d))
+    dfree = (m - 1) * K
+    return chi, float(_st.chi2.sf(chi, dfree)), dfree
 
 
 def _checks(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res):
@@ -1119,79 +1187,133 @@ def _checks(key, model, data, outcome, predictors, controls, moderator, mediator
     fit = res.get("fit")
     df = _clean(data, [outcome] + list(predictors) + list(controls) + [moderator, mediator, cluster, second])
     if model == "ols" and fit is not None:
-        lm_stat, lm_p, _, _ = het_breuschpagan(fit.resid, fit.model.exog)
-        rows.append(_row("Equal variance of residuals (Breusch-Pagan)", lm_stat, lm_p, ok=lm_p >= 0.05,
-                         advice="unequal variance: trust the robust (HC3) standard errors in the robustness checks"))
-        rows.append(_normality(fit.resid, "residuals"))
         try:
             r = linear_reset(fit, power=3, use_f=True)
-            rows.append(_row("Linearity (RESET)", r.fvalue, r.pvalue, ok=r.pvalue >= 0.05,
+            rows.append(_row("Linearity (RESET)", r.fvalue, r.pvalue, ok=r.pvalue >= 0.05, aid="linearity",
                              advice="the relationship may be curved: consider a squared term or a transformation"))
         except Exception:
             pass
+        lm_stat, lm_p, _, _ = het_breuschpagan(fit.resid, fit.model.exog)
+        rows.append(_row("Equal variance of residuals (Breusch-Pagan)", lm_stat, lm_p, ok=lm_p >= 0.05, aid="equal_variance",
+                         advice="unequal variance: trust the robust (HC3) standard errors in the robustness checks"))
+        rows.append(_normality(fit.resid, "residuals"))
+        rows += _vif_rows(fit)
         cooks = fit.get_influence().cooks_distance[0]
         n_inf = int((cooks > 4 / len(cooks)).sum())
-        rows.append(_row(f"Influential cases (Cook's distance > 4/n: {n_inf})", float(_np.max(cooks)), None,
-                         ok=_np.max(cooks) < 1, advice="a few cases drive the result: see the check without extreme values"))
-        rows += _vif_rows(fit)
-    elif model in ("logit", "poisson", "negbin") and fit is not None:
+        rows.append(_row(f"Influential cases (largest Cook's distance; {n_inf} above 4/n)", float(_np.max(cooks)), None,
+                         ok=_np.max(cooks) < 1, aid="influence",
+                         advice="a few cases drive the result: see the check without extreme values"))
+    elif model in ("logit", "poisson", "negbin", "ordinal") and fit is not None:
+        if model == "logit":
+            nums = [v for v in list(predictors) + list(controls) if v in df and _numeric(df[v]) and df[v].nunique() > 2]
+            try:
+                bt = _box_tidwell(fit, df, nums)
+                if bt:
+                    rows.append(_row(f"Linearity of the log-odds (Box-Tidwell, {bt[2]} number predictor(s))", bt[0], bt[1],
+                                     ok=bt[1] >= 0.05, aid="logit_linearity",
+                                     advice="a number predictor's effect on the log-odds is curved: consider a squared term"))
+            except Exception:
+                pass
         rows += _vif_rows(fit)
         if model == "poisson":
             ratio = float(fit.pearson_chi2 / fit.df_resid)
-            rows.append(_row("Overdispersion (Pearson chi2 / df)", ratio, None, ok=ratio < 1.5,
+            rows.append(_row("Overdispersion (Pearson chi2 / df)", ratio, None, ok=ratio < 1.5, aid="dispersion",
                              advice="variance well above the mean: use negative binomial regression instead"))
         if model == "logit":
-            y = fit.model.endog
+            y = _np.asarray(fit.model.endog, dtype=float)
+            big = float(_np.max(_np.abs(fit.params)))
+            rows.append(_row("Separation (largest coefficient)", big, None, ok=big < 10, aid="separation",
+                             advice="a predictor (almost) perfectly predicts the outcome: estimates are unreliable"))
+            rare, k = int(min(y.sum(), len(y) - y.sum())), max(len(fit.params) - 1, 1)
+            rows.append(_row(f"Cases of the rarer outcome per coefficient ({rare} for {k})", rare / k, None, ok=rare / k >= 10,
+                             aid="events", advice="too few cases of the rarer outcome for the number of predictors"))
             pr = fit.predict()
             g = _pd.qcut(pr, 10, duplicates="drop")
             t = _pd.DataFrame({"y": y, "p": pr, "g": g}).groupby("g", observed=True).agg(o=("y", "sum"), e=("p", "sum"), n=("y", "size"))
             hl = float((((t.o - t.e) ** 2) / (t.e * (1 - t.e / t.n))).sum())
             p_hl = float(_st.chi2.sf(hl, max(len(t) - 2, 1)))
-            rows.append(_row("Model fit (Hosmer-Lemeshow)", hl, p_hl, ok=p_hl >= 0.05,
+            rows.append(_row("Model fit (Hosmer-Lemeshow)", hl, p_hl, ok=p_hl >= 0.05, aid="fit",
                              advice="predicted probabilities do not match the observed rates: check for missing terms"))
-            big = float(_np.max(_np.abs(fit.params)))
-            rows.append(_row("Separation (largest coefficient)", big, None, ok=big < 10,
-                             advice="a predictor (almost) perfectly predicts the outcome: estimates are unreliable"))
+        if model == "ordinal":
+            try:
+                b = _brant(fit.model.exog, fit.model.endog)
+                if b:
+                    rows.append(_row(f"Proportional odds (Brant test, df = {b[2]})", b[0], b[1], ok=b[1] >= 0.05,
+                                     aid="proportional_odds",
+                                     advice="a predictor's effect differs between steps of the scale"))
+            except Exception:
+                pass
     elif model in ("ttest", "mannwhitney", "anova", "kruskal"):
         groups = [g[outcome].values for _, g in df.groupby(predictors[0])]
-        lev, p = _st.levene(*groups, center="median")
-        rows.append(_row("Equal variance across groups (Levene)", lev, p, ok=p >= 0.05 or model == "ttest",
-                         advice="variances differ: the Welch test or the Kruskal-Wallis check is safer"))
-        small = min(len(g) for g in groups)
-        rows.append(_row(f"Smallest group size: {small}", small, None, ok=small >= 20,
-                         advice="a small group makes the test fragile: interpret with care"))
+        if model != "ttest":   # the Welch t-test does not assume equal spread
+            lev, p = _st.levene(*groups, center="median")
+            rows.append(_row("Equal variance across groups (Levene)", lev, p, ok=p >= 0.05,
+                             aid="group_variance" if model == "anova" else "similar_spread",
+                             advice="variances differ: the Welch test or the Kruskal-Wallis check is safer"))
         if model in ("ttest", "anova"):
-            rows += [_normality(g, f"{outcome} in a group") for g in groups[:4] if len(g) < 100]
+            rows += [_normality(g, f"{outcome} in group {name}", aid="group_normality")
+                     for name, g in list(df.groupby(predictors[0])[outcome])[:8]]
+        small = min(len(g) for g in groups)
+        rows.append(_row(f"Smallest group size: {small}", small, None, ok=small >= 20, aid="group_size",
+                         advice="a small group makes the test fragile: interpret with care"))
     elif model == "chisq":
         tab = _pd.crosstab(df[predictors[0]], df[outcome])
         exp = _st.contingency.expected_freq(tab)
         share = float((exp < 5).mean())
-        rows.append(_row("Expected counts below 5", share * 100, None, ok=share <= 0.2,
+        rows.append(_row("Cells with expected counts below 5 (%)", share * 100, None, ok=share <= 0.2, aid="expected_counts",
                          advice="too many small cells: combine categories or use Fisher's exact test"))
-    elif model in ("correlation", "spearman"):
+    elif model == "correlation":
+        x, y = df[predictors[0]].astype(float), df[outcome].astype(float)
+        xc = x - x.mean()
+        q = _sm_ols(y, _np.column_stack([_np.ones(len(x)), xc, xc ** 2]))
+        rows.append(_row("Linearity (squared term in a regression of one on the other)", q.tvalues[2], q.pvalues[2],
+                         ok=q.pvalues[2] >= 0.05, aid="linearity",
+                         advice="the relationship is curved: the correlation understates or misdescribes it"))
         for v in (predictors[0], outcome):
             sk = float(df[v].skew())
-            rows.append(_row(f"Skewness of {v}", sk, None, ok=abs(sk) < 2 or model == "spearman",
+            rows.append(_row(f"Skewness of {v}", sk, None, ok=abs(sk) < 2, aid="no_skew",
                              advice="strongly skewed: the Spearman correlation is safer"))
+        cooks = _sm_ols(y, _np.column_stack([_np.ones(len(x)), x])).get_influence().cooks_distance[0]
+        rows.append(_row(f"Influential cases (largest Cook's distance; {int((cooks > 4 / len(cooks)).sum())} above 4/n)",
+                         float(_np.max(cooks)), None, ok=_np.max(cooks) < 1, aid="influence",
+                         advice="a few cases drive the correlation: see the check without extreme values"))
     elif model == "paired_ttest":
-        rows.append(_normality(df[second] - df[outcome], "the paired differences"))
+        rows.append(_normality(df[second] - df[outcome], "the paired differences", aid="diff_normality"))
     elif model == "mixed" and fit is not None:
-        rows.append(_normality(fit.resid, "residuals"))
+        e, f = _np.asarray(fit.resid, dtype=float), _np.asarray(fit.fittedvalues, dtype=float)
+        rows.append(_normality(e, "residuals"))
+        lm, p = _lm_test(e, _np.column_stack([_np.ones(len(f)), f]))
+        rows.append(_row("Equal variance of residuals (Breusch-Pagan on the fitted values)", lm, p, ok=p >= 0.05,
+                         aid="equal_variance", advice="unequal variance: interpret the intervals with care"))
+        re = [float(_np.asarray(v)[0]) for v in fit.random_effects.values()]
+        if len(re) >= 8:
+            rows.append(_normality(re, f"the {cluster} group effects", aid="re_normality"))
         icc = float(fit.cov_re.iloc[0, 0] / (fit.cov_re.iloc[0, 0] + fit.scale))
         rows.append(_row(f"Share of variance between {cluster} groups (ICC)", icc, None, ok=True))
     elif model == "process":
+        for t, X in (res.get("design") or {}).items():
+            if (res.get("fam") or {}).get(t):
+                continue   # the yes/no outcome: no errors to check
+            yv = _np.asarray(res["yvec"][t], dtype=float)
+            e = yv - X @ _np.linalg.lstsq(X, yv, rcond=None)[0]
+            lm, p = _lm_test(e, X)
+            rows.append(_row(f"Equal variance of errors, {t} regression (Breusch-Pagan)", lm, p, ok=p >= 0.05,
+                             aid="eq_equal_variance", advice="unequal variance in this regression: read the HC3 check"))
+            rows.append(_normality(e, f"the errors of the {t} regression", aid="eq_normality"))
         b, f = res.get("draws", 0), res.get("failed", 0)
         if b or f:
-            rows.append(_row(f"Bootstrap resamples: {b} used, {f} failed", b, None, ok=f <= 0.05 * max(b + f, 1),
+            rows.append(_row(f"Bootstrap resamples: {b} used, {f} failed", b, None, ok=f <= 0.05 * max(b + f, 1), aid="bootstrap",
                              advice="many resamples failed (small groups or a yes/no outcome that is almost always the same): interpret with care"))
-        rows.append(_row(f"Cases used: {res.get('n')}", res.get("n"), None, ok=(res.get("n") or 0) >= 100,
+        rows.append(_row(f"Cases used: {res.get('n')}", res.get("n"), None, ok=(res.get("n") or 0) >= 100, aid="sample_size",
                          advice="a small sample makes bootstrap intervals of indirect effects unstable"))
-    elif model == "ordinal":
-        rows.append(_row("Proportional odds", ok=True, advice=""))
-        rows[-1]["result"] = "Not tested"
     if not rows:
-        rows.append({"check": "No standard checks for this model", "result": "Not tested", "advice": ""})
+        rows.append({"assumption": "", "check": "No standard checks for this model", "result": "Not tested", "advice": ""})
     save_table(_pd.DataFrame(rows), f"{key}_checks")
+
+
+def _sm_ols(y, X):
+    import statsmodels.api as _sm
+    return _sm.OLS(_np.asarray(y, dtype=float), _np.asarray(X, dtype=float)).fit()
 
 
 # ---------- descriptive: what happened? ----------

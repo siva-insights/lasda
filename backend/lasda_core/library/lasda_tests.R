@@ -150,7 +150,7 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   est <- unname(stats::coef(fit)[key]); se <- sqrt(stats::vcov(fit)[key, key])
   res <- list(estimate = est, std_error = se, statistic = est / se, p_value = 2 * stats::pnorm(-abs(est / se)),
               ci_lower = est - 1.96 * se, ci_upper = est + 1.96 * se, n = nrow(df), effect_size = exp(est),
-              effect_size_name = "proportional odds ratio", term = key)
+              effect_size_name = "proportional odds ratio", term = key, fit = fit)
   .lasda_overall(res, stats::coef(fit), stats::vcov(fit), keys, df, predictors[1])
 }
 
@@ -166,7 +166,7 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   res <- list(estimate = est, std_error = se, statistic = tt[key, "t-value"], p_value = tt[key, "p-value"], df = dfk,
               ci_lower = est - stats::qt(0.975, dfk) * se, ci_upper = est + stats::qt(0.975, dfk) * se, n = nrow(df),
               effect_size_name = paste("random intercept for", cluster), term = key,
-              table = data.frame(term = rownames(tt), tt, check.names = FALSE, row.names = NULL))
+              table = data.frame(term = rownames(tt), tt, check.names = FALSE, row.names = NULL), fit = fit)
   .lasda_overall(res, nlme::fixef(fit), stats::vcov(fit), keys, df, predictors[1], dfk)
 }
 
@@ -575,7 +575,8 @@ PROCESS_MODELS <- list(
   eff <- do.call(rbind, rows); rownames(eff) <- NULL
   label <- if (!is.null(S$model)) paste("PROCESS model", S$model) else "Mediation and moderation model (own paths)"
   res <- list(n = n, table = coef_table, effects = eff, failed = failed, draws = if (is.null(draws)) 0 else nrow(draws),
-              model_number = S$model, spec = S, logit = logit, eqs = eqs, B = B0, covs = covs, probes = probes, mcols = mcols)
+              model_number = S$model, spec = S, logit = logit, eqs = eqs, B = B0, covs = covs, probes = probes, mcols = mcols,
+              design = design, yvec = cols[names(eqs)], fam = fam)
   fmt <- function(v) if (is.na(v)) "NA" else sprintf("%.4g", v)
   ptxt <- function(p) if (is.na(p)) "NA" else if (p < 0.001) "< 0.001" else sprintf("= %.3f", p)
   if (!length(meds)) {
@@ -820,93 +821,181 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
 
 # ---------- model checks (assumptions), saved as "<id>_checks" ----------
 
-.lasda_row <- function(check, statistic = NA, p = NA, ok = TRUE, advice = "")
-  data.frame(check = check, statistic = round(as.numeric(statistic), 4), p_value = as.numeric(p),
+.lasda_row <- function(check, statistic = NA, p = NA, ok = TRUE, advice = "", aid = "")
+  data.frame(assumption = aid, check = check, statistic = round(as.numeric(statistic), 4), p_value = as.numeric(p),
              result = if (ok) "OK" else "Check", advice = if (ok) "" else advice, stringsAsFactors = FALSE)
-.lasda_normality <- function(x, what) {
-  x <- stats::na.omit(x)
-  if (length(x) < 8) return(.lasda_row(paste("Normality of", what)))
+.lasda_normality <- function(x, what, aid = "normality") {
+  x <- stats::na.omit(as.numeric(x))
+  if (length(x) < 8) return(.lasda_row(paste("Normality of", what, "(too few cases to test)"), aid = aid))
   sw <- stats::shapiro.test(if (length(x) > 5000) sample(x, 5000) else x)
   .lasda_row(paste0("Normality of ", what, " (Shapiro-Wilk)"), sw$statistic, sw$p.value, ok = sw$p.value >= 0.05 || length(x) >= 100,
-             advice = "not normal and the sample is small: rely on the nonparametric robustness check")
+             advice = "not normal and the sample is small: rely on the nonparametric robustness check", aid = aid)
 }
-.lasda_vif <- function(fit) {
-  X <- stats::model.matrix(fit)[, -1, drop = FALSE]
+.lasda_vif <- function(fit, X = stats::model.matrix(fit)) {
+  X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
   if (ncol(X) < 2) return(NULL)
   v <- vapply(seq_len(ncol(X)), function(j) 1 / (1 - summary(stats::lm(X[, j] ~ X[, -j]))$r.squared), 0)
   .lasda_row(paste0("Multicollinearity (largest VIF: ", colnames(X)[which.max(v)], ")"), max(v), NA, ok = max(v) < 5,
-             advice = "predictors overlap strongly: coefficients are unstable; consider dropping or combining predictors")
+             advice = "predictors overlap strongly: coefficients are unstable; consider dropping or combining predictors",
+             aid = "multicollinearity")
 }
+.lasda_lm_test <- function(e, X) {
+  # Breusch-Pagan (Koenker): n R^2 of e^2 on the design X (with a constant column)
+  u <- e^2; b <- qr.coef(qr(X), u); b[is.na(b)] <- 0
+  r2 <- 1 - sum((u - X %*% b)^2) / sum((u - mean(u))^2)
+  dfree <- max(qr(X)$rank - 1, 1)
+  c(length(u) * r2, stats::pchisq(length(u) * r2, dfree, lower.tail = FALSE))
+}
+.lasda_box_tidwell <- function(fit, names) {
+  # Linearity of the log-odds for number predictors: adds x*ln(x) (x shifted to start at 1) and compares the fits
+  X <- stats::model.matrix(fit); extra <- list()
+  for (v in intersect(names, colnames(X))) {
+    x <- X[, v]; if (min(x) <= 0) x <- x - min(x) + 1
+    extra[[v]] <- x * log(x)
+  }
+  if (!length(extra)) return(NULL)
+  big <- stats::glm.fit(cbind(X, do.call(cbind, extra)), fit$y, family = stats::binomial())
+  lr <- max(fit$deviance - big$deviance, 0)
+  c(lr, stats::pchisq(lr, length(extra), lower.tail = FALSE), length(extra))
+}
+.lasda_brant <- function(X, y) {
+  # Brant's Wald test of proportional odds: one binary logit per cut-point (y > j), slopes compared jointly
+  y <- as.integer(y); lv <- sort(unique(y)); J <- length(lv); K <- ncol(X); n <- nrow(X)
+  if (J < 3 || K < 1) return(NULL)
+  Xc <- cbind(1, X); betas <- list(); pis <- list()
+  for (j in seq_len(J - 1)) {
+    g <- stats::glm.fit(Xc, as.numeric(y > lv[j]), family = stats::binomial())
+    betas[[j]] <- g$coefficients[-1]; pis[[j]] <- as.vector(1 / (1 + exp(-(Xc %*% g$coefficients))))
+  }
+  inv <- lapply(pis, function(p) solve(crossprod(Xc, Xc * (p * (1 - p)))))
+  m <- J - 1; V <- matrix(0, m * K, m * K)
+  for (j in seq_len(m)) for (l in j:m) {
+    w <- pis[[l]] - pis[[j]] * pis[[l]]
+    C <- (inv[[j]] %*% crossprod(Xc, Xc * w) %*% inv[[l]])[-1, -1, drop = FALSE]
+    V[(j - 1) * K + 1:K, (l - 1) * K + 1:K] <- C
+    V[(l - 1) * K + 1:K, (j - 1) * K + 1:K] <- t(C)
+  }
+  D <- matrix(0, (m - 1) * K, m * K)
+  for (i in seq_len(m - 1)) { D[(i - 1) * K + 1:K, 1:K] <- diag(K); D[(i - 1) * K + 1:K, i * K + 1:K] <- -diag(K) }
+  d <- D %*% unlist(betas)
+  chi <- as.numeric(t(d) %*% solve(D %*% V %*% t(D), d)); dfree <- (m - 1) * K
+  c(chi, stats::pchisq(chi, dfree, lower.tail = FALSE), dfree)
+}
+.lasda_cooks_row <- function(ck, what = "result")
+  .lasda_row(paste0("Influential cases (largest Cook's distance; ", sum(ck > 4 / length(ck)), " above 4/n)"),
+             max(ck), NA, ok = max(ck) < 1, aid = "influence",
+             advice = paste0("a few cases drive the ", what, ": see the check without extreme values"))
 .lasda_checks <- function(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res) {
   rows <- list()
+  add <- function(r) if (!is.null(r)) rows[[length(rows) + 1]] <<- r
   fit <- res$fit
   if (model == "process") {
+    for (t in names(res$design)) {
+      if (isTRUE(res$fam[[t]])) next   # the yes/no outcome: no errors to check
+      X <- res$design[[t]]; yv <- res$yvec[[t]]
+      b <- qr.coef(qr(X), yv); b[is.na(b)] <- 0; e <- as.vector(yv - X %*% b)
+      bp <- .lasda_lm_test(e, X)
+      add(.lasda_row(paste0("Equal variance of errors, ", t, " regression (Breusch-Pagan)"), bp[1], bp[2], ok = bp[2] >= 0.05,
+                     aid = "eq_equal_variance", advice = "unequal variance in this regression: read the HC3 check"))
+      add(.lasda_normality(e, paste0("the errors of the ", t, " regression"), aid = "eq_normality"))
+    }
     b <- res$draws; f <- res$failed
-    if (b + f > 0) rows[[length(rows) + 1]] <- .lasda_row(sprintf("Bootstrap resamples: %d used, %d failed", b, f), b, NA, ok = f <= 0.05 * max(b + f, 1),
-      advice = "many resamples failed (small groups or a yes/no outcome that is almost always the same): interpret with care")
-    rows[[length(rows) + 1]] <- .lasda_row(paste("Cases used:", res$n), res$n, NA, ok = res$n >= 100,
-      advice = "a small sample makes bootstrap intervals of indirect effects unstable")
+    if (b + f > 0) add(.lasda_row(sprintf("Bootstrap resamples: %d used, %d failed", b, f), b, NA, ok = f <= 0.05 * max(b + f, 1),
+      aid = "bootstrap", advice = "many resamples failed (small groups or a yes/no outcome that is almost always the same): interpret with care"))
+    add(.lasda_row(paste("Cases used:", res$n), res$n, NA, ok = res$n >= 100, aid = "sample_size",
+      advice = "a small sample makes bootstrap intervals of indirect effects unstable"))
     return(do.call(rbind, rows))
   }
   df <- .lasda_clean(data, c(outcome, predictors, controls, moderator, mediator, cluster, second))
   if (model == "ols" && !is.null(fit)) {
-    e2 <- stats::residuals(fit)^2; X <- stats::model.matrix(fit)
-    aux <- stats::lm(e2 ~ X[, -1, drop = FALSE]); bp <- length(e2) * summary(aux)$r.squared
-    pbp <- stats::pchisq(bp, ncol(X) - 1, lower.tail = FALSE)
-    rows[[length(rows) + 1]] <- .lasda_row("Equal variance of residuals (Breusch-Pagan)", bp, pbp, ok = pbp >= 0.05,
-      advice = "unequal variance: trust the robust (HC3) standard errors in the robustness checks")
-    rows[[length(rows) + 1]] <- .lasda_normality(stats::residuals(fit), "residuals")
     fv <- stats::fitted(fit)
     reset <- tryCatch(stats::anova(fit, stats::update(fit, . ~ . + I(fv^2) + I(fv^3), data = cbind(df, fv = fv))), error = function(e) NULL)
-    if (!is.null(reset)) rows[[length(rows) + 1]] <- .lasda_row("Linearity (RESET)", reset$F[2], reset$`Pr(>F)`[2],
-      ok = reset$`Pr(>F)`[2] >= 0.05, advice = "the relationship may be curved: consider a squared term or a transformation")
-    ck <- stats::cooks.distance(fit)
-    rows[[length(rows) + 1]] <- .lasda_row(paste0("Influential cases (Cook's distance > 4/n: ", sum(ck > 4 / length(ck)), ")"),
-      max(ck), NA, ok = max(ck) < 1, advice = "a few cases drive the result: see the check without extreme values")
-    rows[[length(rows) + 1]] <- .lasda_vif(fit)
+    if (!is.null(reset)) add(.lasda_row("Linearity (RESET)", reset$F[2], reset$`Pr(>F)`[2], ok = reset$`Pr(>F)`[2] >= 0.05,
+      aid = "linearity", advice = "the relationship may be curved: consider a squared term or a transformation"))
+    bp <- .lasda_lm_test(stats::residuals(fit), stats::model.matrix(fit))
+    add(.lasda_row("Equal variance of residuals (Breusch-Pagan)", bp[1], bp[2], ok = bp[2] >= 0.05, aid = "equal_variance",
+      advice = "unequal variance: trust the robust (HC3) standard errors in the robustness checks"))
+    add(.lasda_normality(stats::residuals(fit), "residuals"))
+    add(.lasda_vif(fit))
+    add(.lasda_cooks_row(stats::cooks.distance(fit)))
   } else if (model %in% c("logit", "poisson", "negbin") && !is.null(fit)) {
-    rows[[length(rows) + 1]] <- .lasda_vif(fit)
+    if (model == "logit") {
+      nums <- Filter(function(v) v %in% names(df) && is.numeric(df[[v]]) && length(unique(df[[v]])) > 2, c(predictors, controls))
+      bt <- tryCatch(.lasda_box_tidwell(fit, nums), error = function(e) NULL)
+      if (!is.null(bt)) add(.lasda_row(sprintf("Linearity of the log-odds (Box-Tidwell, %d number predictor(s))", bt[3]), bt[1], bt[2],
+        ok = bt[2] >= 0.05, aid = "logit_linearity", advice = "a number predictor's effect on the log-odds is curved: consider a squared term"))
+    }
+    add(.lasda_vif(fit))
     if (model == "poisson") {
       ratio <- sum(stats::residuals(fit, type = "pearson")^2) / stats::df.residual(fit)
-      rows[[length(rows) + 1]] <- .lasda_row("Overdispersion (Pearson chi2 / df)", ratio, NA, ok = ratio < 1.5,
-        advice = "variance well above the mean: use negative binomial regression instead")
+      add(.lasda_row("Overdispersion (Pearson chi2 / df)", ratio, NA, ok = ratio < 1.5, aid = "dispersion",
+        advice = "variance well above the mean: use negative binomial regression instead"))
     }
     if (model == "logit") {
       pr <- stats::fitted(fit); y <- fit$y
-      g <- cut(pr, unique(stats::quantile(pr, seq(0, 1, 0.1))), include.lowest = TRUE)
+      big <- max(abs(stats::coef(fit)))
+      add(.lasda_row("Separation (largest coefficient)", big, NA, ok = big < 10, aid = "separation",
+        advice = "a predictor (almost) perfectly predicts the outcome: estimates are unreliable"))
+      rare <- min(sum(y), length(y) - sum(y)); k <- max(length(stats::coef(fit)) - 1, 1)
+      add(.lasda_row(sprintf("Cases of the rarer outcome per coefficient (%d for %d)", as.integer(rare), as.integer(k)), rare / k, NA,
+        ok = rare / k >= 10, aid = "events", advice = "too few cases of the rarer outcome for the number of predictors"))
+      g <- cut(pr, unique(stats::quantile(pr, seq(0, 1, 0.1), type = 7)), include.lowest = TRUE)
       o <- tapply(y, g, sum); e <- tapply(pr, g, sum); n <- tapply(y, g, length)
       hl <- sum((o - e)^2 / (e * (1 - e / n))); php <- stats::pchisq(hl, max(length(o) - 2, 1), lower.tail = FALSE)
-      rows[[length(rows) + 1]] <- .lasda_row("Model fit (Hosmer-Lemeshow)", hl, php, ok = php >= 0.05,
-        advice = "predicted probabilities do not match the observed rates: check for missing terms")
-      big <- max(abs(stats::coef(fit)))
-      rows[[length(rows) + 1]] <- .lasda_row("Separation (largest coefficient)", big, NA, ok = big < 10,
-        advice = "a predictor (almost) perfectly predicts the outcome: estimates are unreliable")
+      add(.lasda_row("Model fit (Hosmer-Lemeshow)", hl, php, ok = php >= 0.05, aid = "fit",
+        advice = "predicted probabilities do not match the observed rates: check for missing terms"))
     }
+  } else if (model == "ordinal" && !is.null(fit)) {
+    X <- stats::model.matrix(fit)[, -1, drop = FALSE]
+    add(.lasda_vif(fit, X))
+    b <- tryCatch(.lasda_brant(X, as.integer(fit$model[[1]])), error = function(e) NULL)
+    if (!is.null(b)) add(.lasda_row(sprintf("Proportional odds (Brant test, df = %d)", as.integer(b[3])), b[1], b[2], ok = b[2] >= 0.05,
+      aid = "proportional_odds", advice = "a predictor's effect differs between steps of the scale"))
   } else if (model %in% c("ttest", "mannwhitney", "anova", "kruskal")) {
     g <- factor(df[[predictors[1]]]); y <- df[[outcome]]
-    dev <- abs(y - stats::ave(y, g, FUN = stats::median))
-    lev <- summary(stats::aov(dev ~ g))[[1]]
-    rows[[length(rows) + 1]] <- .lasda_row("Equal variance across groups (Levene)", lev[1, "F value"], lev[1, "Pr(>F)"],
-      ok = lev[1, "Pr(>F)"] >= 0.05 || model == "ttest", advice = "variances differ: the Welch test or the Kruskal-Wallis check is safer")
+    if (model != "ttest") {   # the Welch t-test does not assume equal spread
+      dev <- abs(y - stats::ave(y, g, FUN = stats::median))
+      lev <- summary(stats::aov(dev ~ g))[[1]]
+      add(.lasda_row("Equal variance across groups (Levene)", lev[1, "F value"], lev[1, "Pr(>F)"], ok = lev[1, "Pr(>F)"] >= 0.05,
+        aid = if (model == "anova") "group_variance" else "similar_spread",
+        advice = "variances differ: the Welch test or the Kruskal-Wallis check is safer"))
+    }
+    if (model %in% c("ttest", "anova"))
+      for (lvl in utils::head(levels(g), 8)) add(.lasda_normality(y[g == lvl], paste0(outcome, " in group ", lvl), aid = "group_normality"))
     small <- min(table(g))
-    rows[[length(rows) + 1]] <- .lasda_row(paste("Smallest group size:", small), small, NA, ok = small >= 20,
-      advice = "a small group makes the test fragile: interpret with care")
+    add(.lasda_row(paste("Smallest group size:", small), small, NA, ok = small >= 20, aid = "group_size",
+      advice = "a small group makes the test fragile: interpret with care"))
   } else if (model == "chisq") {
     tab <- table(df[[predictors[1]]], df[[outcome]])
     ex <- suppressWarnings(stats::chisq.test(tab))$expected
-    rows[[length(rows) + 1]] <- .lasda_row("Expected counts below 5", mean(ex < 5) * 100, NA, ok = mean(ex < 5) <= 0.2,
-      advice = "too many small cells: combine categories or use Fisher's exact test")
-  } else if (model %in% c("correlation", "spearman")) {
+    add(.lasda_row("Cells with expected counts below 5 (%)", mean(ex < 5) * 100, NA, ok = mean(ex < 5) <= 0.2, aid = "expected_counts",
+      advice = "too many small cells: combine categories or use Fisher's exact test"))
+  } else if (model == "correlation") {
+    x <- as.numeric(df[[predictors[1]]]); y <- as.numeric(df[[outcome]]); xc <- x - mean(x)
+    q <- summary(stats::lm(y ~ xc + I(xc^2)))$coefficients
+    add(.lasda_row("Linearity (squared term in a regression of one on the other)", q[3, 3], q[3, 4], ok = q[3, 4] >= 0.05,
+      aid = "linearity", advice = "the relationship is curved: the correlation understates or misdescribes it"))
     for (v in c(predictors[1], outcome)) {
-      x <- df[[v]]; sk <- mean((x - mean(x))^3) / stats::sd(x)^3
-      rows[[length(rows) + 1]] <- .lasda_row(paste("Skewness of", v), sk, NA, ok = abs(sk) < 2 || model == "spearman",
-        advice = "strongly skewed: the Spearman correlation is safer")
+      z <- as.numeric(df[[v]]); m <- length(z)
+      sk <- m * sqrt(m - 1) / (m - 2) * sum((z - mean(z))^3) / sum((z - mean(z))^2)^1.5   # the adjusted skewness pandas reports
+      add(.lasda_row(paste("Skewness of", v), sk, NA, ok = abs(sk) < 2, aid = "no_skew",
+        advice = "strongly skewed: the Spearman correlation is safer"))
     }
+    add(.lasda_cooks_row(stats::cooks.distance(stats::lm(y ~ x)), "correlation"))
   } else if (model == "paired_ttest") {
-    rows[[length(rows) + 1]] <- .lasda_normality(df[[second]] - df[[outcome]], "the paired differences")
+    add(.lasda_normality(df[[second]] - df[[outcome]], "the paired differences", aid = "diff_normality"))
+  } else if (model == "mixed" && !is.null(fit)) {
+    e <- as.vector(stats::residuals(fit)); f <- as.vector(stats::fitted(fit))
+    add(.lasda_normality(e, "residuals"))
+    bp <- .lasda_lm_test(e, cbind(1, f))
+    add(.lasda_row("Equal variance of residuals (Breusch-Pagan on the fitted values)", bp[1], bp[2], ok = bp[2] >= 0.05,
+      aid = "equal_variance", advice = "unequal variance: interpret the intervals with care"))
+    re <- nlme::ranef(fit)[, 1]
+    if (length(re) >= 8) add(.lasda_normality(re, paste0("the ", cluster, " group effects"), aid = "re_normality"))
+    vc <- as.numeric(nlme::VarCorr(fit)[, "Variance"])
+    add(.lasda_row(paste0("Share of variance between ", cluster, " groups (ICC)"), vc[1] / sum(vc), NA, ok = TRUE))
   }
-  rows <- Filter(Negate(is.null), rows)
-  if (!length(rows)) return(data.frame(check = "No standard checks for this model", result = "Not tested", advice = ""))
+  if (!length(rows)) return(data.frame(assumption = "", check = "No standard checks for this model", result = "Not tested", advice = ""))
   do.call(rbind, rows)
 }
 
