@@ -621,3 +621,6 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Walkthrough (students.csv, qwen2.5-coder:7b, 47 s plan): H2 CS vs other majors -> one_vs_rest; H5 diminishing -> squared,
   direction negative; sleep_hours copied into H2/H5 removed; H3 binary mediation flagged (custom). Binary-outcome mediation and
   survey weights / imputation are still not built.
+- Found by the new CI smoke test (2026-12-27): the Windows helper (a windowed exe, no console) never opened its port:
+  sys.stdout/sys.stderr are None there and uvicorn's logging setup failed ("Unable to configure formatter 'default'"), so
+  the page could not connect. Fixed at the top of app.py (they go to os.devnull); tests/test_windowed.py. The Mac app was fine.

@@ -10,12 +10,18 @@ import uuid
 import webbrowser
 from pathlib import Path
 
-import requests
+# A windowed app (the Windows build) has no console: sys.stdout and sys.stderr are None, and the web server's logging
+# fails to start ("Unable to configure formatter 'default'"), so the page could never connect. Give them a place to go.
+for _stream in ("stdout", "stderr"):
+    if getattr(sys, _stream) is None:
+        setattr(sys, _stream, open(os.devnull, "w", encoding="utf-8"))
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response
-from pydantic import BaseModel
+import requests  # noqa: E402
+
+from fastapi import Depends, FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, Response  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
 
 from lasda_core import analysis_info, ask, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, wording
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
