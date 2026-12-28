@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled'
+    # only the first attempt starts a retry loop (a re-run finishing must not start another one)
+    if: (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') && github.event.workflow_run.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -23,7 +24,12 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           REPO: ${{ github.repository }}
         run: |
+          latest() { gh run list --workflow build.yml --branch main --limit 1 --json databaseId --jq '.[0].databaseId' --repo "$REPO"; }
           for try in 1 2 3 4; do
+            if [ "$(latest)" != "$RUN" ]; then   # a newer build exists: an old one must never be released after it
+              echo "A newer build exists; not re-running this older one."
+              exit 0
+            fi
             mac=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.name == "build-mac") | .conclusion')
             rest=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.name == "test" or .name == "build-windows") | .conclusion == "success"] | all')
             if [ "$mac" != "cancelled" ] || [ "$rest" != "true" ]; then
@@ -32,6 +38,7 @@ jobs:
             fi
             echo "GitHub had no Mac runner. Waiting 20 minutes, then try $try of 4."
             sleep 1200
+            [ "$(latest)" = "$RUN" ] || { echo "A newer build started while waiting; stopping."; exit 0; }
             gh run rerun "$RUN" --failed --repo "$REPO"
             sleep 90
             while [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .status)" != "completed" ]; do sleep 60; done
