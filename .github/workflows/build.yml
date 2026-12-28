@@ -65,16 +65,20 @@ jobs:
       - name: Smoke test (the built exe starts, has this API level and serves the page)
         shell: pwsh
         run: |
-          Start-Process -FilePath "backend\dist\LASDA-Helper.exe" -ArgumentList "--no-gui"
-          $h = $null
-          for ($i = 0; $i -lt 90; $i++) { try { $h = Invoke-RestMethod http://127.0.0.1:8765/health; break } catch { Start-Sleep 2 } }
-          if (-not $h) { throw "the helper did not start" }
+          function Fail($why) { Write-Output "::error title=Windows smoke test::$why"; exit 1 }
+          $p = Start-Process -FilePath "backend\dist\LASDA-Helper.exe" -ArgumentList "--no-gui" -PassThru
+          $h = $null; $last = ""
+          for ($i = 0; $i -lt 150; $i++) {
+            try { $h = Invoke-RestMethod -TimeoutSec 5 http://127.0.0.1:8765/health; break }
+            catch { $last = $_.Exception.Message; if ($p.HasExited) { Fail "the exe exited with code $($p.ExitCode) before answering" }; Start-Sleep 2 }
+          }
+          if (-not $h) { Fail "no answer on port 8765 after 5 minutes (last error: $last; still running: $(-not $p.HasExited))" }
           $want = [int]((Select-String -Path backend\lasda_core\config.py -Pattern '^API_LEVEL = (\d+)').Matches[0].Groups[1].Value)
           Write-Output "api $($h.api), version $($h.version), commit $($h.build_commit)"
-          if ($h.api -ne $want) { throw "wrong API level: $($h.api), expected $want" }
-          $page = Invoke-WebRequest http://127.0.0.1:8765/ -UseBasicParsing
-          if ($page.Content -notmatch 'id="dataChecks"') { throw "the page is not served" }
-          Stop-Process -Name "LASDA-Helper" -Force -ErrorAction SilentlyContinue
+          if ($h.api -ne $want) { Fail "wrong API level: $($h.api), expected $want" }
+          try { $page = Invoke-WebRequest -TimeoutSec 20 http://127.0.0.1:8765/ -UseBasicParsing } catch { Fail "the page did not load: $($_.Exception.Message)" }
+          if ($page.Content -notmatch 'id="dataChecks"') { Fail "the page served is not this version (length $($page.Content.Length))" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: windows-build
