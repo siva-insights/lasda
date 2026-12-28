@@ -98,6 +98,15 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    you like, then **Fix this error** on a part that stopped repairs only the line that failed, and **Fix this part** changes a working part in your own words (**Tries per error**, in 4.6 and 5.6, sets how often the model may try); **Apply the code & produce results**: every table and figure, `results.json` (an index of every
    analysis with its key numbers, tables, figures and checks), `results_summary.csv` and `results.xlsx`. Each test says
    how many rows it used ("308 of 320") and, in the report, why the others were left out (missing values per variable).
+   **Mediation and moderation:** say it in the hypothesis ("works through trust", "stronger for women", "through trust and
+   then loyalty") or name a model ("PROCESS model 7"). LASDA runs every current PROCESS model (Hayes: 1-22, 28, 29, 58-73, 75,
+   76, 80-92) and paths of your own: any number of mediators in parallel or in series, up to two moderators on any path (and
+   interacting), a predictor or moderator with several groups, and a yes/no outcome (logistic). It reports the indirect effects
+   with 5,000-sample bootstrap intervals (decided on the interval), the index of moderated mediation, the effect at low,
+   middle and high values of a moderator and the Johnson-Neyman values, in Python and R with the same numbers (checked
+   against pyprocessmacro). Each hypothesis's details show the mediators, how they are linked and the paths each moderator
+   changes (a: predictor to mediator, b: mediator to outcome, c: direct effect, d: mediator to mediator); LASDA names the
+   PROCESS model they make. SPSS users get the matching PROCESS macro line.
    **Prescriptive** items take levers (numbers you can change), controls (other causes of the outcome), what-if
    scenarios (`price -10%`, `staff +2`, `budget =3`) and optionally a budget with costs per unit and allowed changes.
    LASDA fits a regression, predicts every case under each scenario (bootstrap 95% CIs), spends the budget where it

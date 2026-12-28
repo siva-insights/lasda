@@ -125,6 +125,7 @@ Test and warm-up calls use the least. After a page reload, the page offers
 | `lasda_core/texts.py` | Text analysis: when it is asked for, the column, method and themes |
 | `lasda_core/packages.py` | Extra packages: found in the code, downloaded before it runs |
 | `lasda_core/selection.py` | Rules that choose the statistical model for each hypothesis from the data (and read its options: squared terms, reference group, one group vs the rest) |
+| `lasda_core/process_models.py` | Mediation and moderation in the plan: the structure of a hypothesis (mediators, links, the paths W and Z change) and Hayes' PROCESS model number; the library (`_process` in lasda_tests.py and .R) runs it with its own copy of the table |
 | `lasda_core/wording.py` | Checks that each planned test answers what its hypothesis says (curved effects, one group vs the rest, a named reference group, controls kept per hypothesis); puts clear cases right when the plan is drafted and lists them, warns about the rest |
 | `lasda_core/library/lasda_tests.py` and `.R` | LASDA's tested statistics library (tests, describe, explore, predict, forecast, prescribe), the same in Python and R |
 | `lasda_core/dashboard.py` | Step 7: dashboard plan, checks, dashboard.py, build |

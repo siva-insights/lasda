@@ -624,3 +624,24 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Found by the new CI smoke test (2026-12-27): the Windows helper (a windowed exe, no console) never opened its port:
   sys.stdout/sys.stderr are None there and uvicorn's logging setup failed ("Unable to configure formatter 'default'"), so
   the page could not connect. Fixed at the top of app.py (they go to os.devnull); tests/test_windowed.py. The Mac app was fine.
+
+## Mediation, moderation and all PROCESS models (2026-12-27, Siva: "add mediation moderation and all possible process models")
+- One engine, `_process` in library/lasda_tests.py and .R (same numbers in both, to 1e-14): any number of mediators (parallel,
+  serial, into the last, from the first, two chains or own links), up to two moderators W and Z on any path (a, a1, b, bk, c,
+  d or "X->M2"), W x Z three-way, X/W/Z/covariates as numbers, yes/no or several groups, yes/no outcome (logistic). Effects:
+  indirect (each route, total), conditional at the 16th/50th/84th percentiles (or chosen values), index of moderated mediation
+  (when linear in the moderator), high-minus-low contrast otherwise, direct/conditional effects with analytic SEs, Johnson-Neyman.
+  5,000 percentile bootstrap resamples (0.4 s; 1.2 s with a yes/no outcome).
+- Hayes' numbers: every model of PROCESS 3+ (1-22, 28, 29, 58-73, 75, 76, 80-92); structures taken from pyprocessmacro (MIT)
+  and, for 80-92, the Sheffield figureitout Mplus pages (Hayes 2018 Appendix A not seen). Retired models (23-27, 30-57, 74)
+  are not offered. Point estimates match pyprocessmacro to 6 decimals (models 1, 3, 4, 6, 7, 14, 21, 58, 59, 75).
+- Plan: mediators, mediator_order, moderator2, moderator_paths, moderator2_paths, moderators_interact, process_model (only if
+  the researcher names one; it then decides the paths). `process_models.py` (page-side copy of the table, tested equal) names
+  the model; selection: mediation -> process (count outcome too, OLS as PROCESS); moderation of a continuous or yes/no outcome
+  -> process model 1-3; counts with a moderator keep Poisson / negative binomial. Card: "Mediation and moderation details"
+  (API 48). SPSS: the PROCESS macro line. Decisions on the bootstrap CI (decide, report rule, section check, robustness).
+- Found on the way: in students.csv passed = exam_score >= 60, so mediation through exam_score has no logistic estimate.
+  The library now says "Cannot be tested: passed is perfectly predicted by exam_score ..." and LASDA does NOT let the code model
+  write another test in its place (before: it tested only study hours -> exam score and reported the mediation as Supported).
+- Walkthrough (qwen2.5-coder:7b, 50 s plan, 7.5 s code): H1 binary-outcome mediation 0.39 [0.30, 0.51]; H2 CS vs the rest
+  (model 1); H3 moderation by study hours (model 1); H4 "PROCESS model 7" -> model 7 with gender on path a.

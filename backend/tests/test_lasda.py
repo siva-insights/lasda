@@ -318,14 +318,15 @@ def test_model_rules():
     assert pick(dependent_variable="spend", independent_variables=["gender"]) == "ttest"
     assert pick(dependent_variable="spend", independent_variables=["region"]) == "anova"
     assert pick(dependent_variable="spend", independent_variables=["trust"], controls=["gender"]) == "ols"
-    assert pick(dependent_variable="spend", independent_variables=["trust"], moderator="gender") == "ols"
+    assert pick(dependent_variable="spend", independent_variables=["trust"], moderator="gender") == "process"   # PROCESS model 1
+    assert pick(dependent_variable="visits", independent_variables=["trust"], moderator="gender") == "negbin"   # a count keeps its model
     assert pick(dependent_variable="satisfaction", independent_variables=["trust"]) == "ols"      # 7-point scale
     assert pick(dependent_variable="rating3", independent_variables=["trust"]) == "ordinal"       # 3-point scale
     assert pick(dependent_variable="bought", independent_variables=["trust"]) == "logit"
     assert pick(dependent_variable="bought", independent_variables=["gender"]) == "chisq"
     assert pick(dependent_variable="visits", independent_variables=["trust"]) == "negbin"
     assert pick(dependent_variable="spend", independent_variables=["trust"], cluster_variable="school_id") == "mixed"
-    assert pick(dependent_variable="spend", independent_variables=["trust"], mediator="satisfaction") == "mediation"
+    assert pick(dependent_variable="spend", independent_variables=["trust"], mediator="satisfaction") == "process"   # PROCESS model 4
     assert pick(dependent_variable="ghost", independent_variables=["trust"]) == "custom"
     plan = {"hypotheses": [{"id": "H1", "dependent_variable": "bought", "independent_variables": ["trust"], "controls": [],
                             "test": "OLS regression", "rationale": "simple"}]}

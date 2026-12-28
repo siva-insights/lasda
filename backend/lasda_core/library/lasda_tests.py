@@ -20,6 +20,7 @@ LASDA_MODELS = {
     "paired_ttest": "Paired t-test", "anova": "One-way ANOVA", "chisq": "Chi-square test of independence",
     "correlation": "Pearson correlation", "spearman": "Spearman correlation", "mannwhitney": "Mann-Whitney U test",
     "kruskal": "Kruskal-Wallis test", "mixed": "Linear mixed model", "mediation": "Mediation analysis",
+    "process": "Mediation and moderation (PROCESS)",
 }
 
 
@@ -371,40 +372,560 @@ def _corr(df, x, y, method="pearson"):
             "df": float(len(df) - 2), "effect_size": float(r), "effect_size_name": "r" if method == "pearson" else "rho"}
 
 
-def _mediation(df, outcome, x, m, controls, n_boot=1000):
-    ctrl = "".join(f" + {_term(df, c)}" for c in controls)
-    fa = _smf.ols(f"{m} ~ {_term(df, x)}{ctrl}", df).fit()
-    fb = _smf.ols(f"{outcome} ~ {m} + {_term(df, x)}{ctrl}", df).fit()
-    fc = _smf.ols(f"{outcome} ~ {_term(df, x)}{ctrl}", df).fit()
-    ka, kb = _key_param(fa.params, x), m
-    a, b, sa, sb = fa.params[ka], fb.params[kb], fa.bse[ka], fb.bse[kb]
-    ind = a * b
-    rng = _np.random.default_rng(globals().get("SEED", 42))
-    boots = []
-    for _ in range(n_boot):
-        s = df.iloc[rng.integers(0, len(df), len(df))]
-        try:
-            boots.append(_smf.ols(f"{m} ~ {_term(s, x)}{ctrl}", s).fit().params[ka] *
-                         _smf.ols(f"{outcome} ~ {m} + {_term(s, x)}{ctrl}", s).fit().params[kb])
-        except Exception:
+# ---------- PROCESS: mediation, moderation and moderated mediation (Hayes' models) ----------
+# One engine for every model: any number of mediators (parallel, serial or both), up to two moderators (W, Z) on any
+# path, W and Z interacting or not; X, W, Z and the covariates may be numbers, yes/no or several groups. The outcome
+# is continuous (OLS) or yes/no (logistic), mediators are numeric (OLS), as in PROCESS. Indirect effects are products
+# of the path coefficients, conditional on W and Z where they moderate a path, with percentile bootstrap CIs.
+# Path codes: a = X -> every mediator, a1 = X -> the first, b = every mediator -> Y, bk = the last -> Y, c = X -> Y
+# (direct), d = every mediator -> mediator link; or one path by name, e.g. "X->M2", "M1->M2", "satisfaction->loyalty".
+
+# Hayes' numbered models (PROCESS 3 and later): mediators, W paths, Z paths, paths where W and Z interact
+PROCESS_MODELS = {
+    1: ("none", "c", "", ""), 2: ("none", "c", "c", ""), 3: ("none", "c", "c", "c"),
+    4: ("parallel", "", "", ""), 5: ("parallel", "c", "", ""), 6: ("serial", "", "", ""),
+    7: ("parallel", "a", "", ""), 8: ("parallel", "a c", "", ""), 9: ("parallel", "a", "a", ""),
+    10: ("parallel", "a c", "a c", ""), 11: ("parallel", "a", "a", "a"), 12: ("parallel", "a c", "a c", "a c"),
+    13: ("parallel", "a c", "a", "a"), 14: ("parallel", "b", "", ""), 15: ("parallel", "b c", "", ""),
+    16: ("parallel", "b", "b", ""), 17: ("parallel", "b c", "b c", ""), 18: ("parallel", "b", "b", "b"),
+    19: ("parallel", "b c", "b c", "b c"), 20: ("parallel", "b c", "b", "b"), 21: ("parallel", "a", "b", ""),
+    22: ("parallel", "a c", "b", ""), 28: ("parallel", "a", "b c", ""), 29: ("parallel", "a c", "b c", ""),
+    58: ("parallel", "a b", "", ""), 59: ("parallel", "a b c", "", ""), 60: ("parallel", "a b", "a", ""),
+    61: ("parallel", "a b c", "a", ""), 62: ("parallel", "a b", "a c", ""), 63: ("parallel", "a b c", "a c", ""),
+    64: ("parallel", "a b", "b", ""), 65: ("parallel", "a b c", "b", ""), 66: ("parallel", "a b", "b c", ""),
+    67: ("parallel", "a b c", "b c", ""), 68: ("parallel", "a b", "a", "a"), 69: ("parallel", "a b c", "a c", "a c"),
+    70: ("parallel", "a b", "b", "b"), 71: ("parallel", "a b c", "b c", "b c"), 72: ("parallel", "a b", "a b", "a b"),
+    73: ("parallel", "a b c", "a b c", "a b c"), 75: ("parallel", "a b", "a b", ""), 76: ("parallel", "a b c", "a b c", ""),
+    80: ("into_last", "", "", ""), 81: ("from_first", "", "", ""), 82: ("two_chains", "", "", ""),
+    83: ("serial", "a1", "", ""), 84: ("serial", "a", "", ""), 85: ("serial", "a c", "", ""),
+    86: ("serial", "a1 c", "", ""), 87: ("serial", "bk", "", ""), 88: ("serial", "b", "", ""),
+    89: ("serial", "b c", "", ""), 90: ("serial", "bk c", "", ""), 91: ("serial", "d", "", ""),
+    92: ("serial", "a b c d", "", ""),
+}
+
+
+def _p_links(order, meds):
+    """Mediator -> mediator links of an arrangement."""
+    k = len(meds)
+    if order == "serial":
+        return [(meds[i], meds[j]) for i in range(k) for j in range(i + 1, k)]
+    if order == "into_last":
+        return [(m, meds[-1]) for m in meds[:-1]]
+    if order == "from_first":
+        return [(meds[0], m) for m in meds[1:]]
+    if order == "two_chains" and k == 4:
+        return [(meds[0], meds[2]), (meds[1], meds[3])]
+    return []
+
+
+def _p_paths(codes, x, y, meds, links):
+    """Path codes (see above) -> a set of (from, to) pairs."""
+    names = {"X": x, "Y": y, **{f"M{i + 1}": m for i, m in enumerate(meds)}}
+    out = set()
+    for code in (codes.replace(",", " ").split() if isinstance(codes, str) else list(codes or [])):
+        c = str(code).strip()
+        if not c:
             continue
-    lo, hi = _np.percentile(boots, [2.5, 97.5])
-    z = ind / _np.sqrt(b ** 2 * sa ** 2 + a ** 2 * sb ** 2)
-    table = _pd.DataFrame({"path": ["a: x -> mediator", "b: mediator -> outcome", "c': direct effect", "c: total effect",
-                                    "indirect effect (a*b)"],
-                           "estimate": [a, b, fb.params[_key_param(fb.params, x)], fc.params[_key_param(fc.params, x)], ind]}).round(6)
-    return {"estimate": float(ind), "std_error": float(_np.std(boots)), "statistic": float(z),
-            "p_value": float(2 * _st.norm.sf(abs(z))), "ci_lower": float(lo), "ci_upper": float(hi), "n": int(len(df)),
-            "effect_size": float(ind / fc.params[_key_param(fc.params, x)]) if fc.params[_key_param(fc.params, x)] else _np.nan,
-            "effect_size_name": "proportion mediated",
-            "note": f"indirect effect of {x} through {m}; percentile bootstrap CI ({len(boots)} resamples), Sobel p",
-            "table": table}
+        low = c.lower().replace(" ", "")
+        if low in ("a", "x->m"):
+            out |= {(x, m) for m in meds}
+        elif low == "a1":
+            out |= {(x, meds[0])} if meds else set()
+        elif low in ("b", "m->y"):
+            out |= {(m, y) for m in meds}
+        elif low == "bk":
+            out |= {(meds[-1], y)} if meds else set()
+        elif low in ("c", "x->y"):
+            out.add((x, y))
+        elif low in ("d", "m->m"):
+            out |= set(links)
+        elif "->" in c:
+            f, t = [names.get(s.strip(), names.get(s.strip().upper(), s.strip())) for s in c.split("->", 1)]
+            out.add((f, t))
+        else:
+            raise ValueError(f"Unknown path \"{c}\": use a, a1, b, bk, c, d or a path such as X->M1")
+    return out
+
+
+def _p_spec(spec, x, y):
+    """The full structure of one hypothesis: mediators, links, the paths W and Z moderate, Hayes' model number."""
+    spec = dict(spec or {})
+    meds = [m for m in spec.get("mediators") or [] if m]
+    n = spec.get("model")
+    if n:
+        n = int(n)
+        if n not in PROCESS_MODELS:
+            raise ValueError(f"PROCESS model {n} is not one of the models LASDA runs: {', '.join(map(str, PROCESS_MODELS))}")
+        order, wp, zp, tp = PROCESS_MODELS[n]
+        if order == "none" and meds:
+            raise ValueError(f"PROCESS model {n} has no mediator")
+        if order != "none" and not meds:
+            raise ValueError(f"PROCESS model {n} needs at least one mediator")
+        links = _p_links(order, meds)
+    else:
+        links = [tuple(l) for l in spec.get("links") or []] or _p_links(spec.get("order", "parallel"), meds)
+        wp, zp = spec.get("W_paths") or "", spec.get("Z_paths") or ""
+        tp = (wp if spec.get("three_way") else "")
+        if spec.get("W") and not wp:
+            wp = "c" if not meds else "a"
+    w, z = spec.get("W"), spec.get("Z")
+    if n and wp and not w:
+        raise ValueError(f"PROCESS model {n} needs a moderator (W)")
+    if n and zp and not z:
+        raise ValueError(f"PROCESS model {n} needs a second moderator (Z)")
+    if z and not w:
+        raise ValueError("a second moderator (Z) needs a first one (W)")
+    P = {"W": _p_paths(wp, x, y, meds, links) if w else set(), "Z": _p_paths(zp, x, y, meds, links) if z else set()}
+    P["WZ"] = (_p_paths(tp, x, y, meds, links) & P["W"] & P["Z"]) if (w and z) else set()
+    for v in ("W", "Z"):
+        for f, t in P[v]:
+            if f not in [x] + meds or t not in meds + [y] or (f in meds and t in meds and (f, t) not in links) or f == t:
+                raise ValueError(f"{spec.get(v)} cannot moderate {f} -> {t}: that path is not in the model")
+    return {"meds": meds, "links": links, "W": w, "Z": z, "paths": P, "model": n or _p_number(meds, links, P, x, y)}
+
+
+def _p_number(meds, links, P, x, y):
+    """Hayes' number of a structure, or None (a structure of its own)."""
+    for n, (order, wp, zp, tp) in PROCESS_MODELS.items():
+        if (order == "none") != (not meds) or (order == "serial" and len(meds) < 2) or (order == "two_chains" and len(meds) != 4) \
+                or (order in ("into_last", "from_first") and len(meds) < 3):
+            continue
+        if order != "none" and set(_p_links(order, meds)) != set(links):
+            continue
+        W, Z = _p_paths(wp, x, y, meds, links), _p_paths(zp, x, y, meds, links)
+        if W == P["W"] and Z == P["Z"] and (_p_paths(tp, x, y, meds, links) & W & Z) == P["WZ"]:
+            return n
+    return None
+
+
+def _p_code(df, v, ref=None):
+    """Columns for one variable: a number stays as it is; two groups become 0/1; more groups, one 0/1 column per group
+    except the reference. Returns (columns {name: values}, probe points [(label, {column: value})], description)."""
+    s = df[v]
+    if _numeric(s):
+        vals = s.astype(float).values
+        u = _np.unique(vals)
+        if len(u) <= 2:
+            pts = [(f"{v} = {g:g}", {v: float(g)}) for g in u]
+        else:
+            pts = [(f"{v} = {q:.4g} ({p}th percentile)", {v: float(q)}) for p, q in zip((16, 50, 84), _np.percentile(vals, [16, 50, 84]))]
+        return {v: vals}, pts, ""
+    levels = sorted(s.astype(str).unique(), key=str)
+    if ref is not None:
+        r = str(_level(s, ref))
+        levels = [r] + [g for g in levels if g != r]
+    if len(levels) < 2:
+        raise ValueError(f"{v} has only one value")
+    if len(levels) == 2:
+        return ({v: (s.astype(str) == levels[1]).astype(float).values},
+                [(f"{v} = {levels[0]}", {v: 0.0}), (f"{v} = {levels[1]}", {v: 1.0})], f"{v}: 1 = {levels[1]}, 0 = {levels[0]}")
+    cols = {f"{v}={g}": (s.astype(str) == g).astype(float).values for g in levels[1:]}
+    pts = [(f"{v} = {levels[0]}", {c: 0.0 for c in cols})] + [(f"{v} = {g}", {c: float(c == f"{v}={g}") for c in cols}) for g in levels[1:]]
+    return cols, pts, f"{v}: each group compared with {levels[0]}"
+
+
+def _p_logit(y, X, iters=60):
+    b = _np.zeros(X.shape[1])
+    for _ in range(iters):
+        p = 1 / (1 + _np.exp(-_np.clip(X @ b, -30, 30)))
+        step = _np.linalg.solve((X * (p * (1 - p))[:, None]).T @ X, X.T @ (y - p))
+        b += step
+        if _np.max(_np.abs(step)) < 1e-9:
+            return b
+    raise ValueError("the logistic regression did not converge")
+
+
+def _p_fit(y, X, logit):
+    return _p_logit(y, X) if logit else _np.linalg.lstsq(X, y, rcond=None)[0]
+
+
+def _p_cov(y, X, b, logit, hc3=False):
+    if logit:
+        p = 1 / (1 + _np.exp(-_np.clip(X @ b, -30, 30)))
+        return _np.linalg.inv((X * (p * (1 - p))[:, None]).T @ X)
+    XtXi = _np.linalg.inv(X.T @ X)
+    e = y - X @ b
+    if hc3:
+        h = _np.einsum("ij,jk,ik->i", X, XtXi, X)
+        return XtXi @ (X.T * (e / (1 - h)) ** 2) @ X @ XtXi
+    return XtXi * (e @ e) / (len(y) - X.shape[1])
+
+
+def _process(df, outcome, x, covariates, spec, boot=5000, seed=None, level=None, hc3=False, ref=None):
+    """Fit the model, bootstrap it and return every effect (see the comment above)."""
+    level = level or 1 - float(globals().get("ALPHA", 0.05))
+    S = _p_spec(spec, x, outcome)
+    meds, links, P, w, z = S["meds"], S["links"], S["paths"], S["W"], S["Z"]
+    cols, notes = {}, []
+    xcols, _, d = _p_code(df, x, ref.get(x) if ref else None)
+    cols.update(xcols)
+    notes += [d] if d else []
+    X = list(xcols)
+    probes = {"W": [("", {})], "Z": [("", {})]}
+    mcols = {}
+    for role, v in (("W", w), ("Z", z)):
+        if v:
+            c, pts, d = _p_code(df, v, ref.get(v) if ref else None)
+            chosen = (spec.get("probes") or {}).get(role)
+            if chosen and len(c) == 1 and _numeric(df[v]):   # values the researcher chose
+                pts = [(f"{v} = {float(q):.4g}", {v: float(q)}) for q in chosen]
+            cols.update(c); mcols[role] = list(c); probes[role] = pts
+            notes += [d] if d else []
+    for m in meds:
+        if not _numeric(df[m]):
+            c, _, d = _p_code(df, m)
+            if len(c) > 1:
+                raise ValueError(f"the mediator {m} has several groups; a mediator must be a number or yes/no")
+            cols[m] = list(c.values())[0]; notes.append(f"mediator {d}")
+        else:
+            cols[m] = df[m].astype(float).values
+    cov = []
+    for v in covariates:
+        if v in (x, w, z) or v in meds:
+            continue
+        c, _, _ = _p_code(df, v)
+        cols.update(c); cov += list(c)
+    yv = df[outcome]
+    logit = not _numeric(yv) or yv.nunique() == 2
+    one = ""
+    if logit:
+        ybin, one = _as_binary(yv)
+        cols[outcome] = ybin.values
+        notes.append(f"{outcome} is yes/no: logistic regression for it (effects on the log-odds scale; 1 = {one})")
+    else:
+        cols[outcome] = yv.astype(float).values
+
+    def src_cols(v):
+        return X if v == x else [v]
+
+    eqs = {}
+    for target in meds + [outcome]:
+        inc = [x] + [f for f, t in links if t == target] + (meds if target == outcome else [])
+        inc = list(dict.fromkeys(inc))
+        terms = [c for v in inc for c in src_cols(v)] + cov
+        for src in inc:
+            for role in ("W", "Z"):
+                if (src, target) in P[role]:
+                    terms += mcols[role] + [f"{s}*{m}" for s in src_cols(src) for m in mcols[role]]
+            if (src, target) in P["WZ"]:
+                terms += [f"{a}*{b}" for a in mcols["W"] for b in mcols["Z"]]
+                terms += [f"{s}*{a}*{b}" for s in src_cols(src) for a in mcols["W"] for b in mcols["Z"]]
+        eqs[target] = ["const"] + list(dict.fromkeys(terms))
+    n = len(df)
+
+    def column(t):
+        if t == "const":
+            return _np.ones(n)
+        out = _np.ones(n)
+        for part in t.split("*"):
+            out = out * cols[part]
+        return out
+    design = {t: _np.column_stack([column(c) for c in terms]) for t, terms in eqs.items()}
+    yvec = {t: cols[t] for t in eqs}
+    fam = {t: (logit and t == outcome) for t in eqs}
+
+    def coefs(idx=None):
+        out = {}
+        for t in eqs:
+            Xd, yy = (design[t], yvec[t]) if idx is None else (design[t][idx], yvec[t][idx])
+            out[t] = dict(zip(eqs[t], _p_fit(yy, Xd, fam[t])))
+        return out
+
+    def slope(b, src, wv, zv):
+        s = b.get(src, 0.0)
+        for wc, a in wv.items():
+            s += b.get(f"{src}*{wc}", 0.0) * a
+        for zc, c in zv.items():
+            s += b.get(f"{src}*{zc}", 0.0) * c
+            for wc, a in wv.items():
+                s += b.get(f"{src}*{wc}*{zc}", 0.0) * a * c
+        return s
+
+    chains = []   # every route X -> mediators -> Y
+    def walk(route):
+        last = route[-1]
+        chains.append(route)
+        for f, t in links:
+            if f == last and t not in route:
+                walk(route + [t])
+    for m in meds:
+        walk([m])
+    uses = lambda chain, role: any(l in P[role] for l in zip([x] + chain, chain + [outcome]))   # noqa: E731
+
+    effects = []   # (kind, x column, route, W label, Z label, function of the coefficients)
+    for xc in X:
+        xl = "" if len(X) == 1 else xc.split("=", 1)[1]
+        def ind(chain, wv, zv, xc=xc):
+            def f(B):
+                links_ = list(zip([x] + chain, chain + [outcome]))
+                e = 1.0
+                for (fr, to) in links_:
+                    e *= slope(B[to], xc if fr == x else fr, wv, zv)
+                return e
+            return f
+        route_name = lambda ch: " -> ".join([x] + ch + [outcome])   # noqa: E731
+        for ch in chains:
+            dep_w, dep_z = uses(ch, "W"), uses(ch, "Z")
+            for wl, wv in (probes["W"] if dep_w else [("", {})]):
+                for zl, zv in (probes["Z"] if dep_z else [("", {})]):
+                    effects.append(("indirect", xl, route_name(ch), wl, zl, ind(ch, wv, zv)))
+            for role, other in (("W", "Z"), ("Z", "W")):   # index of moderated mediation: linear in the moderator
+                if not uses(ch, role):
+                    continue
+                n_links = sum(l in P[role] for l in zip([x] + ch, ch + [outcome]))
+                ols = probes[other] if uses(ch, other) else [("", {})]
+                for ol, ov in ols:
+                    if n_links == 1:
+                        for pl, pv in probes[role][1:] if len(mcols[role]) > 1 else [(None, {mcols[role][0]: 1.0})]:
+                            base = {c: 0.0 for c in mcols[role]}
+                            unit = pv if pl else {mcols[role][0]: 1.0}
+                            mk = (lambda v1, v0, o, role=role, ch=ch: (lambda B: (ind(ch, v1, o)(B) - ind(ch, v0, o)(B)) if role == "W"
+                                                                      else (ind(ch, o, v1)(B) - ind(ch, o, v0)(B))))
+                            label = f"index of moderated mediation ({spec.get(role)})" + (f": {pl.split(' = ', 1)[1]} vs {probes[role][0][0].split(' = ', 1)[1]}" if pl else "")
+                            effects.append(("index", xl, route_name(ch), label if role == "W" else ol, label if role == "Z" else ol,
+                                            mk(unit, base, ov)))
+                    else:   # the moderator is on two links: no single index; highest vs lowest probe
+                        hi_, lo_ = probes[role][-1], probes[role][0]
+                        f = (lambda B, h=hi_[1], l=lo_[1], o=ov, role=role, ch=ch: (ind(ch, h, o)(B) - ind(ch, l, o)(B)) if role == "W"
+                             else (ind(ch, o, h)(B) - ind(ch, o, l)(B)))
+                        effects.append(("contrast", xl, route_name(ch), f"{hi_[0]} minus {lo_[0]}" if role == "W" else ol,
+                                        f"{hi_[0]} minus {lo_[0]}" if role == "Z" else ol, f))
+        if len(chains) > 1:
+            dw = any(uses(c, "W") for c in chains)
+            dz = any(uses(c, "Z") for c in chains)
+            for wl, wv in (probes["W"] if dw else [("", {})]):
+                for zl, zv in (probes["Z"] if dz else [("", {})]):
+                    fs = [ind(c, wv, zv) for c in chains]
+                    effects.append(("total indirect", xl, "all routes", wl, zl, lambda B, fs=fs: sum(f(B) for f in fs)))
+
+    try:
+        B0 = coefs()
+    except (ValueError, _np.linalg.LinAlgError):
+        if logit:
+            raise ValueError(_p_separation(design[outcome], eqs[outcome], yvec[outcome], outcome, one)) from None
+        raise
+    rng = _np.random.default_rng(int(seed if seed is not None else globals().get("SEED", 42)))
+    draws, failed = [], 0
+    if any(k != "direct" for k, *_ in effects) and boot:
+        for _ in range(int(boot)):
+            idx = rng.integers(0, n, n)
+            try:
+                Bb = coefs(idx)
+                draws.append([e[5](Bb) for e in effects])
+            except (ValueError, _np.linalg.LinAlgError):
+                failed += 1
+    draws = _np.array(draws) if draws else _np.zeros((0, len(effects)))
+    alpha = 1 - level
+    rows = []
+    for i, (kind, xl, route, wl, zl, f) in enumerate(effects):
+        est = float(f(B0))
+        d = draws[:, i] if len(draws) else _np.array([])
+        lo, hi = (_np.percentile(d, [100 * alpha / 2, 100 * (1 - alpha / 2)]) if len(d) else (_np.nan, _np.nan))
+        rows.append({"effect": kind, "x": xl, "route": route, "W": wl, "Z": zl, "estimate": est,
+                     "boot_se": float(_np.std(d, ddof=1)) if len(d) > 1 else _np.nan, "ci_lower": float(lo), "ci_upper": float(hi),
+                     "p_value": _np.nan, "how": "bootstrap"})
+
+    # the outcome equation with standard errors: direct and conditional direct effects, interactions
+    tables = []
+    covs = {}
+    for t in eqs:
+        Xd, yy, b = design[t], yvec[t], _np.array([B0[t][c] for c in eqs[t]])
+        V = _p_cov(yy, Xd, b, fam[t], hc3)
+        covs[t] = V
+        se = _np.sqrt(_np.diag(V))
+        dfree = n - Xd.shape[1]
+        stat = b / se
+        p = 2 * (_st.norm.sf(_np.abs(stat)) if fam[t] else _st.t.sf(_np.abs(stat), dfree))
+        crit = _st.norm.ppf(1 - alpha / 2) if fam[t] else _st.t.ppf(1 - alpha / 2, dfree)
+        tables.append(_pd.DataFrame({"equation": t, "term": [c.replace("*", " x ") for c in eqs[t]], "estimate": b, "std_error": se,
+                                     "statistic": stat, "p_value": p, "ci_lower": b - crit * se, "ci_upper": b + crit * se}))
+    coef_table = _pd.concat(tables, ignore_index=True)
+
+    def lin(t, grad):
+        """Estimate, SE, statistic, p and CI of a linear combination of one equation's coefficients."""
+        g = _np.array([grad.get(c, 0.0) for c in eqs[t]])
+        b = _np.array([B0[t][c] for c in eqs[t]])
+        est, se = float(g @ b), float(_np.sqrt(g @ covs[t] @ g))
+        dfree = n - len(eqs[t])
+        stat = est / se if se else _np.nan
+        p = float(2 * (_st.norm.sf(abs(stat)) if fam[t] else _st.t.sf(abs(stat), dfree)))
+        crit = _st.norm.ppf(1 - alpha / 2) if fam[t] else _st.t.ppf(1 - alpha / 2, dfree)
+        return est, se, stat, p, est - crit * se, est + crit * se
+
+    def grad_slope(src, wv, zv):
+        g = {src: 1.0}
+        for wc, a in wv.items():
+            g[f"{src}*{wc}"] = a
+        for zc, c in zv.items():
+            g[f"{src}*{zc}"] = c
+            for wc, a in wv.items():
+                g[f"{src}*{wc}*{zc}"] = a * c
+        return g
+    dw, dz = (x, outcome) in P["W"], (x, outcome) in P["Z"]
+    for xc in X:
+        xl = "" if len(X) == 1 else xc.split("=", 1)[1]
+        for wl, wv in (probes["W"] if dw else [("", {})]):
+            for zl, zv in (probes["Z"] if dz else [("", {})]):
+                est, se, stat, p, lo, hi = lin(outcome, grad_slope(xc, wv, zv))
+                rows.append({"effect": "direct" if meds else "conditional effect", "x": xl, "route": f"{x} -> {outcome}",
+                             "W": wl, "Z": zl, "estimate": est, "boot_se": se, "ci_lower": lo, "ci_upper": hi, "p_value": p,
+                             "how": "regression"})
+    effects_table = _pd.DataFrame(rows)
+
+    # what decides the hypothesis
+    res = {"n": n, "fit": None, "table": coef_table, "effects": effects_table, "failed": failed, "draws": len(draws),
+           "model_number": S["model"], "notes": notes, "spec": S, "X": X, "logit": logit, "eqs": eqs, "B": B0, "covs": covs,
+           "probes": probes, "mcols": mcols}
+    label = f"PROCESS model {S['model']}" if S["model"] else "Mediation and moderation model (own paths)"
+    if not meds:   # moderation: the highest-order interaction with X
+        top = [t for t in eqs[outcome] if t.count("*") == 2 and t.split("*")[0] in X] or \
+              [t for t in eqs[outcome] if t.count("*") == 1 and t.split("*")[0] in X and t.split("*")[1] in mcols.get("W", [])]
+        if not top:
+            raise ValueError("no interaction with X in the model: name a moderator")
+        tab = coef_table[coef_table.equation == outcome].set_index(_pd.Index(eqs[outcome]))
+        key = max(top, key=lambda t: abs(tab.loc[t, "estimate"]))
+        r = tab.loc[key]
+        res.update(estimate=float(r.estimate), std_error=float(r.std_error), statistic=float(r.statistic), p_value=float(r.p_value),
+                   ci_lower=float(r.ci_lower), ci_upper=float(r.ci_upper), df=float(n - len(eqs[outcome])) if not logit else _np.nan,
+                   term=key.replace("*", " x "), test=f"{label}: interaction {key.replace('*', ' x ')}")
+        if len(top) > 1:   # several groups: one test of all the interaction terms together
+            g = _np.zeros((len(top), len(eqs[outcome])))
+            for i, t in enumerate(top):
+                g[i, eqs[outcome].index(t)] = 1
+            b = _np.array([B0[outcome][c] for c in eqs[outcome]])
+            W_ = float((g @ b) @ _np.linalg.solve(g @ covs[outcome] @ g.T, g @ b))
+            k = len(top)
+            if logit:
+                res.update(statistic=W_, p_value=float(_st.chi2.sf(W_, k)), df=float(k))
+                how = f"chi-square({k}) = {W_:.2f}"
+            else:
+                res.update(statistic=W_ / k, p_value=float(_st.f.sf(W_ / k, k, n - len(eqs[outcome]))))
+                how = f"F({k}, {n - len(eqs[outcome])}) = {W_ / k:.2f}"
+            notes.append(f"Overall test of the {k} interaction terms: {how}, p {_p_text(res['p_value'])}; the estimate shown is the largest term.")
+        jn = _p_jn(res, x, w, outcome) if len(X) == 1 and w and not z and len(mcols["W"]) == 1 and len(probes["W"]) == 3 else ""
+        cond = effects_table[effects_table.effect == "conditional effect"]
+        notes.append("Effect of " + x + " on " + outcome + ": " + "; ".join(
+            f"{_fmt_num(r.estimate)} at {', '.join(v for v in (r.W, r.Z) if v)} (p {_p_text(r.p_value)})" for r in cond.itertuples()) + "." + jn)
+        res["note"] = " ".join(notes)
+        return res
+    cand = effects_table[effects_table.how == "bootstrap"]
+    pick = None
+    for kind in ("index", "contrast"):
+        c = cand[cand.effect == kind]
+        if len(c):
+            pick = c.loc[c.estimate.abs().idxmax()]
+            break
+    if pick is None:
+        c = cand[cand.effect == "total indirect"]
+        c = c if len(c) else cand[cand.effect == "indirect"]
+        pick = c.loc[c.estimate.abs().idxmax()]
+    what = {"index": "index of moderated mediation", "contrast": "difference in the indirect effect",
+            "total indirect": "total indirect effect", "indirect": "indirect effect"}[pick.effect]
+    where = ", ".join(v for v in (pick.x and f"{x} = {pick.x}", pick.W, pick.Z) if v and not v.startswith("index of"))
+    if pick.effect == "index":
+        what = next(v for v in (pick.W, pick.Z) if v.startswith("index of"))
+    res.update(estimate=float(pick.estimate), std_error=float(pick.boot_se), statistic=_np.nan, p_value=None,
+               ci_lower=float(pick.ci_lower), ci_upper=float(pick.ci_upper), df=_np.nan,
+               term=f"{what} ({pick.route}{'; ' + where if where else ''})", test=f"{label}: {what}")
+    ind = cand[cand.effect.isin(["indirect", "total indirect"])]
+    notes.append(f"Decided on the {int(level * 100)}% percentile bootstrap CI ({len(draws)} resamples"
+                 + (f", {failed} failed" if failed else "") + "): it must not include 0. Indirect effects: " + "; ".join(
+                     f"{r.route}{' at ' + ', '.join(v for v in (r.W, r.Z) if v) if (r.W or r.Z) else ''} {_fmt_num(r.estimate)} "
+                     f"[{_fmt_num(r.ci_lower)}, {_fmt_num(r.ci_upper)}]" for r in ind.head(8).itertuples()) + ".")
+    res["note"] = " ".join(notes)
+    return res
+
+
+def _p_separation(X, terms, y, outcome, one):
+    """Why a logistic regression has no estimate: a predictor that splits the outcome perfectly (complete separation)."""
+    for j, t in enumerate(terms):
+        if t == "const":
+            continue
+        a, b = X[y == 1, j], X[y == 0, j]
+        if len(a) and len(b) and (a.min() > b.max() or a.max() < b.min()):
+            cut = f"above {b.max():g}" if a.min() > b.max() else f"below {b.min():g}"
+            name = t.replace("*", " x ")
+            return (f"Cannot be tested: {outcome} is perfectly predicted by {name} (every case with {name} {cut} has "
+                    f"{outcome} = {one}, and no other case has). A logistic regression has no estimate then. If {outcome} is "
+                    f"computed from {name}, test {name} as the outcome instead.")
+    return (f"Cannot be tested: the logistic regression for {outcome} has no estimate (its predictors predict it perfectly "
+            "or almost perfectly). Check whether a predictor is computed from the outcome, or combine small groups.")
+
+
+def _fmt_num(v):
+    return "NA" if v is None or not _np.isfinite(v) else f"{v:.4g}"
+
+
+def _p_text(p):
+    return "NA" if p is None or not _np.isfinite(p) else ("< 0.001" if p < 0.001 else f"= {p:.3f}")
+
+
+def _p_jn(res, x, w, y):
+    """Johnson-Neyman: the values of W where the effect of X turns significant (one numeric X and W)."""
+    eq, B, V = res["eqs"][y], res["B"][y], res["covs"][y]
+    iw = f"{x}*{w}"
+    if x not in eq or iw not in eq:
+        return ""
+    i, j = eq.index(x), eq.index(iw)
+    b1, b3 = B[x], B[iw]
+    v11, v13, v33 = V[i, i], V[i, j], V[j, j]
+    dfree = res["n"] - len(eq)
+    alpha = float(globals().get("ALPHA", 0.05))
+    crit = _st.norm.ppf(1 - alpha / 2) if res["logit"] else _st.t.ppf(1 - alpha / 2, dfree)
+    A, Bq, C = b3 ** 2 - crit ** 2 * v33, 2 * (b1 * b3 - crit ** 2 * v13), b1 ** 2 - crit ** 2 * v11
+    disc = Bq ** 2 - 4 * A * C
+    if A == 0 or disc < 0:
+        return " Johnson-Neyman: no value of " + w + " where the significance changes."
+    roots = sorted(((-Bq - _np.sqrt(disc)) / (2 * A), (-Bq + _np.sqrt(disc)) / (2 * A)))
+    lo_w, hi_w = [float(v) for v in (res["probes"]["W"][0][1][w], res["probes"]["W"][-1][1][w])]
+    return (" Johnson-Neyman: the significance of the effect of " + x + " changes at " + w + " = "
+            + " and ".join(f"{r:.4g}" for r in roots) + f" (16th to 84th percentile of {w}: {lo_w:.4g} to {hi_w:.4g}).")
+
+
+def _process_result(df, outcome, predictors, controls, moderator, opts, cov="nonrobust"):
+    p = dict((opts or {}).get("process") or {})
+    if moderator and not p.get("W"):
+        p["W"] = moderator
+    covariates = list(predictors[1:]) + list(controls)
+    res = _process(df, outcome, predictors[0], covariates, p, boot=p.get("boot", 5000), hc3=cov == "HC3",
+                   ref=(opts or {}).get("reference") or {})
+    res["effect_size"], res["effect_size_name"] = _np.nan, ""
+    return res
+
+
+def _process_figure(key, res, df, outcome, x):
+    eff = res["effects"]
+    fig, ax = plt.subplots(figsize=(6.4, 4))
+    if not res["spec"]["meds"]:
+        cond = eff[eff.effect == "conditional effect"].reset_index(drop=True)
+        labels = [", ".join(v for v in (r.W, r.Z) if v) or "all" for r in cond.itertuples()]
+        ax.errorbar(cond.estimate, range(len(cond)), xerr=[cond.estimate - cond.ci_lower, cond.ci_upper - cond.estimate],
+                    fmt="o", color="#2346c4", capsize=3)
+        ax.set_yticks(range(len(cond)), labels)
+        ax.set_xlabel(f"effect of {x} on {outcome}")
+    else:
+        sh = eff[eff.effect.isin(["indirect", "total indirect"])].head(14).reset_index(drop=True)
+        labels = [f"{r.route}" + (f" ({', '.join(v for v in (r.x, r.W, r.Z) if v)})" if (r.x or r.W or r.Z) else "") for r in sh.itertuples()]
+        ax.errorbar(sh.estimate, range(len(sh)), xerr=[sh.estimate - sh.ci_lower, sh.ci_upper - sh.estimate],
+                    fmt="o", color="#2346c4", capsize=3)
+        ax.set_yticks(range(len(sh)), [lb[:60] for lb in labels], fontsize=7)
+        ax.set_xlabel("indirect effect (bootstrap CI)")
+    ax.axvline(0, color="#b42318", lw=1)
+    ax.invert_yaxis()
+    ax.set_title(f"{key.upper()}: " + (f"PROCESS model {res['model_number']}" if res["model_number"] else "mediation and moderation"))
+    save_figure(fig, f"{key}_plot")
 
 
 # ---------- the entry point ----------
 
 def _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov="nonrobust", trim=False, opts=None):
     cols = [outcome] + predictors + controls + [moderator, mediator, cluster, second]
+    proc = dict((opts or {}).get("process") or {})
+    if model in ("process", "mediation"):
+        if mediator and not proc.get("mediators"):
+            proc["mediators"] = [mediator]
+        cols += list(proc.get("mediators") or []) + [proc.get("W"), proc.get("Z")]
+        opts = {**(opts or {}), "process": proc}
     df = _clean(data, cols)
     if trim:
         df = _without_outliers(df, [outcome] + predictors[:1])
@@ -429,8 +950,8 @@ def _run(model, data, outcome, predictors, controls, moderator, mediator, cluste
         return _chisq(df, outcome, x)
     if model in ("correlation", "spearman"):
         return _corr(df, x, outcome, "pearson" if model == "correlation" else "spearman")
-    if model == "mediation":
-        return _mediation(df, outcome, x, mediator, controls)
+    if model in ("process", "mediation"):
+        return _process_result(df, outcome, predictors, controls, moderator, opts, cov)
     raise ValueError(f"Unknown model {model}; LASDA models: {', '.join(LASDA_MODELS)}")
 
 
@@ -438,24 +959,44 @@ _NONPARAMETRIC = {"ttest": "mannwhitney", "anova": "kruskal", "correlation": "sp
 
 
 def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), moderator=None, mediator=None,
-               cluster=None, second=None, robustness=(), figure=True, squared=(), reference=None, versus_rest=None):
+               cluster=None, second=None, robustness=(), figure=True, squared=(), reference=None, versus_rest=None, process=None):
     """Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure.
     squared: variables entered with a squared term too (a curved effect: the hypothesis is decided on the squared term
     of the first predictor). reference: {variable: group} the other groups are compared with. versus_rest:
-    {variable: group} compares that group with all the others together (a 0/1 variable takes its place)."""
+    {variable: group} compares that group with all the others together (a 0/1 variable takes its place).
+    process (model "process"): {"mediators": [...], "order": "parallel" | "serial", "W": moderator, "Z": second moderator,
+    "W_paths": "a b c d" codes, "Z_paths": ..., "three_way": W and Z interact, "model": Hayes' number, "boot": 5000}."""
     predictors, controls = list(predictors or []), list(controls or [])
+    process = dict(process or {})
     data, roles = _versus_rest(data, versus_rest, {"predictors": predictors, "controls": controls, "moderator": moderator,
-                                                   "outcome": outcome, "squared": list(squared or [])})
+                                                   "outcome": outcome, "squared": list(squared or []),
+                                                   "mediators": list(process.get("mediators") or []), "Z": process.get("Z")})
     predictors, controls, moderator, outcome = roles["predictors"], roles["controls"], roles["moderator"], roles["outcome"]
-    opts = {"squared": roles["squared"], "reference": dict(reference or {})}
+    if process:
+        process.update(mediators=roles["mediators"], Z=roles["Z"])
+    opts = {"squared": roles["squared"], "reference": dict(reference or {}), "process": process}
+    if model == "mediation":
+        model = "process"
     label = LASDA_MODELS.get(model, model)
     res = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, opts=opts)
     what = res.get("term") or (predictors[0] if predictors else second)
+    if model == "process":
+        label, what = res["test"].split(":")[0], res["term"]
     record_result(hypothesis_id, f"{label}" + (f" ({what})" if what else ""), estimate=res.get("estimate"),
                   std_error=res.get("std_error"), statistic=res.get("statistic"), df=res.get("df"),
                   p_value=res.get("p_value"), ci_lower=res.get("ci_lower"), ci_upper=res.get("ci_upper"), n=res.get("n"),
                   effect_size=res.get("effect_size"), effect_size_name=res.get("effect_size_name", ""), note=res.get("note", ""))
     key = str(hypothesis_id).lower()
+    if model == "process":   # the other effects as secondary rows, and the table of every effect
+        save_table(res["effects"].round(6), f"{key}_effects")
+        main = res.get("term", "")
+        for r in res["effects"].itertuples():
+            name = f"{r.effect}: {r.route}" + (f" ({', '.join(v for v in (r.x, r.W, r.Z) if v)})" if (r.x or r.W or r.Z) else "")
+            if main.startswith(r.effect) or r.effect == "index" and "index" in main:
+                continue
+            record_result(hypothesis_id, name[:150], estimate=r.estimate, std_error=r.boot_se, ci_lower=r.ci_lower,
+                          ci_upper=r.ci_upper, p_value=None if _np.isnan(r.p_value) else r.p_value, n=res["n"],
+                          note="bootstrap CI" if r.how == "bootstrap" else "")
     if "fit" in res and hasattr(res["fit"], "params") and hasattr(res["fit"], "bse"):
         try:
             save_table(_coef_table(res["fit"]), f"{key}_model")
@@ -468,15 +1009,17 @@ def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), 
                    f"{key}_model")
 
     # Robustness checks of the same quantity (each one is skipped if it does not apply)
+    if model == "process":
+        opts = {**opts, "process": {**opts["process"], "boot": min(int(opts["process"].get("boot", 5000)), 1000)}}
     for check in robustness or ():
         try:
-            if check == "robust_se" and model in ("ols", "logit", "poisson", "negbin") and not cluster:
+            if check == "robust_se" and (model in ("ols", "logit", "poisson", "negbin") or model == "process" and res.get("p_value") is not None) and not cluster:
                 r = _run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov="HC3", opts=opts)
                 name = "Robust (HC3) standard errors"
-            elif check == "controls" and controls and model in ("ols", "logit", "poisson", "negbin", "ordinal", "mixed"):
+            elif check == "controls" and controls and model in ("ols", "logit", "poisson", "negbin", "ordinal", "mixed", "process"):
                 r = _run(model, data, outcome, predictors, [], moderator, mediator, cluster, second, opts=opts)
                 name = "Without control variables"
-            elif check == "nonparametric" and not opts["squared"] and (model in _NONPARAMETRIC or (model == "ols" and len(predictors) == 1
+            elif check == "nonparametric" and model != "process" and not opts["squared"] and (model in _NONPARAMETRIC or (model == "ols" and len(predictors) == 1
                                                                            and not controls and not moderator
                                                                            and _numeric(data[predictors[0]]))):
                 alt = _NONPARAMETRIC.get(model, "spearman")
@@ -499,7 +1042,12 @@ def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), 
         _checks(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res)
     except Exception as e:
         save_table(_pd.DataFrame([{"check": "model checks", "result": "not run", "advice": str(e)[:150]}]), f"{key}_checks")
-    if figure:
+    if figure and model == "process":
+        try:
+            _process_figure(key, res, data, outcome, predictors[0])
+        except Exception:
+            pass
+    elif figure:
         try:
             _figure(key, model, _clean(data, [outcome] + predictors[:1] + [second]), outcome, predictors, second,
                     curved=_curved(opts, predictors, moderator))
@@ -631,6 +1179,13 @@ def _checks(key, model, data, outcome, predictors, controls, moderator, mediator
         rows.append(_normality(fit.resid, "residuals"))
         icc = float(fit.cov_re.iloc[0, 0] / (fit.cov_re.iloc[0, 0] + fit.scale))
         rows.append(_row(f"Share of variance between {cluster} groups (ICC)", icc, None, ok=True))
+    elif model == "process":
+        b, f = res.get("draws", 0), res.get("failed", 0)
+        if b or f:
+            rows.append(_row(f"Bootstrap resamples: {b} used, {f} failed", b, None, ok=f <= 0.05 * max(b + f, 1),
+                             advice="many resamples failed (small groups or a yes/no outcome that is almost always the same): interpret with care"))
+        rows.append(_row(f"Cases used: {res.get('n')}", res.get("n"), None, ok=(res.get("n") or 0) >= 100,
+                         advice="a small sample makes bootstrap intervals of indirect effects unstable"))
     elif model == "ordinal":
         rows.append(_row("Proportional odds", ok=True, advice=""))
         rows[-1]["result"] = "Not tested"

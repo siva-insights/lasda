@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, codegen, combine, formats, packages, prompts, repair, selection, texts, wording
+from . import analysis_info, codegen, combine, formats, packages, process_models, prompts, repair, selection, texts, wording
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -117,6 +117,30 @@ def _asked_notes(notes, own_words):
     return [n for n in notes if theirs(n) and not texts.asked(n)]
 
 
+def _process_fields(h):
+    """Mediation and moderation fields of one hypothesis (the old single "mediator" becomes a list of one)."""
+    meds = _as_list(_join(h.get("mediators"))) or ([_role(h.get("mediator"))] if _role(h.get("mediator")) else [])
+    order = str(h.get("mediator_order") or "").strip().lower()
+    order = next((o for o in process_models.ORDERS if order.startswith(o[:4])), "serial" if "series" in order else "parallel")
+    n = re.search(r"\d+", str(h.get("process_model") or ""))
+    n = int(n.group()) if n and int(n.group()) in process_models.PROCESS_MODELS else ""
+    out = {"mediators": meds, "mediator": meds[0] if meds else "", "mediator_order": order if len(meds) > 1 else "",
+           "mediator_links": _join(h.get("mediator_links")), "moderator2": _role(h.get("moderator2")),
+           "moderator_paths": " ".join(process_models.codes(_join(h.get("moderator_paths")))),
+           "moderator2_paths": " ".join(process_models.codes(_join(h.get("moderator2_paths")))),
+           "moderators_interact": str(h.get("moderators_interact", "")).strip().lower() in ("true", "yes", "1"),
+           "process_model": n}
+    if n:   # a model number the researcher named decides the paths (the page sends no number back, so edits there stay)
+        process_models.from_number(n, out)
+        if len(meds) < 2:
+            out["mediator_order"] = ""
+    if not _role(h.get("moderator")):   # paths without a moderator mean nothing
+        out["moderator_paths"] = ""
+    if not out["moderator2"]:
+        out["moderator2_paths"] = ""
+    return out
+
+
 def normalize_plan(plan, exploratory=False):
     hyps = []
     for i, h in enumerate(plan.get("hypotheses") or [], start=1):
@@ -135,8 +159,9 @@ def normalize_plan(plan, exploratory=False):
             "key_quantity": _join(h.get("key_quantity")),
             "assumption_checks": _join(h.get("assumption_checks")),
             "rationale": _join(h.get("rationale")),
-            **{k: _role(h.get(k)) for k in ("moderator", "mediator", "cluster_variable", "paired_with")},
+            **{k: _role(h.get(k)) for k in ("moderator", "cluster_variable", "paired_with")},
             "squared": _as_list(_join(h.get("squared"))),
+            **_process_fields(h),
             **{k: selection.pair_text(_join(h.get(k)), (_as_list(h.get("independent_variables")) or [""])[0])
                for k in ("reference_group", "one_vs_rest")},
             **{k: h[k] for k in ("model", "model_label", "model_reason", "model_alternatives", "llm_test", "model_flag",
@@ -447,7 +472,7 @@ def plan_warnings(plan, prof):
             plan["corrections"].append({"asked": v, "done": right, "why": NAME_WHY})
         return right or v
     for h in plan["hypotheses"]:
-        for field in ("dependent_variable", "independent_variables", "controls", "moderator", "mediator", "cluster_variable",
+        for field in ("dependent_variable", "independent_variables", "controls", "moderator", "moderator2", "mediators", "cluster_variable",
                       "paired_with"):
             if field not in h:
                 continue
@@ -459,6 +484,13 @@ def plan_warnings(plan, prof):
                 if v and v not in here(h):
                     warnings.append(f"{h['id']}: \"{v}\" is not a column in the data. Edit it before approving.")
             h[field] = fixed if isinstance(h[field], list) else fixed[0]
+        if "mediators" in h:
+            h["mediator"] = h["mediators"][0] if h["mediators"] else ""
+        if process_models.uses_process(h) or h.get("moderator"):
+            try:
+                process_models.spec(h)
+            except ValueError as e:
+                warnings.append(f"{h['id']}: {e}. Fix the mediators or the paths the moderator changes.")
         h["squared"] = [exact(v) for v in h.get("squared") or []]
         for v in h["squared"]:
             if v not in here(h):
@@ -1280,6 +1312,10 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
                 code, ok, problem = _library_section(ctx, sec, setup_code, robustness)
                 if ok:
                     return h["id"], (code, True, "", 1)
+                if "Cannot be tested:" in problem:   # the data cannot answer it: no other test is written in its place
+                    why = problem.split("Cannot be tested:", 1)[1].strip().splitlines()[0]
+                    job.step(h["id"], "failed", "cannot be tested with these data")
+                    return h["id"], (code, False, "Cannot be tested: " + why, 1)
                 job.say(f"{sec['title']}: the library call failed ({problem.splitlines()[0][:120]}); the code model writes it instead")
             code, ok, problem, tries = _section(ctx, sec, setup_code)
             if not ok or not [k for k in robustness if k != "multiple_testing"]:
@@ -1962,7 +1998,7 @@ def _sanity_flags(decisions, prepared_rows):
     out = []
     for d in decisions:
         est, lo, hi, p, n = d["estimate"], d["ci_lower"], d["ci_upper"], d["p_value"], d["n"]
-        if est is not None and lo is not None and hi is not None and not (min(lo, hi) - 1e-9 <= est <= max(lo, hi) + 1e-9):
+        if p is not None and est is not None and lo is not None and hi is not None and not (min(lo, hi) - 1e-9 <= est <= max(lo, hi) + 1e-9):
             out.append({"hypothesis": d["id"], "issue": f"The estimate {fmt(est)} lies outside its confidence interval "
                         f"[{fmt(lo)}, {fmt(hi)}].", "by": "LASDA check"})
         if p is not None and not 0 <= p <= 1:
@@ -2067,7 +2103,8 @@ def _section_problems(rep, sec):
             and not codegen.is_robustness(r)]
     if not rows:
         return [f'No result was recorded for {hid}. Call record_result("{hid}", ...) with numbers.']
-    if rows[0].get("p_value") is None or rows[0].get("estimate") is None:
+    boot = rows[0].get("p_value") is None and rows[0].get("ci_lower") is not None and rows[0].get("ci_upper") is not None
+    if (rows[0].get("p_value") is None and not boot) or rows[0].get("estimate") is None:   # a bootstrap result: its CI instead of p
         gone = [k for k in ("estimate", "p_value") if rows[0].get(k) is None]
         return [f"The first record_result for {hid} must be the main test, with estimate= and p_value= as plain numbers; "
                 f"here {' and '.join(k + '=' for k in gone)} is missing or not a number. Add it"
@@ -2263,12 +2300,32 @@ def library_call(h, language, robustness):
     return _on_table(_library_call(h, language, robustness), h)
 
 
+def _process_arg(h):
+    """The mediation and moderation structure for the library: mediators, their links, the second moderator, the paths
+    each moderator changes (the first moderator is the moderator argument)."""
+    sp = process_models.spec(h)
+    out = {"mediators": sp["mediators"]}
+    if sp["links"]:
+        out["links"] = [list(lk) for lk in sp["links"]]
+    if sp["W"]:
+        out["W_paths"] = " ".join(sp["W_paths"])
+    if sp["Z"]:
+        out.update(Z=sp["Z"], Z_paths=" ".join(sp["Z_paths"]))
+    if sp["paths"]["WZ"]:
+        out["three_way"] = True
+    return out
+
+
 def _library_call(h, language, robustness):
     checks = [k for k in robustness if k != "multiple_testing"]
     opts = selection.options(h)
+    proc = _process_arg(h) if h.get("model") == "process" else None
+    if proc:
+        h = {**h, "mediator": ""}
     if language == "python":
         val = lambda v: repr(v) if v else "None"   # noqa: E731
         extra = "".join(f", {k}={opts[k]!r}" for k in ("squared", "reference", "versus_rest") if opts[k])
+        extra += f", process={proc!r}" if proc else ""
         return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome={h["dependent_variable"]!r}, '
                 f'predictors={h["independent_variables"]!r}, controls={h["controls"]!r}, moderator={val(h.get("moderator"))}, '
                 f'mediator={val(h.get("mediator"))}, cluster={val(h.get("cluster_variable"))}, '
@@ -2279,6 +2336,13 @@ def _library_call(h, language, robustness):
     named = lambda d: "list(" + ", ".join(f"{k} = {q(g)}" for k, g in d.items()) + ")"   # noqa: E731
     extra = (f", squared = {vec(opts['squared'])}" if opts["squared"] else "") + "".join(
         f", {k} = {named(opts[k])}" for k in ("reference", "versus_rest") if opts[k])
+    if proc:
+        parts = [f"mediators = {vec(proc['mediators'])}"]
+        if proc.get("links"):
+            parts.append("links = list(" + ", ".join(vec(lk) for lk in proc["links"]) + ")")
+        parts += [f"{k} = {q(proc[k])}" for k in ("W_paths", "Z", "Z_paths") if proc.get(k)]
+        parts += ["three_way = TRUE"] if proc.get("three_way") else []
+        extra += ", process = list(" + ", ".join(parts) + ")"
     return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome = "{h["dependent_variable"]}", '
             f'predictors = {vec(h["independent_variables"])}, controls = {vec(h["controls"])}, '
             f'moderator = {val(h.get("moderator"))}, mediator = {val(h.get("mediator"))}, '
@@ -2404,6 +2468,9 @@ def _library_section(ctx, sec, prior, robustness):
         if h.get(k):
             roles.append(f"{label} {h[k]}")
     roles += prompts.option_words(h)
+    if h.get("model") == "process":
+        roles = [f"outcome {h['dependent_variable']}", process_models.describe(h)] + (
+            ["controls " + ", ".join(h["controls"])] if h["controls"] else [])
     body = (f"{mark} Summary: Tests {h['id']} with {h.get('model_label', h['model'])} from the LASDA test library: "
             f"{'; '.join(roles)}" + (", with the chosen robustness checks." if [r for r in robustness if r != 'multiple_testing'] else ".")
             + "\n" + library_call(h, lang, robustness))
@@ -2499,9 +2566,11 @@ def decide(plan, results, alpha, failed=None, holm=False, prof=None):
         p, est = main.get("p_value"), main.get("estimate")
         d = h["expected_direction"]
         if h["id"] in failed:
-            decision = "Not analysed (the code for this test failed)"
+            why = str(failed[h["id"]] or "")
+            decision = ("Not analysed: " + why.split("Cannot be tested:", 1)[1].strip().split(". ")[0] + "."
+                        if "Cannot be tested:" in why else "Not analysed (the code for this test failed)")
         else:
-            decision = _decision(p, est, d, alpha)
+            decision = _decision(p, est, d, alpha, main.get("ci_lower"), main.get("ci_upper"))
         checks = []
         for r in rows:
             if codegen.is_robustness(r):
@@ -2509,6 +2578,10 @@ def decide(plan, results, alpha, failed=None, holm=False, prof=None):
                 agrees = None
                 if rp is not None and p is not None:
                     agrees = (rp < alpha) == (p < alpha) and not (re_ is not None and est is not None and re_ * est < 0)
+                elif p is None and main.get("ci_lower") is not None and r.get("ci_lower") is not None:   # bootstrap: the CIs
+                    sig = lambda lo, hi: lo is not None and hi is not None and not (lo <= 0 <= hi)   # noqa: E731
+                    agrees = sig(main["ci_lower"], main["ci_upper"]) == sig(r.get("ci_lower"), r.get("ci_upper")) and not (
+                        re_ is not None and est is not None and re_ * est < 0)
                 checks.append({"check": str(r.get("test", "")).split(":", 1)[-1].strip(), "estimate": re_, "p_value": rp,
                                "n": r.get("n"), "agrees": agrees, "note": r.get("note", "")})
         out.append({"id": h["id"], "statement": h["statement"], "test": main.get("test") or h["test"],
@@ -2530,7 +2603,9 @@ def decide(plan, results, alpha, failed=None, holm=False, prof=None):
     return out
 
 
-def _decision(p, est, d, alpha):
+def _decision(p, est, d, alpha, lo=None, hi=None):
+    if p is None and lo is not None and hi is not None:   # a bootstrap result: significant if its CI leaves out 0
+        p = 0.0 if not (lo <= 0 <= hi) else 1.0
     if p is None:
         return "Inconclusive (no p-value)"
     if p < alpha:

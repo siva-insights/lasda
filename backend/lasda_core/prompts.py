@@ -131,7 +131,13 @@ PLAN_SCHEMA = """{
       "independent_variables": ["exact variable names"],
       "controls": ["exact variable names, or empty"],
       "moderator": "exact variable name if the effect is said to differ by it (e.g. 'stronger for women'), else empty",
-      "mediator": "exact variable name if the effect is said to work through it (e.g. 'through trust'), else empty",
+      "mediators": ["exact variable names the effect is said to work through (e.g. 'through trust'), in causal order, else empty"],
+      "mediator_order": "with 2+ mediators: serial if one leads to the next ('through trust and then loyalty'), else parallel",
+      "moderator2": "a second moderator if the effect is said to differ by two things, else empty",
+      "moderator_paths": "which paths the moderator changes: a (x to mediator), b (mediator to outcome), c (x to outcome, the direct effect), d (mediator to mediator); several allowed, e.g. 'a b'; with no mediator: c",
+      "moderator2_paths": "the same for the second moderator, else empty",
+      "moderators_interact": "true if the effect of the first moderator itself depends on the second (a three-way interaction), else false",
+      "process_model": "Hayes' PROCESS model number ONLY if the researcher names one (e.g. 'PROCESS model 7'), else empty",
       "cluster_variable": "exact variable name if cases are grouped (e.g. students in schools, repeated rows per person), else empty",
       "paired_with": "exact variable name of a second measure of the same cases (e.g. score_post for score_pre), else empty",
       "squared": ["exact names of numeric predictors whose effect is said to be curved (diminishing, levelling off, U-shaped, inverted U, too much or too little): adds a squared term; else empty"],
@@ -340,6 +346,14 @@ def option_words(h):
     """The extra terms of a hypothesis in plain words (for the code model and the code summary)."""
     from .selection import options
     o, out = options(h), []
+    from . import process_models
+    if process_models.uses_process(h) or h.get("model") == "process":
+        try:
+            out.append(process_models.describe(h) + " (indirect effects: products of the path coefficients, percentile "
+                       "bootstrap CI with 5000 resamples and SEED; moderation: the interaction and the effect at the 16th, "
+                       "50th and 84th percentiles of the moderator)")
+        except ValueError:
+            pass
     if o["squared"]:
         out.append(f"with a squared term for {', '.join(o['squared'])} (a curved effect; the key quantity is the squared term "
                    f"of {o['squared'][0]})")

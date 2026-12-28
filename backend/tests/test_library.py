@@ -93,11 +93,12 @@ def _check(results, work):
     problems = []
     for hid, call, sign, sig in CASES:
         d = decisions[hid]
-        if d["p_value"] is None or d["estimate"] is None:
+        boot = d["p_value"] is None and d["ci_lower"] is not None and d["ci_upper"] is not None   # mediation: a bootstrap CI
+        if (d["p_value"] is None and not boot) or d["estimate"] is None:
             problems.append(f"{hid} {call}: no main result")
             continue
-        if sig != (d["p_value"] < 0.05):
-            problems.append(f"{hid} {call}: p = {d['p_value']:.4g}")
+        if sig != ((not d["ci_lower"] <= 0 <= d["ci_upper"]) if boot else d["p_value"] < 0.05):
+            problems.append(f"{hid} {call}: p = {d['p_value']}, CI [{d['ci_lower']}, {d['ci_upper']}]")
         if sign and d["estimate"] * sign <= 0:
             problems.append(f"{hid} {call}: estimate {d['estimate']:.4g} has the wrong sign")
     assert not problems, "\n".join(problems)

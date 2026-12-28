@@ -6,7 +6,7 @@ kept, and a disagreement is flagged for the researcher, never applied silently.
 """
 import re
 
-from . import combine
+from . import combine, process_models
 
 MODELS = {
     "ols": "OLS regression", "logit": "Logistic regression", "ordinal": "Ordinal logistic regression",
@@ -14,6 +14,7 @@ MODELS = {
     "paired_ttest": "Paired t-test", "anova": "One-way ANOVA", "chisq": "Chi-square test of independence",
     "correlation": "Pearson correlation", "spearman": "Spearman correlation", "mannwhitney": "Mann-Whitney U test",
     "kruskal": "Kruskal-Wallis test", "mixed": "Linear mixed model", "mediation": "Mediation analysis",
+    "process": "Mediation and moderation (PROCESS)",
     "custom": "Custom analysis (code written by the code model)",
 }
 # Words that show which family a free-text test name belongs to (to compare with the LLM's own suggestion)
@@ -23,6 +24,7 @@ FAMILY_WORDS = {
     "paired_ttest": ["paired", "repeated"], "anova": ["anova", "analysis of variance"], "chisq": ["chi"],
     "correlation": ["correlation", "pearson"], "spearman": ["spearman", "rank"], "mannwhitney": ["mann", "wilcoxon"],
     "kruskal": ["kruskal"], "mixed": ["mixed", "multilevel", "hierarchical", "random"], "mediation": ["mediat"],
+    "process": ["process", "mediat", "moderat", "interaction", "conditional", "indirect", "regression", "logistic"],
 }
 
 
@@ -134,9 +136,13 @@ def choose(h, facts):
                                    "choose the real variable in the plan")
     if second:
         return _pick("paired_ttest", f"{y} and {second} are two measures of the same cases", ["wilcoxon (robustness)"])
+    opts = options(h)
+    y_fits = ty in ("continuous", "proportion", "binary") or (ty == "ordinal" and facts[y].get("points", 0) >= 5)
+    if x and (process_models.uses_process(h) or med):    # mediation (a count outcome too: OLS, as in PROCESS)
+        return _process_pick(h, facts, ty, y_fits or ty == "count")
+    if x and mod and y_fits and not cluster and not opts["squared"]:   # moderation (counts keep Poisson / negative binomial)
+        return _process_pick(h, facts, ty, y_fits)
     if med:
-        if ty in ("continuous", "ordinal", "proportion") and x:
-            return _pick("mediation", f"the hypothesis runs from {x} through the mediator {med} to {y}")
         return _pick("custom", f"mediation with a {ty} outcome is not in the LASDA library")
     if not x:
         return _pick("custom", "the hypothesis names no predictor")
@@ -177,6 +183,34 @@ def choose(h, facts):
     return _pick("custom", f"no rule for a {ty} outcome")
 
 
+def _process_pick(h, facts, ty, y_fits):
+    """Mediation, moderation and moderated mediation: LASDA's PROCESS engine (Hayes' models)."""
+    y, x = h.get("dependent_variable", ""), (h.get("independent_variables") or [""])[0]
+    if not y_fits:
+        return _pick("custom", f"{y} is {ty}; mediation and moderation need a numeric or yes/no outcome")
+    if h.get("cluster_variable") and (h.get("mediators") or h.get("mediator")):
+        return _pick("custom", f"mediation with cases grouped by {h['cluster_variable']} (multilevel mediation) is not in the library")
+    try:
+        sp = process_models.spec(h)
+    except ValueError as e:
+        return _pick("custom", f"the mediation and moderation paths do not fit together: {e}")
+    for m in sp["mediators"]:
+        if facts.get(m, {}).get("type") not in ("continuous", "ordinal", "count", "proportion", "binary"):
+            return _pick("custom", f"the mediator {m} is {facts.get(m, {}).get('type', 'not in the data')}; a mediator must be a number or yes/no")
+    if facts.get(x, {}).get("type") in ("text", "date", "id", "repeated_id"):
+        return _pick("custom", f"{x} is {facts[x]['type']}, not a predictor")
+    why = process_models.describe(h)
+    if ty == "binary":
+        why += f"; {y} is yes/no, so its equation is a logistic regression"
+    elif ty == "count":
+        why += f"; {y} is a count, analysed with OLS as PROCESS does"
+    why += ("; decided on the bootstrap confidence interval of the indirect effect" if sp["mediators"] else
+            f"; decided on the interaction, with the effect of {x} at low, middle and high values of the moderator")
+    pick = _pick("process", why, ["ols with an interaction" if not sp["mediators"] else "custom"])
+    pick["model_label"] = f"PROCESS model {sp['model']} (Hayes)" if sp["model"] else "Mediation and moderation (own paths)"
+    return pick
+
+
 def _with_options(pick, h):
     """Says in the reason which group is compared with the rest."""
     for v, g in options(h)["versus_rest"].items():
@@ -206,4 +240,6 @@ def apply(plan, prof):
             f"The interpretation model suggested \"{llm_test}\"" + (f" ({h['rationale']})" if h.get("rationale") else "")
             + f"; LASDA's rule chose {pick['model_label']}. Check which fits your design.")
         h["test"] = pick["model_label"] if pick["model"] != "custom" else (llm_test or "custom analysis")
+        if pick["model"] == "process":
+            h["process_model"] = process_models.spec(h)["model"] or ""
     return plan

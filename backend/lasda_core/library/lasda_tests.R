@@ -10,7 +10,8 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   poisson = "Poisson regression", negbin = "Negative binomial regression", ttest = "Welch t-test",
   paired_ttest = "Paired t-test", anova = "One-way ANOVA", chisq = "Chi-square test of independence",
   correlation = "Pearson correlation", spearman = "Spearman correlation", mannwhitney = "Mann-Whitney U test",
-  kruskal = "Kruskal-Wallis test", mixed = "Linear mixed model", mediation = "Mediation analysis")
+  kruskal = "Kruskal-Wallis test", mixed = "Linear mixed model", mediation = "Mediation analysis",
+  process = "Mediation and moderation (PROCESS)")
 
 # ---------- small helpers ----------
 
@@ -225,32 +226,469 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
   list(estimate = r, p_value = ct$p.value, ci_lower = tanh(atanh(r) - 1.96 * se), ci_upper = tanh(atanh(r) + 1.96 * se),
        n = n, df = n - 2, effect_size = r, effect_size_name = if (method == "pearson") "r" else "rho")
 }
-.lasda_mediation <- function(df, outcome, x, m, controls, n_boot = 1000) {
-  ctrl <- if (length(controls)) paste("+", paste(vapply(controls, function(v) .lasda_term(df, v), ""), collapse = " + ")) else ""
-  fa <- function(d) stats::lm(stats::as.formula(paste(m, "~", .lasda_term(d, x), ctrl)), d)
-  fb <- function(d) stats::lm(stats::as.formula(paste(outcome, "~", m, "+", .lasda_term(d, x), ctrl)), d)
-  ma <- fa(df); mb <- fb(df); mc <- stats::lm(stats::as.formula(paste(outcome, "~", .lasda_term(df, x), ctrl)), df)
-  ka <- .lasda_key(names(stats::coef(ma)), x)
-  a <- stats::coef(ma)[[ka]]; b <- stats::coef(mb)[[m]]
-  sa <- sqrt(stats::vcov(ma)[ka, ka]); sb <- sqrt(stats::vcov(mb)[m, m])
-  set.seed(if (exists("SEED")) SEED else 42)
-  boots <- replicate(n_boot, { s <- df[sample.int(nrow(df), replace = TRUE), , drop = FALSE]
-    stats::coef(fa(s))[[ka]] * stats::coef(fb(s))[[m]] })
-  ind <- a * b; z <- ind / sqrt(b^2 * sa^2 + a^2 * sb^2)
-  total <- stats::coef(mc)[[.lasda_key(names(stats::coef(mc)), x)]]
-  list(estimate = ind, std_error = stats::sd(boots), statistic = z, p_value = 2 * stats::pnorm(-abs(z)),
-       ci_lower = unname(stats::quantile(boots, 0.025)), ci_upper = unname(stats::quantile(boots, 0.975)), n = nrow(df),
-       effect_size = if (total != 0) ind / total else NA, effect_size_name = "proportion mediated",
-       note = paste0("indirect effect of ", x, " through ", m, "; percentile bootstrap CI (", n_boot, " resamples), Sobel p"),
-       table = data.frame(path = c("a: x -> mediator", "b: mediator -> outcome", "c': direct effect", "c: total effect",
-                                   "indirect effect (a*b)"),
-                          estimate = c(a, b, stats::coef(mb)[[.lasda_key(names(stats::coef(mb)), x)]], total, ind)))
+# ---------- PROCESS: mediation, moderation and moderated mediation (Hayes' models) ----------
+# The same engine as in lasda_tests.py: any number of mediators (parallel, serial or both), up to two moderators (W, Z)
+# on any path, X, W, Z and covariates as numbers, yes/no or several groups; OLS (or logistic for a yes/no outcome);
+# indirect effects are products of the path coefficients, with percentile bootstrap CIs.
+# Path codes: a = X -> every mediator, a1 = X -> the first, b = every mediator -> Y, bk = the last -> Y, c = X -> Y,
+# d = every mediator -> mediator link; or one path by name, e.g. "X->M2" or "M1->M2".
+
+PROCESS_MODELS <- list(
+  "1" = c("none", "c", "", ""), "2" = c("none", "c", "c", ""), "3" = c("none", "c", "c", "c"),
+  "4" = c("parallel", "", "", ""), "5" = c("parallel", "c", "", ""), "6" = c("serial", "", "", ""),
+  "7" = c("parallel", "a", "", ""), "8" = c("parallel", "a c", "", ""), "9" = c("parallel", "a", "a", ""),
+  "10" = c("parallel", "a c", "a c", ""), "11" = c("parallel", "a", "a", "a"), "12" = c("parallel", "a c", "a c", "a c"),
+  "13" = c("parallel", "a c", "a", "a"), "14" = c("parallel", "b", "", ""), "15" = c("parallel", "b c", "", ""),
+  "16" = c("parallel", "b", "b", ""), "17" = c("parallel", "b c", "b c", ""), "18" = c("parallel", "b", "b", "b"),
+  "19" = c("parallel", "b c", "b c", "b c"), "20" = c("parallel", "b c", "b", "b"), "21" = c("parallel", "a", "b", ""),
+  "22" = c("parallel", "a c", "b", ""), "28" = c("parallel", "a", "b c", ""), "29" = c("parallel", "a c", "b c", ""),
+  "58" = c("parallel", "a b", "", ""), "59" = c("parallel", "a b c", "", ""), "60" = c("parallel", "a b", "a", ""),
+  "61" = c("parallel", "a b c", "a", ""), "62" = c("parallel", "a b", "a c", ""), "63" = c("parallel", "a b c", "a c", ""),
+  "64" = c("parallel", "a b", "b", ""), "65" = c("parallel", "a b c", "b", ""), "66" = c("parallel", "a b", "b c", ""),
+  "67" = c("parallel", "a b c", "b c", ""), "68" = c("parallel", "a b", "a", "a"), "69" = c("parallel", "a b c", "a c", "a c"),
+  "70" = c("parallel", "a b", "b", "b"), "71" = c("parallel", "a b c", "b c", "b c"), "72" = c("parallel", "a b", "a b", "a b"),
+  "73" = c("parallel", "a b c", "a b c", "a b c"), "75" = c("parallel", "a b", "a b", ""), "76" = c("parallel", "a b c", "a b c", ""),
+  "80" = c("into_last", "", "", ""), "81" = c("from_first", "", "", ""), "82" = c("two_chains", "", "", ""),
+  "83" = c("serial", "a1", "", ""), "84" = c("serial", "a", "", ""), "85" = c("serial", "a c", "", ""),
+  "86" = c("serial", "a1 c", "", ""), "87" = c("serial", "bk", "", ""), "88" = c("serial", "b", "", ""),
+  "89" = c("serial", "b c", "", ""), "90" = c("serial", "bk c", "", ""), "91" = c("serial", "d", "", ""),
+  "92" = c("serial", "a b c d", "", ""))
+
+.lasda_p_links <- function(order, meds) {
+  k <- length(meds); out <- character(0)
+  if (order == "serial" && k > 1) for (i in 1:(k - 1)) for (j in (i + 1):k) out <- c(out, paste0(meds[i], "->", meds[j]))
+  if (order == "into_last" && k > 1) out <- paste0(meds[-k], "->", meds[k])
+  if (order == "from_first" && k > 1) out <- paste0(meds[1], "->", meds[-1])
+  if (order == "two_chains" && k == 4) out <- c(paste0(meds[1], "->", meds[3]), paste0(meds[2], "->", meds[4]))
+  out
+}
+
+.lasda_p_paths <- function(codes, x, y, meds, links) {
+  if (is.null(codes)) return(character(0))
+  codes <- unlist(strsplit(paste(codes, collapse = " "), "[ ,]+")); codes <- codes[nzchar(codes)]
+  names_ <- c(X = x, Y = y, if (length(meds)) stats::setNames(meds, paste0("M", seq_along(meds))))
+  out <- character(0)
+  for (c0 in codes) {
+    low <- tolower(gsub(" ", "", c0))
+    if (low %in% c("a", "x->m")) out <- c(out, paste0(x, "->", meds))
+    else if (low == "a1") out <- c(out, if (length(meds)) paste0(x, "->", meds[1]))
+    else if (low %in% c("b", "m->y")) out <- c(out, paste0(meds, "->", y))
+    else if (low == "bk") out <- c(out, if (length(meds)) paste0(meds[length(meds)], "->", y))
+    else if (low %in% c("c", "x->y")) out <- c(out, paste0(x, "->", y))
+    else if (low %in% c("d", "m->m")) out <- c(out, links)
+    else if (grepl("->", c0, fixed = TRUE)) {
+      ft <- trimws(strsplit(c0, "->", fixed = TRUE)[[1]])
+      ft <- vapply(ft, function(s) if (s %in% names(names_)) names_[[s]] else if (toupper(s) %in% names(names_)) names_[[toupper(s)]] else s, "")
+      out <- c(out, paste0(ft[1], "->", ft[2]))
+    } else stop(sprintf('Unknown path "%s": use a, a1, b, bk, c, d or a path such as X->M1', c0))
+  }
+  unique(out)
+}
+
+.lasda_p_spec <- function(spec, x, y) {
+  meds <- as.character(unlist(spec$mediators)); meds <- meds[nzchar(meds)]
+  n <- spec$model; w <- spec$W; z <- spec$Z
+  if (!is.null(n) && !is.na(n) && nzchar(as.character(n))) {
+    n <- as.integer(n)
+    t <- PROCESS_MODELS[[as.character(n)]]
+    if (is.null(t)) stop(sprintf("PROCESS model %d is not one of the models LASDA runs: %s", n, paste(names(PROCESS_MODELS), collapse = ", ")))
+    if (t[1] == "none" && length(meds)) stop(sprintf("PROCESS model %d has no mediator", n))
+    if (t[1] != "none" && !length(meds)) stop(sprintf("PROCESS model %d needs at least one mediator", n))
+    links <- .lasda_p_links(t[1], meds); wp <- t[2]; zp <- t[3]; tp <- t[4]
+    if (nzchar(wp) && is.null(w)) stop(sprintf("PROCESS model %d needs a moderator (W)", n))
+    if (nzchar(zp) && is.null(z)) stop(sprintf("PROCESS model %d needs a second moderator (Z)", n))
+  } else {
+    n <- NULL
+    links <- if (length(spec$links)) vapply(spec$links, function(l) paste0(l[1], "->", l[2]), "") else
+      .lasda_p_links(if (is.null(spec$order)) "parallel" else spec$order, meds)
+    wp <- if (is.null(spec$W_paths)) "" else paste(spec$W_paths, collapse = " ")
+    zp <- if (is.null(spec$Z_paths)) "" else paste(spec$Z_paths, collapse = " ")
+    tp <- if (isTRUE(spec$three_way)) wp else ""
+    if (!is.null(w) && !nzchar(wp)) wp <- if (length(meds)) "a" else "c"
+  }
+  if (!is.null(z) && is.null(w)) stop("a second moderator (Z) needs a first one (W)")
+  P <- list(W = if (!is.null(w)) .lasda_p_paths(wp, x, y, meds, links) else character(0),
+            Z = if (!is.null(z)) .lasda_p_paths(zp, x, y, meds, links) else character(0))
+  P$WZ <- if (!is.null(w) && !is.null(z)) intersect(intersect(.lasda_p_paths(tp, x, y, meds, links), P$W), P$Z) else character(0)
+  for (r in c("W", "Z")) for (p in P[[r]]) {
+    ft <- strsplit(p, "->", fixed = TRUE)[[1]]
+    if (!(ft[1] %in% c(x, meds)) || !(ft[2] %in% c(meds, y)) || (ft[1] %in% meds && ft[2] %in% meds && !(p %in% links)) || ft[1] == ft[2])
+      stop(sprintf("%s cannot moderate %s -> %s: that path is not in the model", if (r == "W") w else z, ft[1], ft[2]))
+  }
+  if (is.null(n)) n <- .lasda_p_number(meds, links, P, x, y)
+  list(meds = meds, links = links, W = w, Z = z, paths = P, model = n)
+}
+
+.lasda_p_number <- function(meds, links, P, x, y) {
+  same <- function(a, b) setequal(a, b)
+  for (nm in names(PROCESS_MODELS)) {
+    t <- PROCESS_MODELS[[nm]]; o <- t[1]
+    if ((o == "none") != (length(meds) == 0)) next
+    if ((o == "serial" && length(meds) < 2) || (o == "two_chains" && length(meds) != 4) || (o %in% c("into_last", "from_first") && length(meds) < 3)) next
+    if (o != "none" && !same(.lasda_p_links(o, meds), links)) next
+    W <- .lasda_p_paths(t[2], x, y, meds, links); Z <- .lasda_p_paths(t[3], x, y, meds, links)
+    if (same(W, P$W) && same(Z, P$Z) && same(intersect(intersect(.lasda_p_paths(t[4], x, y, meds, links), W), Z), P$WZ)) return(as.integer(nm))
+  }
+  NULL
+}
+
+.lasda_p_code <- function(df, v, ref = NULL) {
+  s <- df[[v]]
+  if (is.numeric(s)) {
+    u <- sort(unique(s))
+    pts <- if (length(u) <= 2) lapply(u, function(g) list(label = sprintf("%s = %g", v, g), val = stats::setNames(as.numeric(g), v))) else {
+      q <- stats::quantile(s, c(0.16, 0.5, 0.84), type = 7, names = FALSE)
+      lapply(1:3, function(i) list(label = sprintf("%s = %.4g (%dth percentile)", v, q[i], c(16, 50, 84)[i]), val = stats::setNames(q[i], v)))
+    }
+    return(list(cols = stats::setNames(list(as.numeric(s)), v), probes = pts, desc = ""))
+  }
+  lv <- sort(unique(as.character(s)))
+  if (!is.null(ref)) { r <- .lasda_level(s, ref, v); lv <- c(r, setdiff(lv, r)) }
+  if (length(lv) < 2) stop(paste(v, "has only one value"))
+  if (length(lv) == 2) {
+    return(list(cols = stats::setNames(list(as.numeric(as.character(s) == lv[2])), v),
+                probes = list(list(label = paste(v, "=", lv[1]), val = stats::setNames(0, v)), list(label = paste(v, "=", lv[2]), val = stats::setNames(1, v))),
+                desc = sprintf("%s: 1 = %s, 0 = %s", v, lv[2], lv[1])))
+  }
+  nm <- paste0(v, "=", lv[-1])
+  cols <- stats::setNames(lapply(lv[-1], function(g) as.numeric(as.character(s) == g)), nm)
+  pts <- c(list(list(label = paste(v, "=", lv[1]), val = stats::setNames(rep(0, length(nm)), nm))),
+           lapply(lv[-1], function(g) list(label = paste(v, "=", g), val = stats::setNames(as.numeric(nm == paste0(v, "=", g)), nm))))
+  list(cols = cols, probes = pts, desc = sprintf("%s: each group compared with %s", v, lv[1]))
+}
+
+.lasda_p_logit <- function(y, X) {
+  b <- rep(0, ncol(X))
+  for (i in 1:60) {
+    p <- 1 / (1 + exp(-pmin(pmax(X %*% b, -30), 30)))
+    step <- solve(crossprod(X, X * as.vector(p * (1 - p))), crossprod(X, y - p))
+    b <- b + as.vector(step)
+    if (max(abs(step)) < 1e-9) return(b)
+  }
+  stop("the logistic regression did not converge")
+}
+.lasda_p_fit <- function(y, X, logit) if (logit) .lasda_p_logit(y, X) else as.vector(qr.coef(qr(X), y))
+.lasda_p_cov <- function(y, X, b, logit, hc3 = FALSE) {
+  if (logit) { p <- as.vector(1 / (1 + exp(-pmin(pmax(X %*% b, -30), 30)))); return(solve(crossprod(X, X * (p * (1 - p))))) }
+  XtXi <- solve(crossprod(X)); e <- as.vector(y - X %*% b)
+  if (hc3) { h <- rowSums((X %*% XtXi) * X); return(XtXi %*% crossprod(X * (e / (1 - h))) %*% XtXi) }
+  XtXi * sum(e^2) / (length(y) - ncol(X))
+}
+
+.lasda_process <- function(df, outcome, x, covariates, spec, boot = 5000, seed = NULL, level = NULL, hc3 = FALSE, ref = list()) {
+  alpha <- if (exists("ALPHA")) ALPHA else 0.05
+  if (is.null(level)) level <- 1 - alpha
+  alpha <- 1 - level
+  S <- .lasda_p_spec(spec, x, outcome)
+  meds <- S$meds; links <- S$links; P <- S$paths; w <- S$W; z <- S$Z
+  cols <- list(); notes <- character(0)
+  cx <- .lasda_p_code(df, x, ref[[x]]); cols[names(cx$cols)] <- cx$cols; if (nzchar(cx$desc)) notes <- c(notes, cx$desc)
+  X <- names(cx$cols)
+  probes <- list(W = list(list(label = "", val = numeric(0))), Z = list(list(label = "", val = numeric(0))))
+  mcols <- list()
+  for (role in c("W", "Z")) {
+    v <- if (role == "W") w else z
+    if (is.null(v)) next
+    cv <- .lasda_p_code(df, v, ref[[v]])
+    pts <- cv$probes
+    chosen <- spec$probes[[role]]
+    if (length(chosen) && length(cv$cols) == 1 && is.numeric(df[[v]]))
+      pts <- lapply(chosen, function(q) list(label = sprintf("%s = %.4g", v, q), val = stats::setNames(as.numeric(q), v)))
+    cols[names(cv$cols)] <- cv$cols; mcols[[role]] <- names(cv$cols); probes[[role]] <- pts
+    if (nzchar(cv$desc)) notes <- c(notes, cv$desc)
+  }
+  for (m in meds) {
+    if (!is.numeric(df[[m]])) {
+      cm <- .lasda_p_code(df, m)
+      if (length(cm$cols) > 1) stop(paste("the mediator", m, "has several groups; a mediator must be a number or yes/no"))
+      cols[[m]] <- cm$cols[[1]]; notes <- c(notes, paste("mediator", cm$desc))
+    } else cols[[m]] <- as.numeric(df[[m]])
+  }
+  cov <- character(0)
+  for (v in covariates) {
+    if (v %in% c(x, w, z, meds)) next
+    cc <- .lasda_p_code(df, v); cols[names(cc$cols)] <- cc$cols; cov <- c(cov, names(cc$cols))
+  }
+  yv <- df[[outcome]]
+  logit <- !is.numeric(yv) || length(unique(yv)) == 2
+  one <- ""
+  if (logit) { bb <- .lasda_binary(yv); cols[[outcome]] <- bb$y; one <- bb$one
+    notes <- c(notes, sprintf("%s is yes/no: logistic regression for it (effects on the log-odds scale; 1 = %s)", outcome, bb$one)) }
+  else cols[[outcome]] <- as.numeric(yv)
+  src_cols <- function(v) if (v == x) X else v
+  inc_of <- function(target) {
+    from_links <- vapply(strsplit(links[endsWith(links, paste0("->", target))], "->", fixed = TRUE), `[`, "", 1)
+    unique(c(x, from_links, if (target == outcome) meds))
+  }
+  eqs <- list()
+  for (target in c(meds, outcome)) {
+    inc <- inc_of(target)
+    terms <- c(unlist(lapply(inc, src_cols)), cov)
+    for (src in inc) {
+      pth <- paste0(src, "->", target)
+      for (role in c("W", "Z")) if (pth %in% P[[role]])
+        terms <- c(terms, mcols[[role]], as.vector(outer(src_cols(src), mcols[[role]], paste, sep = "*")))
+      if (pth %in% P$WZ) {
+        terms <- c(terms, as.vector(outer(mcols$W, mcols$Z, paste, sep = "*")))
+        for (s in src_cols(src)) terms <- c(terms, as.vector(outer(paste0(s, "*", mcols$W), mcols$Z, paste, sep = "*")))
+      }
+    }
+    eqs[[target]] <- c("const", unique(terms))
+  }
+  n <- nrow(df)
+  column <- function(t) { if (t == "const") return(rep(1, n)); out <- rep(1, n); for (p in strsplit(t, "*", fixed = TRUE)[[1]]) out <- out * cols[[p]]; out }
+  design <- lapply(eqs, function(terms) { M <- vapply(terms, column, numeric(n)); if (is.null(dim(M))) M <- matrix(M, nrow = n); M })
+  fam <- stats::setNames(vapply(names(eqs), function(t) logit && t == outcome, TRUE), names(eqs))
+  coefs <- function(idx = NULL) {
+    out <- list()
+    for (t in names(eqs)) {
+      Xd <- if (is.null(idx)) design[[t]] else design[[t]][idx, , drop = FALSE]
+      yy <- if (is.null(idx)) cols[[t]] else cols[[t]][idx]
+      out[[t]] <- stats::setNames(.lasda_p_fit(yy, Xd, fam[[t]]), eqs[[t]])
+    }
+    out
+  }
+  g0 <- function(b, nm) if (nm %in% names(b)) b[[nm]] else 0
+  slope <- function(b, src, wv, zv) {
+    s <- g0(b, src)
+    for (wc in names(wv)) s <- s + g0(b, paste0(src, "*", wc)) * wv[[wc]]
+    for (zc in names(zv)) {
+      s <- s + g0(b, paste0(src, "*", zc)) * zv[[zc]]
+      for (wc in names(wv)) s <- s + g0(b, paste0(src, "*", wc, "*", zc)) * wv[[wc]] * zv[[zc]]
+    }
+    s
+  }
+  chains <- list()
+  walk <- function(route) {
+    chains[[length(chains) + 1]] <<- route
+    last <- route[length(route)]
+    for (l in links) { ft <- strsplit(l, "->", fixed = TRUE)[[1]]; if (ft[1] == last && !(ft[2] %in% route)) walk(c(route, ft[2])) }
+  }
+  for (m in meds) walk(m)
+  chain_links <- function(ch) paste0(c(x, ch), "->", c(ch, outcome))
+  uses <- function(ch, role) any(chain_links(ch) %in% P[[role]])
+  route_name <- function(ch) paste(c(x, ch, outcome), collapse = " -> ")
+  effects <- list()
+  add <- function(kind, xl, route, wl, zl, f) effects[[length(effects) + 1]] <<- list(kind = kind, x = xl, route = route, W = wl, Z = zl, f = f)
+  none <- list(list(label = "", val = numeric(0)))
+  for (xc in X) {
+    xl <- if (length(X) == 1) "" else sub("^[^=]*=", "", xc)
+    ind <- local({ xc <- xc; function(ch, wv, zv) { force(ch); force(wv); force(zv); function(B) {
+      fr <- c(x, ch); to <- c(ch, outcome); e <- 1
+      for (i in seq_along(fr)) e <- e * slope(B[[to[i]]], if (fr[i] == x) xc else fr[i], wv, zv)
+      e } } })
+    for (ch in chains) {
+      for (wp in (if (uses(ch, "W")) probes$W else none)) for (zp in (if (uses(ch, "Z")) probes$Z else none))
+        add("indirect", xl, route_name(ch), wp$label, zp$label, ind(ch, wp$val, zp$val))
+      for (role in c("W", "Z")) {
+        if (!uses(ch, role)) next
+        other <- if (role == "W") "Z" else "W"
+        nl <- sum(chain_links(ch) %in% P[[role]])
+        for (op in (if (uses(ch, other)) probes[[other]] else none)) {
+          lab_other <- op$label
+          if (nl == 1) {
+            base <- stats::setNames(rep(0, length(mcols[[role]])), mcols[[role]])
+            ones <- if (length(mcols[[role]]) > 1) probes[[role]][-1] else list(list(label = NULL, val = stats::setNames(1, mcols[[role]][1])))
+            for (pp in ones) {
+              lab <- paste0("index of moderated mediation (", if (role == "W") w else z, ")",
+                            if (!is.null(pp$label)) paste0(": ", sub("^.* = ", "", pp$label), " vs ", sub("^.* = ", "", probes[[role]][[1]]$label)) else "")
+              f <- local({ v1 <- pp$val; v0 <- base; o <- op$val; r <- role; cc <- ch
+                function(B) if (r == "W") ind(cc, v1, o)(B) - ind(cc, v0, o)(B) else ind(cc, o, v1)(B) - ind(cc, o, v0)(B) })
+              add("index", xl, route_name(ch), if (role == "W") lab else lab_other, if (role == "Z") lab else lab_other, f)
+            }
+          } else {
+            hi <- probes[[role]][[length(probes[[role]])]]; lo <- probes[[role]][[1]]
+            lab <- paste(hi$label, "minus", lo$label)
+            f <- local({ h <- hi$val; l <- lo$val; o <- op$val; r <- role; cc <- ch
+              function(B) if (r == "W") ind(cc, h, o)(B) - ind(cc, l, o)(B) else ind(cc, o, h)(B) - ind(cc, o, l)(B) })
+            add("contrast", xl, route_name(ch), if (role == "W") lab else lab_other, if (role == "Z") lab else lab_other, f)
+          }
+        }
+      }
+    }
+    if (length(chains) > 1) {
+      dw <- any(vapply(chains, uses, TRUE, role = "W")); dz <- any(vapply(chains, uses, TRUE, role = "Z"))
+      for (wp in (if (dw) probes$W else none)) for (zp in (if (dz) probes$Z else none)) {
+        fs <- lapply(chains, function(ch) ind(ch, wp$val, zp$val))
+        add("total indirect", xl, "all routes", wp$label, zp$label, local({ ff <- fs; function(B) sum(vapply(ff, function(f) f(B), 0)) }))
+      }
+    }
+  }
+  B0 <- tryCatch(coefs(), error = function(e) {
+    if (logit) stop(.lasda_p_separation(design[[outcome]], eqs[[outcome]], cols[[outcome]], outcome, one), call. = FALSE)
+    stop(e)
+  })
+  set.seed(if (!is.null(seed)) seed else if (exists("SEED")) SEED else 42)
+  draws <- NULL; failed <- 0
+  if (length(effects) && boot > 0) {
+    keep <- vector("list", boot)
+    for (i in seq_len(boot)) {
+      idx <- sample.int(n, n, replace = TRUE)
+      Bb <- tryCatch(coefs(idx), error = function(e) NULL)
+      if (is.null(Bb)) { failed <- failed + 1; next }
+      keep[[i]] <- vapply(effects, function(e) e$f(Bb), 0)
+    }
+    keep <- keep[!vapply(keep, is.null, TRUE)]
+    if (length(keep)) draws <- do.call(rbind, keep)
+  }
+  rows <- list()
+  for (i in seq_along(effects)) {
+    e <- effects[[i]]; d <- if (!is.null(draws)) draws[, i] else numeric(0)
+    q <- if (length(d)) stats::quantile(d, c(alpha / 2, 1 - alpha / 2), type = 7, names = FALSE) else c(NA, NA)
+    rows[[i]] <- data.frame(effect = e$kind, x = e$x, route = e$route, W = e$W, Z = e$Z, estimate = e$f(B0),
+                            boot_se = if (length(d) > 1) stats::sd(d) else NA, ci_lower = q[1], ci_upper = q[2], p_value = NA,
+                            how = "bootstrap", stringsAsFactors = FALSE)
+  }
+  covs <- list(); tabs <- list()
+  for (t in names(eqs)) {
+    b <- unname(B0[[t]]); V <- .lasda_p_cov(cols[[t]], design[[t]], b, fam[[t]], hc3); covs[[t]] <- V
+    se <- sqrt(diag(V)); dfree <- n - length(b); st <- b / se
+    p <- if (fam[[t]]) 2 * stats::pnorm(-abs(st)) else 2 * stats::pt(-abs(st), dfree)
+    crit <- if (fam[[t]]) stats::qnorm(1 - alpha / 2) else stats::qt(1 - alpha / 2, dfree)
+    tabs[[t]] <- data.frame(equation = t, term = gsub("*", " x ", eqs[[t]], fixed = TRUE), estimate = b, std_error = se, statistic = st,
+                            p_value = p, ci_lower = b - crit * se, ci_upper = b + crit * se, stringsAsFactors = FALSE)
+  }
+  coef_table <- do.call(rbind, tabs); rownames(coef_table) <- NULL
+  lin <- function(t, grad) {
+    g <- vapply(eqs[[t]], function(c0) if (c0 %in% names(grad)) grad[[c0]] else 0, 0)
+    est <- sum(g * B0[[t]]); se <- sqrt(as.numeric(t(g) %*% covs[[t]] %*% g)); dfree <- n - length(g)
+    st <- est / se; p <- if (fam[[t]]) 2 * stats::pnorm(-abs(st)) else 2 * stats::pt(-abs(st), dfree)
+    crit <- if (fam[[t]]) stats::qnorm(1 - alpha / 2) else stats::qt(1 - alpha / 2, dfree)
+    c(est, se, st, p, est - crit * se, est + crit * se)
+  }
+  grad_slope <- function(src, wv, zv) {
+    g <- stats::setNames(1, src)
+    for (wc in names(wv)) g[paste0(src, "*", wc)] <- wv[[wc]]
+    for (zc in names(zv)) { g[paste0(src, "*", zc)] <- zv[[zc]]; for (wc in names(wv)) g[paste0(src, "*", wc, "*", zc)] <- wv[[wc]] * zv[[zc]] }
+    g
+  }
+  dw <- paste0(x, "->", outcome) %in% P$W; dz <- paste0(x, "->", outcome) %in% P$Z
+  for (xc in X) {
+    xl <- if (length(X) == 1) "" else sub("^[^=]*=", "", xc)
+    for (wp in (if (dw) probes$W else none)) for (zp in (if (dz) probes$Z else none)) {
+      r <- lin(outcome, grad_slope(xc, wp$val, zp$val))
+      rows[[length(rows) + 1]] <- data.frame(effect = if (length(meds)) "direct" else "conditional effect", x = xl,
+                                             route = paste(x, "->", outcome), W = wp$label, Z = zp$label, estimate = r[1], boot_se = r[2],
+                                             ci_lower = r[5], ci_upper = r[6], p_value = r[4], how = "regression", stringsAsFactors = FALSE)
+    }
+  }
+  eff <- do.call(rbind, rows); rownames(eff) <- NULL
+  label <- if (!is.null(S$model)) paste("PROCESS model", S$model) else "Mediation and moderation model (own paths)"
+  res <- list(n = n, table = coef_table, effects = eff, failed = failed, draws = if (is.null(draws)) 0 else nrow(draws),
+              model_number = S$model, spec = S, logit = logit, eqs = eqs, B = B0, covs = covs, probes = probes, mcols = mcols)
+  fmt <- function(v) if (is.na(v)) "NA" else sprintf("%.4g", v)
+  ptxt <- function(p) if (is.na(p)) "NA" else if (p < 0.001) "< 0.001" else sprintf("= %.3f", p)
+  if (!length(meds)) {
+    eq <- eqs[[outcome]]
+    parts <- strsplit(eq, "*", fixed = TRUE)
+    top <- eq[vapply(parts, function(p) length(p) == 3 && p[1] %in% X, TRUE)]
+    if (!length(top)) top <- eq[vapply(parts, function(p) length(p) == 2 && p[1] %in% X && p[2] %in% mcols$W, TRUE)]
+    if (!length(top)) stop("no interaction with X in the model: name a moderator")
+    tab <- tabs[[outcome]]; rownames(tab) <- eq
+    key <- top[which.max(abs(tab[top, "estimate"]))]
+    r <- tab[key, ]
+    res <- c(res, list(estimate = r$estimate, std_error = r$std_error, statistic = r$statistic, p_value = r$p_value,
+                       ci_lower = r$ci_lower, ci_upper = r$ci_upper, df = if (logit) NA else n - length(eq),
+                       term = gsub("*", " x ", key, fixed = TRUE), test = paste0(label, ": interaction ", gsub("*", " x ", key, fixed = TRUE))))
+    if (length(top) > 1) {
+      i <- match(top, eq); b <- B0[[outcome]][i]
+      W_ <- as.numeric(t(b) %*% solve(covs[[outcome]][i, i, drop = FALSE]) %*% b); k <- length(top)
+      if (logit) { res$statistic <- W_; res$p_value <- stats::pchisq(W_, k, lower.tail = FALSE); res$df <- k; how <- sprintf("chi-square(%d) = %.2f", k, W_) }
+      else { res$statistic <- W_ / k; res$p_value <- stats::pf(W_ / k, k, n - length(eq), lower.tail = FALSE); how <- sprintf("F(%d, %d) = %.2f", k, n - length(eq), W_ / k) }
+      notes <- c(notes, sprintf("Overall test of the %d interaction terms: %s, p %s; the estimate shown is the largest term.", k, how, ptxt(res$p_value)))
+    }
+    cond <- eff[eff$effect == "conditional effect", ]
+    jn <- if (length(X) == 1 && !is.null(w) && is.null(z) && length(mcols$W) == 1 && length(probes$W) == 3) .lasda_p_jn(res, x, w, outcome, alpha) else ""
+    notes <- c(notes, paste0("Effect of ", x, " on ", outcome, ": ", paste(vapply(seq_len(nrow(cond)), function(i)
+      sprintf("%s at %s (p %s)", fmt(cond$estimate[i]), paste(Filter(nzchar, c(cond$W[i], cond$Z[i])), collapse = ", "), ptxt(cond$p_value[i])), ""), collapse = "; "), ".", jn))
+    res$note <- paste(notes, collapse = " ")
+    return(res)
+  }
+  cand <- eff[eff$how == "bootstrap", ]
+  pick <- NULL
+  for (kind in c("index", "contrast")) { c0 <- cand[cand$effect == kind, ]; if (nrow(c0)) { pick <- c0[which.max(abs(c0$estimate)), ]; break } }
+  if (is.null(pick)) { c0 <- cand[cand$effect == "total indirect", ]; if (!nrow(c0)) c0 <- cand[cand$effect == "indirect", ]; pick <- c0[which.max(abs(c0$estimate)), ] }
+  what <- switch(pick$effect, index = "index of moderated mediation", contrast = "difference in the indirect effect",
+                 "total indirect" = "total indirect effect", indirect = "indirect effect")
+  if (pick$effect == "index") what <- Filter(function(v) startsWith(v, "index of"), c(pick$W, pick$Z))[1]
+  where <- Filter(function(v) nzchar(v) && !startsWith(v, "index of"), c(if (nzchar(pick$x)) paste(x, "=", pick$x) else "", pick$W, pick$Z))
+  res <- c(res, list(estimate = pick$estimate, std_error = pick$boot_se, statistic = NA, p_value = NA, ci_lower = pick$ci_lower,
+                     ci_upper = pick$ci_upper, df = NA, term = paste0(what, " (", pick$route, if (length(where)) paste0("; ", paste(where, collapse = ", ")), ")"),
+                     test = paste0(label, ": ", what)))
+  ind <- utils::head(cand[cand$effect %in% c("indirect", "total indirect"), ], 8)
+  notes <- c(notes, paste0(sprintf("Decided on the %d%% percentile bootstrap CI (%d resamples%s): it must not include 0. Indirect effects: ",
+                                   round(level * 100), res$draws, if (failed) sprintf(", %d failed", failed) else ""),
+                           paste(vapply(seq_len(nrow(ind)), function(i) sprintf("%s%s %s [%s, %s]", ind$route[i],
+                             if (nzchar(ind$W[i]) || nzchar(ind$Z[i])) paste0(" at ", paste(Filter(nzchar, c(ind$W[i], ind$Z[i])), collapse = ", ")) else "",
+                             fmt(ind$estimate[i]), fmt(ind$ci_lower[i]), fmt(ind$ci_upper[i])), ""), collapse = "; "), "."))
+  res$note <- paste(notes, collapse = " ")
+  res
+}
+
+.lasda_p_separation <- function(X, terms, y, outcome, one) {
+  for (j in seq_along(terms)) {
+    if (terms[j] == "const") next
+    a <- X[y == 1, j]; b <- X[y == 0, j]
+    if (length(a) && length(b) && (min(a) > max(b) || max(a) < min(b))) {
+      cut <- if (min(a) > max(b)) sprintf("above %g", max(b)) else sprintf("below %g", min(b))
+      nm <- gsub("*", " x ", terms[j], fixed = TRUE)
+      return(sprintf("Cannot be tested: %s is perfectly predicted by %s (every case with %s %s has %s = %s, and no other case has). A logistic regression has no estimate then. If %s is computed from %s, test %s as the outcome instead.",
+                     outcome, nm, nm, cut, outcome, one, outcome, nm, nm))
+    }
+  }
+  sprintf("Cannot be tested: the logistic regression for %s has no estimate (its predictors predict it perfectly or almost perfectly). Check whether a predictor is computed from the outcome, or combine small groups.", outcome)
+}
+
+.lasda_p_jn <- function(res, x, w, y, alpha) {
+  eq <- res$eqs[[y]]; B <- res$B[[y]]; V <- res$covs[[y]]; iw <- paste0(x, "*", w)
+  if (!(x %in% eq) || !(iw %in% eq)) return("")
+  i <- match(x, eq); j <- match(iw, eq)
+  b1 <- B[[x]]; b3 <- B[[iw]]
+  crit <- if (res$logit) stats::qnorm(1 - alpha / 2) else stats::qt(1 - alpha / 2, res$n - length(eq))
+  A <- b3^2 - crit^2 * V[j, j]; Bq <- 2 * (b1 * b3 - crit^2 * V[i, j]); C <- b1^2 - crit^2 * V[i, i]
+  disc <- Bq^2 - 4 * A * C
+  if (A == 0 || disc < 0) return(paste0(" Johnson-Neyman: no value of ", w, " where the significance changes."))
+  roots <- sort(c((-Bq - sqrt(disc)) / (2 * A), (-Bq + sqrt(disc)) / (2 * A)))
+  lo <- res$probes$W[[1]]$val[[w]]; hi <- res$probes$W[[length(res$probes$W)]]$val[[w]]
+  sprintf(" Johnson-Neyman: the significance of the effect of %s changes at %s = %s (16th to 84th percentile of %s: %.4g to %.4g).",
+          x, w, paste(sprintf("%.4g", roots), collapse = " and "), w, lo, hi)
+}
+
+.lasda_process_result <- function(df, outcome, predictors, controls, moderator, process, cov = "classic", reference = list()) {
+  p <- process
+  if (!is.null(moderator) && is.null(p$W)) p$W <- moderator
+  res <- .lasda_process(df, outcome, predictors[1], c(predictors[-1], controls), p,
+                        boot = if (is.null(p$boot)) 5000 else p$boot, hc3 = cov == "HC3", ref = reference)
+  res$effect_size <- NA; res$effect_size_name <- ""
+  res
+}
+
+.lasda_process_figure <- function(key, res, outcome, x) {
+  eff <- res$effects
+  sh <- if (!length(res$spec$meds)) eff[eff$effect == "conditional effect", ] else utils::head(eff[eff$effect %in% c("indirect", "total indirect"), ], 14)
+  lab <- vapply(seq_len(nrow(sh)), function(i) { extra <- Filter(nzchar, c(sh$x[i], sh$W[i], sh$Z[i]))
+    substr(if (length(res$spec$meds)) paste0(sh$route[i], if (length(extra)) paste0(" (", paste(extra, collapse = ", "), ")") else "") else paste(extra, collapse = ", "), 1, 60) }, "")
+  title <- paste0(toupper(key), ": ", if (!is.null(res$model_number)) paste("PROCESS model", res$model_number) else "mediation and moderation")
+  save_figure(paste0(key, "_plot"), function() {
+    k <- nrow(sh); yy <- rev(seq_len(k))
+    graphics::par(mar = c(4, 14, 3, 1))
+    graphics::plot(sh$estimate, yy, xlim = range(c(sh$ci_lower, sh$ci_upper, 0), na.rm = TRUE), yaxt = "n", pch = 16, col = "#2346c4",
+                   xlab = if (length(res$spec$meds)) "indirect effect (bootstrap CI)" else paste("effect of", x, "on", outcome), ylab = "", main = title)
+    graphics::segments(sh$ci_lower, yy, sh$ci_upper, yy, col = "#2346c4"); graphics::abline(v = 0, col = "#b42318")
+    graphics::axis(2, at = yy, labels = lab, las = 1, cex.axis = 0.6)
+  })
 }
 
 # ---------- the entry point ----------
 
 .lasda_run <- function(model, data, outcome, predictors, controls, moderator, mediator, cluster, second,
-                       cov = "classic", trim = FALSE, squared = c()) {
+                       cov = "classic", trim = FALSE, squared = c(), process = list(), reference = list()) {
+  if (model %in% c("process", "mediation")) {
+    if (!is.null(mediator) && !length(process$mediators)) process$mediators <- mediator
+    df <- .lasda_clean(data, c(outcome, predictors, controls, moderator, cluster, unlist(process$mediators), process$W, process$Z))
+    if (trim) df <- .lasda_trim(df, c(outcome, predictors[1]))
+    return(.lasda_process_result(df, outcome, predictors, controls, moderator, process, cov, reference))
+  }
   df <- .lasda_clean(data, c(outcome, predictors, controls, moderator, mediator, cluster, second))
   if (trim) df <- .lasda_trim(df, c(outcome, predictors[1]))
   x <- if (length(predictors)) predictors[1] else NULL
@@ -262,7 +700,6 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
     paired_ttest = .lasda_paired(df, outcome, second), anova = .lasda_anova(df, outcome, x),
     kruskal = .lasda_kruskal(df, outcome, x), chisq = .lasda_chisq(df, outcome, x),
     correlation = .lasda_corr(df, x, outcome, "pearson"), spearman = .lasda_corr(df, x, outcome, "spearman"),
-    mediation = .lasda_mediation(df, outcome, x, mediator, controls),
     stop(paste("Unknown model", model)))
 }
 
@@ -272,7 +709,7 @@ LASDA_MODELS <- c(ols = "OLS regression", logit = "Logistic regression", ordinal
 
 lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), controls = c(), moderator = NULL,
                        mediator = NULL, cluster = NULL, second = NULL, robustness = c(), figure = TRUE,
-                       squared = c(), reference = list(), versus_rest = list()) {
+                       squared = c(), reference = list(), versus_rest = list(), process = list()) {
   # Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure.
   # squared: variables entered with a squared term too (a curved effect: decided on the squared term of the first predictor).
   # reference: list(variable = "group") the other groups are compared with. versus_rest: list(variable = "group") compares
@@ -286,13 +723,18 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
     swap <- function(x) if (is.null(x)) x else replace(x, x == v, new)
     predictors <- swap(predictors); controls <- swap(controls); moderator <- swap(moderator); outcome <- swap(outcome)
     squared <- swap(squared)
+    if (length(process$mediators)) process$mediators <- swap(unlist(process$mediators))
+    if (!is.null(process$Z)) process$Z <- swap(process$Z)
   }
   for (v in names(reference)) {
     if (v %in% names(data) && !is.numeric(data[[v]])) data[[v]] <- stats::relevel(factor(data[[v]]), ref = .lasda_level(data[[v]], reference[[v]], v))
   }
+  if (model == "mediation") model <- "process"
   label <- if (model %in% names(LASDA_MODELS)) LASDA_MODELS[[model]] else model
-  res <- .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, squared = squared)
+  res <- .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, squared = squared,
+                    process = process, reference = reference)
   what <- if (!is.null(res$term)) res$term else if (length(predictors)) predictors[1] else second
+  if (model == "process") { label <- sub(":.*$", "", res$test); what <- res$term }
   record_result(hypothesis_id, if (!is.null(what)) paste0(label, " (", what, ")") else label,
                 estimate = res$estimate, std_error = res$std_error, statistic = res$statistic, df = res$df,
                 p_value = res$p_value, ci_lower = res$ci_lower, ci_upper = res$ci_upper, n = res$n,
@@ -300,19 +742,33 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
                 effect_size_name = if (is.null(res$effect_size_name)) "" else res$effect_size_name,
                 note = if (is.null(res$note)) "" else res$note)
   key <- tolower(hypothesis_id)
+  if (model == "process") {   # the other effects as secondary rows, and the table of every effect
+    save_table(res$effects, paste0(key, "_effects"))
+    e <- res$effects
+    for (i in seq_len(nrow(e))) {
+      if (startsWith(res$term, e$effect[i]) || (e$effect[i] == "index" && grepl("index", res$term))) next
+      extra <- Filter(nzchar, c(e$x[i], e$W[i], e$Z[i]))
+      record_result(hypothesis_id, substr(paste0(e$effect[i], ": ", e$route[i], if (length(extra)) paste0(" (", paste(extra, collapse = ", "), ")") else ""), 1, 150),
+                    estimate = e$estimate[i], std_error = e$boot_se[i], ci_lower = e$ci_lower[i], ci_upper = e$ci_upper[i],
+                    p_value = e$p_value[i], n = res$n, note = if (e$how[i] == "bootstrap") "bootstrap CI" else "")
+    }
+    process$boot <- min(if (is.null(process$boot)) 5000 else process$boot, 1000)   # robustness reruns
+  }
   if (!is.null(res$table)) save_table(res$table, paste0(key, "_model"))
   else save_table(as.data.frame(res[!vapply(res, function(v) is.list(v) || is.null(v) || inherits(v, "lm"), TRUE)]), paste0(key, "_model"))
 
   for (check in robustness) {
     r <- tryCatch({
       out <- NULL
-      if (check == "robust_se" && model %in% c("ols", "logit", "poisson", "negbin") && is.null(cluster)) {
+      if (check == "robust_se" && (model %in% c("ols", "logit", "poisson", "negbin") || (model == "process" && !is.na(res$p_value))) && is.null(cluster)) {
         out <- list(name = "Robust (HC3) standard errors",
-                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov = "HC3", squared = squared))
-      } else if (check == "controls" && length(controls) && model %in% c("ols", "logit", "poisson", "negbin", "ordinal", "mixed")) {
+                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, cov = "HC3", squared = squared,
+                                   process = process, reference = reference))
+      } else if (check == "controls" && length(controls) && model %in% c("ols", "logit", "poisson", "negbin", "ordinal", "mixed", "process")) {
         out <- list(name = "Without control variables",
-                    r = .lasda_run(model, data, outcome, predictors, c(), moderator, mediator, cluster, second, squared = squared))
-      } else if (check == "nonparametric" && !length(squared) && (model %in% names(.lasda_nonparametric) ||
+                    r = .lasda_run(model, data, outcome, predictors, c(), moderator, mediator, cluster, second, squared = squared,
+                                   process = process, reference = reference))
+      } else if (check == "nonparametric" && model != "process" && !length(squared) && (model %in% names(.lasda_nonparametric) ||
                  (model == "ols" && length(predictors) == 1 && !length(controls) && is.null(moderator) && is.numeric(data[[predictors[1]]])))) {
         alt <- if (model %in% names(.lasda_nonparametric)) .lasda_nonparametric[[model]] else "spearman"
         rr <- if (alt == "wilcoxon") .lasda_wilcoxon(.lasda_clean(data, c(outcome, second)), outcome, second)
@@ -320,7 +776,8 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
         out <- list(name = .lasda_nonparametric_name[[alt]], r = rr)
       } else if (check == "outliers" && model != "chisq" && is.numeric(data[[outcome]]) && length(unique(data[[outcome]])) > 2) {
         out <- list(name = "Without extreme values (|z| > 3)",
-                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, trim = TRUE, squared = squared))
+                    r = .lasda_run(model, data, outcome, predictors, controls, moderator, mediator, cluster, second, trim = TRUE, squared = squared,
+                                   process = process, reference = reference))
       }
       out
     }, error = function(e) list(name = paste0(check, " (could not run)"), r = list(), note = conditionMessage(e)))
@@ -333,7 +790,8 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
   chk <- tryCatch(.lasda_checks(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res),
                   error = function(e) data.frame(check = "model checks", result = "not run", advice = substr(conditionMessage(e), 1, 150)))
   save_table(chk, paste0(key, "_checks"))
-  if (isTRUE(figure)) try(.lasda_figure(key, model, .lasda_clean(data, c(outcome, if (length(predictors)) predictors[1], second)),
+  if (isTRUE(figure) && model == "process") try(.lasda_process_figure(key, res, outcome, predictors[1]), silent = TRUE)
+  else if (isTRUE(figure)) try(.lasda_figure(key, model, .lasda_clean(data, c(outcome, if (length(predictors)) predictors[1], second)),
                                         outcome, predictors, second, .lasda_curved(squared, predictors, moderator)), silent = TRUE)
   invisible(res)
 }
@@ -382,6 +840,14 @@ lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), co
 .lasda_checks <- function(key, model, data, outcome, predictors, controls, moderator, mediator, cluster, second, res) {
   rows <- list()
   fit <- res$fit
+  if (model == "process") {
+    b <- res$draws; f <- res$failed
+    if (b + f > 0) rows[[length(rows) + 1]] <- .lasda_row(sprintf("Bootstrap resamples: %d used, %d failed", b, f), b, NA, ok = f <= 0.05 * max(b + f, 1),
+      advice = "many resamples failed (small groups or a yes/no outcome that is almost always the same): interpret with care")
+    rows[[length(rows) + 1]] <- .lasda_row(paste("Cases used:", res$n), res$n, NA, ok = res$n >= 100,
+      advice = "a small sample makes bootstrap intervals of indirect effects unstable")
+    return(do.call(rbind, rows))
+  }
   df <- .lasda_clean(data, c(outcome, predictors, controls, moderator, mediator, cluster, second))
   if (model == "ols" && !is.null(fit)) {
     e2 <- stats::residuals(fit)^2; X <- stats::model.matrix(fit)

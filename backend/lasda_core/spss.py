@@ -108,6 +108,18 @@ def _hypothesis(h, cols, alpha):
     elif m == "mixed":
         out.append(f"MIXED {y}{_by_with(cats, nums)}\n  /FIXED={design} | SSTYPE(3)\n  /METHOD=REML\n"
                    f"  /PRINT=SOLUTION TESTCOV\n  /RANDOM=INTERCEPT | SUBJECT({cl}) COVTYPE(VC).")
+    elif m == "process":
+        from . import process_models
+        sp = process_models.spec(h)
+        meds = " ".join(sp["mediators"])
+        line = (f"PROCESS y={y} /x={x[0] if x else ''}" + (f" /m={meds}" if meds else "") + (f" /w={sp['W']}" if sp["W"] else "")
+                + (f" /z={sp['Z']}" if sp["Z"] else "") + (f" /cov={' '.join(ctrl + x[1:])}" if ctrl or x[1:] else "")
+                + f" /model={sp['model'] or 4} /boot=5000 /seed=42.")
+        out.append("* Needs Hayes' PROCESS macro for SPSS (processmacro.org), installed or run with INSERT FILE.")
+        if not sp["model"]:
+            out.append(f"* These paths match no numbered model ({process_models.describe(h)}); PROCESS can run them with its "
+                       "BMATRIX and WMATRIX options. The line below is a starting point; LASDA's own results are in analysis.py.")
+        out.append(line)
     elif m == "mediation":
         out.append(f"* SPSS has no built-in mediation test. With Hayes' PROCESS macro installed, run:\n"
                    f"*   PROCESS y={y} /x={g} /m={med}" + (f" /cov={' '.join(ctrl)}" if ctrl else "") + " /model=4 /boot=5000 /seed=42.\n"

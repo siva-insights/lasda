@@ -16,7 +16,9 @@ LANGS = {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}
 PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
              "openrouter": "OpenRouter"}
 HYP_ROLES = (("Moderator", "moderator"), ("Mediator", "mediator"), ("Grouped by", "cluster_variable"), ("Second measure", "paired_with"),
-             ("Reference group", "reference_group"), ("One group vs the rest", "one_vs_rest"))
+             ("Reference group", "reference_group"), ("One group vs the rest", "one_vs_rest"), ("Second moderator", "moderator2"),
+             ("Mediator order", "mediator_order"), ("Mediator links", "mediator_links"), ("Paths the moderator changes", "moderator_paths"),
+             ("Paths the second moderator changes", "moderator2_paths"))
 DASH_CHART = (("Title", "title"), ("Type", "type"), ("Across (x)", "x"), ("Up (y)", "y"), ("Colour by", "color"), ("Summary", "agg"),
               ("Description", "description"))
 DIRECTIONS = ("positive", "negative", "difference", "none")
@@ -253,6 +255,10 @@ def build(path, cfg):
                     _kv(doc, key, h[k])
             if h.get("squared"):
                 _kv(doc, "Curved effect (squared term)", ", ".join(h["squared"]))
+            if len(h.get("mediators") or []) > 1:
+                _kv(doc, "Mediators", ", ".join(h["mediators"]))
+            if h.get("moderators_interact"):
+                _kv(doc, "Moderators interact", "yes")
             more(h)
     doc.save(path)
 
@@ -437,6 +443,8 @@ def parse(path):
                     "rationale": "", "enabled": kv.get("included", "yes").startswith("y"),
                     **{k: kv.get(name.lower(), "") for name, k in HYP_ROLES},
                     "squared": [x.strip() for x in kv.get("curved effect (squared term)", "").split(",") if x.strip()],
+                    "mediators": [x.strip() for x in (kv.get("mediators") or kv.get("mediator", "")).split(",") if x.strip()],
+                    "moderators_interact": kv.get("moderators interact", "").startswith("y"),
                     **({"model": kv["model"], "model_locked": True} if kv.get("model") else {})})
             new = [plan[k][-1] for k in ("text", "charts", "prescriptive", "predictive", "descriptive", "explore", "hypotheses") if plan.get(k)
                    and plan[k][-1]["id"] == head.split(" ")[-1].strip()]

@@ -347,7 +347,10 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         doc.add_paragraph().add_run("Correction for testing several hypotheses (Holm)").bold = True
         _table(doc, hrows)
     if decisions:
-        doc.add_paragraph(f"Decision rule: p < {meta['alpha']} with the estimate in the expected direction.").runs[0].italic = True
+        boot = any(d["p_value"] is None and d["ci_lower"] is not None for d in decisions)
+        doc.add_paragraph(f"Decision rule: p < {meta['alpha']} with the estimate in the expected direction"
+                          + (f"; for indirect effects (mediation), the {round((1 - meta['alpha']) * 100)}% bootstrap confidence "
+                             "interval must not include 0." if boot else ".")).runs[0].italic = True
 
     _heading(doc, "2. Data")
     if narrative.get("data_description"):
