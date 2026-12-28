@@ -14,7 +14,7 @@ on:
       - .github/workflows/build.yml
       - index.html
       - helper.html
-  workflow_dispatch:   # GitHub sometimes has no Mac runner and cancels build-mac: then click "Run workflow" (or Re-run failed jobs)
+  workflow_dispatch:   # GitHub sometimes has no Mac runner and cancels build-mac: retry-mac.yml re-runs it (or click Re-run failed jobs)
 
 jobs:
   test:
