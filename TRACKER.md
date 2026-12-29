@@ -819,3 +819,4 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Live: qwen2.5-coder:7b answered "mixed model vs regression" in 3.7 s and a follow-up using the conversation; page driven
   headless against a source helper on 8799 (stopped).
 
+- Released as build-93 (ccdb602, API 56; Mac zip checked). Build-92 had the sitemap / site data / blocked help (5de17dc).
