@@ -2276,7 +2276,9 @@
       comparable: $("#trendScale").value === "one", anchor: $("#trendAnchor").value.trim() };
   }
   function trendTime(s, ks) {
-    const n = ks.length, req = s.comparable ? Math.ceil(n / 4) : n, look = ks.filter((k) => hasCategory(k) && !trendChosen(k)).length;
+    const [aw, ac = ""] = (s.anchor || "").split("|").map((x) => x.trim().toLowerCase());   // an anchor that is one of the keywords is asked with every group anyway
+    const same = !!aw && ks.some((k) => k.keyword.trim().toLowerCase() === aw && (!ac || (k.category || "").trim().toLowerCase() === ac));
+    const n = ks.length, req = s.comparable ? Math.max(1, Math.ceil((n - (same ? 1 : 0)) / 4)) : n, look = ks.filter((k) => hasCategory(k) && !trendChosen(k)).length;
     const sec = Math.max(0, req - 1) * 90 + req * 4 + look * 6, h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
     return { req, words: sec < 60 ? "less than a minute" : h ? `${h} h ${m} min` : `${m} min` };
   }
@@ -2293,7 +2295,8 @@
     const ks = trendKeywords();
     if (!ks.length) { setNote($("#trendTime"), ""); return; }
     const t = trendTime(s, ks);
-    setNote($("#trendTime"), `${t.req} request${t.req === 1 ? "" : "s"} to Google: about ${t.words}, with a pause of 1 to 2 minutes between them. If Google asks LASDA to slow down, it waits longer (30 minutes or more) and the run takes longer.`, "progress");
+    setNote($("#trendTime"), t.req === 1 ? `1 request to Google: ${t.words === "less than a minute" ? "" : "about "}${t.words}.`
+      : `${t.req} requests to Google: about ${t.words}, with a pause of 1 to 2 minutes between them. If Google asks LASDA to slow down, it waits longer (30 minutes or more) and the run takes longer.`, "progress");
   }
   // 2.5: Google's matches (one quick request per keyword with a category), shown so the researcher can change them
   const matchKey = (k) => `${k.keyword}|${k.category}`;

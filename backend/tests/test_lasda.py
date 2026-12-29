@@ -481,3 +481,110 @@ def test_thinking_setting(monkeypatch):
     assert ask("onoff", False) == "OK"
     ask("levels", "high"); ask("plain", True); ask("onoff", None); ask("onoff", True, quick=True); ask("levels", True)
     assert sent == [False, "high", "not sent", "not sent", False, "not sent"]      # only what the model offers is ever sent
+
+
+def test_cleaning_that_blanks_good_values_or_keeps_missing_codes_is_flagged(tmp_path, monkeypatch):
+    """Siva's check (29 Dec 2026): gender recoded from F/M/NB only blanked most rows, other region spellings became blank,
+    and -99 / 99 stayed in. LASDA shows every value of a category to the model and flags what still went wrong."""
+    import numpy as np
+    import pandas as pd
+    from lasda_core import repair
+    monkeypatch.setattr(profiler, "analysis_python", lambda: sys.executable)
+    rng = np.random.default_rng(1)
+    n = 420
+    raw = pd.DataFrame({"gender": rng.choice(["F", "M", "NB", "Female", "female", "Male", "male ", "Non-binary"], n),
+                        "region": rng.choice(["North", "north", "N.", "South", "East", "West", "west"], n),
+                        "age": rng.integers(18, 70, n), "satisfaction": rng.integers(1, 6, n)})
+    raw.loc[:11, "age"], raw.loc[20:28, "satisfaction"] = -99, 99
+    (tmp_path / "raw").mkdir()
+    raw.to_csv(tmp_path / "raw" / "customers.csv", index=False)
+    prof = profiler.profile(tmp_path / "raw", ["customers.csv"])
+    text = profiler.profile_for_prompt(prof, include_samples=False)
+    assert "Non-binary" in text and "male " in text and "values: " in text          # every value of a category, not 5
+    model = ("df['gender'] = df['gender'].map({'F': 'Female', 'M': 'Male', 'NB': 'Non-binary'})\n"
+             "df['region'] = df['region'].map({'North': 'North', 'South': 'South', 'East': 'East', 'West': 'West'})\n"
+             "df['age'].replace(-99, np.nan, inplace=True)\n")
+    fixed, n_fixed = repair.fix_inplace(model)
+    assert n_fixed == 1 and "df['age'] = df['age'].replace(-99, np.nan)\n" in fixed
+    df = raw.copy()
+    exec(fixed, {"df": df, "np": np})
+    assert (df["age"] == -99).sum() == 0                                             # pandas 3: the rewritten line works
+    (tmp_path / "out").mkdir()
+    df.to_csv(tmp_path / "out" / "analysis_data.csv", index=False)
+    prepared = profiler.profile(tmp_path / "out", ["analysis_data.csv"])
+    flags = engine._blanked_flags(prof, prepared) + engine._codes_left(prepared)
+    names = [f.split(":")[0] for f in flags]
+    assert names == ["gender", "region", "satisfaction"], flags                       # age: the -99 codes explain its blanks
+    assert "female (" in flags[0] and "Say in the instructions" in flags[0] and "99 (9 rows)" in flags[2]
+    assert "ChainedAssignmentError" in codegen.header("python", prof, "m", 1, 0.05)    # any other change on a copy stops the run
+
+
+def test_a_numbered_question_left_out_of_the_plan_is_named():
+    """Siva's check (29 Dec 2026): the plan left out Q1 (spend by plan) and nothing said so."""
+    plan = engine.normalize_plan({"hypotheses": [{"id": "H1", "statement": "Satisfaction differs by region", "dependent_variable": "satisfaction",
+                                                  "independent_variables": ["region"]}],
+                                  "descriptive": [{"id": "D1", "question": "Plans by region", "variables": ["plan", "region"]}]})
+    words = "H1: satisfaction differs by region\nQ1: What is the average monthly spend by plan?\nQ2: How many plans per region?"
+    got = engine._unplanned(plan, words)
+    assert len(got) == 1 and got[0].startswith('Q1 ("What is the average monthly spend by plan?") is not in the plan')
+    plan["descriptive"].append({"id": "D2", "question": "Average monthly spend by plan", "variables": ["monthly_spend", "plan"]})
+    assert engine._unplanned(plan, words) == [] and engine._unplanned(plan, "Look at spend by plan.") == []
+
+
+def test_a_summary_section_holds_no_tables():
+    """Siva's check (29 Dec 2026): results tables and figures piled up under the Executive summary's first paragraph."""
+    from lasda_core.report import place_tables
+    template = {"sections": [{"heading": "Executive summary"}, {"heading": "Method"}, {"heading": "Key findings"},
+                             {"heading": "Recommendations"}]}
+    written = [{"tables": ["h1_results", "d1_means"], "figures": ["h1_box"]}, {"tables": ["sample"], "figures": []},
+               {"tables": ["d1_means", "h2_results"], "figures": []}, {"tables": ["h2_results"], "figures": []}]
+    got = place_tables(template, written)
+    assert got[0] == {"tables": [], "figures": []} and got[3] == {"tables": [], "figures": []}
+    assert got[1]["tables"] == ["sample"] and got[2] == {"tables": ["h1_results", "d1_means", "h2_results"], "figures": ["h1_box"]}
+    assert place_tables({"sections": [{"heading": "Summary"}, {"heading": "Discussion"}]}, written[:2])[0]["tables"] == []   # no findings section: after the sections
+
+
+def _recode_run(tmp_path, language, tool, body):
+    import subprocess
+    import pandas as pd
+    pd.DataFrame({"id": range(12), "gender": ["F", "M", "NB", "Female", "female", "Male", "male ", "Non-binary", None, "f", "Woman", "woman"]}).to_csv(tmp_path / "g.csv", index=False)
+    head = codegen.header(language, {"folder": str(tmp_path), "datasets": []}, "test", 42, 0.05)
+    work = tmp_path / language
+    work.mkdir()
+    codegen.install_library(work, language)
+    (work / "output").mkdir()
+    script = work / f"prepare_data.{codegen.EXT[language]}"
+    script.write_text(head + body, encoding="utf-8")
+    cmd = [tool, script.name] if language == "python" else [tool, "--no-save", "-e", f"source('{script.name}')"]
+    r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-3000:]
+    return pd.read_csv(work / "output" / "analysis_data.csv", keep_default_na=False)["gender"].tolist(), engine._recode_kept(work)
+
+
+def test_a_recode_keeps_the_values_it_does_not_name(tmp_path):
+    """Siva (29 Dec 2026): the model only lists the values it was shown, and .map() blanks every other one. LASDA rewrites
+    .map({...}) to lasda_recode, which keeps them as they were (capitals and spaces do not matter) and lists them."""
+    from lasda_core import repair
+    model = ("gender_map = {'F': 'Female', 'M': 'Male', 'NB': 'Non-binary'}\n"
+             "analysis_data = pd.read_csv(DATA_DIR / 'g.csv')\n"
+             "analysis_data['gender'] = analysis_data['gender'].map(gender_map)\n"
+             "analysis_data['g2'] = analysis_data.gender.map({'Female': 1, 'Male': 0}).fillna(-1)\n"
+             "analysis_data['g3'] = analysis_data['gender'].map(str.upper, na_action='ignore')\n"
+             "analysis_data = save_analysis_data(analysis_data)\n")
+    body, n = repair.fix_map(model)
+    assert n == 2 and "lasda_recode(analysis_data['gender'], gender_map)" in body and ".map(str.upper, na_action='ignore')" in body
+    got, flags = _recode_run(tmp_path, "python", sys.executable, engine._clean_body(model, "python"))
+    want = ["Female", "Male", "Non-binary", "Female", "Female", "Male", "Male", "Non-binary", "", "Female", "Woman", "woman"]
+    assert got == want                                                     # "f" = "F", "male " = "Male"; Woman kept, not blank
+    assert flags == ["gender: these values were not in the recoding, so they were kept as they were: Woman (1), woman (1), Non-binary (2). "
+                     "Say in the instructions what each should become, or fix the code, and apply again."]   # Non-binary: not in the 1/0 recode
+
+
+@pytest.mark.skipif(not env_manager.rscript_path(), reason="R not installed")
+def test_the_r_recode_keeps_them_too(tmp_path):
+    body = ('analysis_data <- read.csv(file.path(DATA_DIR, "g.csv"), stringsAsFactors = FALSE, na.strings = "")\n'
+            'analysis_data$gender <- lasda_recode(analysis_data$gender, c(F = "Female", M = "Male", NB = "Non-binary"))\n'
+            'analysis_data <- save_analysis_data(analysis_data)\n')
+    got, flags = _recode_run(tmp_path, "r", env_manager.rscript_path(), body)
+    assert got == ["Female", "Male", "Non-binary", "Female", "Female", "Male", "Male", "Non-binary", "", "Female", "Woman", "woman"]
+    assert len(flags) == 1 and flags[0].startswith("gender: ") and "Woman (1)" in flags[0] and "woman (1)" in flags[0]

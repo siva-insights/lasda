@@ -77,6 +77,30 @@ def _asked_for(plan, own_words):
     return asked
 
 
+_NUMBERED = re.compile(r"^\s*((?:R?Q|H)\d+[a-z]?)\s*[:.)\-]\s*(.+)", re.I)
+
+
+def _unplanned(plan, own_words):
+    """Numbered hypotheses and questions in the researcher's words (H1: ..., Q1: ...) that no item of the plan answers:
+    the model left them out, so the researcher is told before approving (it is not added for them: the model's reading of
+    a question is not LASDA's to guess)."""
+    def text(x):
+        parts = [x.get(k) for k in ("statement", "question", "group_by", "time_var", "outcome", "dependent_variable")]
+        return _words(" ".join(str(p or "") for p in parts + x.get("variables", []) + x.get("independent_variables", []) + x.get("controls", [])))
+    items = [x for x in plan["hypotheses"] + plan_items(plan) if x.get("enabled", True)]
+    have = [text(x) for x in items]
+    out = []
+    for line in re.split(r"\n|;", own_words or ""):
+        m = _NUMBERED.match(line)
+        if not m:
+            continue
+        words = [w for w in _words(m.group(2)) if len(w) > 3 and w not in _FILLER]
+        if words and not any(sum(any(_same_word(w, x) for x in h) for w in words) >= 0.6 * len(words) for h in have):
+            out.append(f"{m.group(1).upper()} (\"{m.group(2).strip()[:120]}\") is not in the plan. Add it, or say it again in your "
+                       "words and draft the plan again.")
+    return out
+
+
 def _rewording(asked, done):
     """True when "done" only respells or rewords "asked" (every asked word is in done, allowing typos): not a change."""
     a, d = [w for w in _words(asked) if len(w) > 2], _words(done)
@@ -605,7 +629,7 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
         links, prepared = combine_files(job, run_dir, plan, prof, merge_words)
         prof = prepared
         job.step("combine", "done", "files merged as you asked" if plan["combined"] else "")
-    warnings = text_notes + links + plan_warnings(plan, prof)
+    warnings = _unplanned(plan, merge_words if authoritative else own_words) + text_notes + links + plan_warnings(plan, prof)
     # the test must answer what the hypothesis says (curved, one group vs the rest, a reference group, controls per hypothesis)
     warnings += wording.check(plan, prof, "" if authoritative else hyp_words, general_words, fix=True)
     selection.apply(plan, prof, fresh=True)   # LASDA's rule table chooses each model; each method's assumptions from its fixed list
@@ -1014,7 +1038,7 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     job.step("check", "running")
     raw = _load_state(prep_dir / "data_profile_raw.json")
     prepared = _prepared_profile(prep_dir)
-    flags = _collapsed_flags(raw, prepared)
+    flags = _blanked_flags(raw, prepared) + _recode_kept(prep_dir) + _collapsed_flags(raw, prepared) + _codes_left(prepared)
     flags += _profile_flags(prepared, skip={f.split(":", 1)[0] for f in flags})
     prep_log = next((t["rows"] for t in _read_tables(prep_dir) if t["name"] == "prep_log"), [])
     state.update(prepared_rows=max([d["rows"] for d in prepared["datasets"]] or [0]),
@@ -1188,6 +1212,63 @@ def _collapsed_flags(raw, prepared):
             if c.get("n_unique") == 1 and before.get(c["name"], 0) > 1:
                 out.append(f"{c['name']}: had {before[c['name']]} different values in the data files but only one after "
                            "preprocessing. The preprocessing probably recoded it wrongly; fix the preprocessing plan and run it again.")
+    return out
+
+
+def _blanked_flags(raw, prepared):
+    """A column that had a value in a row before preparation but is blank after it, in many more rows than codes for a
+    missing answer (-99) explain, was recoded with a list that left out some of its values (other spellings such as
+    "female" next to "F"). The values it had are listed, so the researcher can say how each one should be recoded."""
+    before = {}
+    for d in raw.get("datasets", []):
+        for c in d.get("columns", []):
+            codes = sum(v for x in c.get("issues") or [] if x.get("type") == "missing_codes" for v in x.get("codes", {}).values())
+            rows = d.get("rows") or 0
+            if rows and c["name"] not in before:
+                before[c["name"]] = (c.get("missing_pct") or 0, 100 * codes / rows, c)
+    out = []
+    for d in prepared.get("datasets", []):
+        for c in d.get("columns", []):
+            if c["name"] not in before or c["name"].endswith("_outlier"):
+                continue
+            was, coded, old = before[c["name"]]
+            now = c.get("missing_pct") or 0
+            if now - was - coded >= 5:
+                values = ", ".join(f"{k} ({v})" for k, v in (old.get("top_values") or {}).items())
+                out.append(f"{c['name']}: blank in {was:g}% of rows in the data files but {now:g}% after preprocessing. The "
+                           "recoding probably left out some of its values (other spellings or labels)"
+                           + (f"; in the data files it has: {values}" + (" and more" if (old.get("n_unique") or 0) > len(old.get("top_values") or {}) else "") if values else "")
+                           + ". Say in the instructions what each value should become, or fix the code, and apply again.")
+    return out
+
+
+def _recode_kept(prep_dir):
+    """Values lasda_recode kept as they were because the mapping did not name them (other spellings, or values the model
+    was not shown): listed per variable, so the researcher can say what each should become."""
+    rows = next((t["rows"] for t in _read_tables(prep_dir) if t["name"] == "lasda_recode_kept"), [])
+    if len(rows) < 2:
+        return []
+    head, by = rows[0], {}
+    for r in rows[1:]:
+        x = dict(zip(head, r))
+        item = f"{x.get('value', '')} ({x.get('rows', '')})"
+        if item not in by.setdefault(str(x.get("variable", "")), []):   # the same column recoded twice: once
+            by[str(x.get("variable", ""))].append(item)
+    return [f"{v}: these values were not in the recoding, so they were kept as they were: {', '.join(vals[:15])}"
+            + (f" and {len(vals) - 15} more" if len(vals) > 15 else "")
+            + ". Say in the instructions what each should become, or fix the code, and apply again." for v, vals in by.items()]
+
+
+def _codes_left(prepared):
+    """Codes for a missing answer (-99, 99 on a 1-5 scale) still in the cleaned data: counted as real values."""
+    out = []
+    for d in prepared.get("datasets", []):
+        for c in d.get("columns", []):
+            for x in c.get("issues") or []:
+                if x.get("type") == "missing_codes":
+                    codes = ", ".join(f"{k} ({v} rows)" for k, v in x.get("codes", {}).items())
+                    out.append(f"{c['name']}: {codes} still in the cleaned data; it looks like a code for a missing answer "
+                               "and would be counted as a real value. If it is one, say so in the instructions and apply again.")
     return out
 
 
@@ -2062,6 +2143,8 @@ def _clean_body(body, language):
     marker = {"stata": "* ---- Analysis ----", "spss": "* ---- Data preparation ----."}.get(language, "# ---- Analysis ----")
     if marker in body:
         body = body.rsplit(marker, 1)[1]
+    if language == "python":   # pandas 3: df['x'].replace(..., inplace=True) changes nothing; written so that it does
+        body = repair.fix_map(repair.fix_inplace(body)[0])[0]   # .map({...}) blanks every value it leaves out: LASDA's recode keeps them
     if language == "spss":   # an SPSS comment runs on to the next period: end every comment line with one
         body = "\n".join(x + "." if x.lstrip().startswith("*") and not x.rstrip().endswith(".") else x
                          for x in body.splitlines())

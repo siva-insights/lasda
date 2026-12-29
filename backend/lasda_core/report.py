@@ -226,7 +226,7 @@ def _assumption_section(doc, rows):
 
 
 def _is_data_part(name):
-    return name == "prep_log" or name.startswith("eda_")
+    return name in ("prep_log", "lasda_recode_kept") or name.startswith("eda_")
 
 
 def _data_chapter(doc, raw_prof, prepared, tables, figures, state, allowed, flagged):
@@ -536,7 +536,7 @@ def build_report(path, plan, prof, decisions, tables, figures, narrative, meta, 
         _heading(doc, "Exploratory patterns (no hypothesis)", level=2)
         for x in meta["explore"]:
             show_item(x, True)
-    rest_t = [t for t in tables if t["name"] not in shown_tables]
+    rest_t = [t for t in tables if t["name"] not in shown_tables and t["name"] != "lasda_recode_kept"]   # said in the data checks
     rest_f = [f for n, f in fig_by_name.items() if n not in shown_figs]
     if rest_t or rest_f:
         _heading(doc, "Other tables and figures", level=2)
@@ -646,6 +646,26 @@ def template_outline(path):
     return {"title": title, "sections": sections[:40], "file": path.name}
 
 
+_SUMMARY = re.compile(r"\b(executive summary|summary|abstract|overview|introduction|background|key (takeaways|points|messages)|"
+                      r"purpose|scope|objectives?|aims?|recommendations?|conclusions?|next steps|references|appendix)\b", re.I)
+_FINDINGS = re.compile(r"\b(results?|findings?|analysis|analyses|evidence|insights?)\b", re.I)
+
+
+def place_tables(template, written):
+    """Which section shows each table and figure. The model names them per section, each section written on its own, so the
+    first section (often the Executive summary) can take them all. A summary, introduction or conclusion is text only:
+    what it named goes to the results or findings section (else after the sections, under Other tables and figures)."""
+    secs = template["sections"]
+    findings = next((i for i, x in enumerate(secs) if _FINDINGS.search(x["heading"]) and not _SUMMARY.search(x["heading"])), None)
+    placed = [{"tables": [], "figures": []} for _ in secs]
+    for i, (sec, out) in enumerate(zip(secs, written)):
+        to = i if not _SUMMARY.search(sec["heading"]) else findings
+        if to is not None:
+            for kind in ("tables", "figures"):
+                placed[to][kind] += [x for x in out.get(kind) or [] if x not in placed[to][kind]]
+    return placed
+
+
 def build_template_report(path, template, written, plan, decisions, tables, figures, meta, allowed):
     """The report in the template's structure: its headings in order, each with the text the model wrote for it and
     the figures and tables it placed there; what was not placed comes after; LASDA's review and appendices last."""
@@ -666,24 +686,24 @@ def build_template_report(path, template, written, plan, decisions, tables, figu
     fig_by_name = {f.stem: f for f in figures}
     tab_by_name = {t["name"]: t for t in tables}
     shown_f, shown_t = set(), set()
-    for sec, out in zip(template["sections"], written):
+    for sec, out, where in zip(template["sections"], written, place_tables(template, written)):
         _heading(doc, sec["heading"], level=sec.get("level", 1))
         for chunk in [c for c in str(out.get("text") or "").split("\n\n") if c.strip()]:
             _para(doc, chunk.strip(), allowed, flagged)
-        for name in out.get("tables") or []:
+        for name in where["tables"]:
             t = tab_by_name.get(name)
             if t and name not in shown_t:
                 doc.add_paragraph().add_run(f"Table: {name.replace('_', ' ')}").bold = True
                 _table(doc, [t["rows"][0]] + [[table_cell(c) for c in r] for r in t["rows"][1:26]])
                 shown_t.add(name)
-        for name in out.get("figures") or []:
+        for name in where["figures"]:
             f = fig_by_name.get(name)
             if f and name not in shown_f:
                 _picture(doc, f, Inches(5.8), f"Figure {name.replace('_', ' ')}")
                 doc.add_paragraph(f"Figure: {name.replace('_', ' ')}").runs[0].italic = True
                 shown_f.add(name)
     checks = {f"{d['id'].lower()}_checks" for d in decisions}   # said in words in the section below (or hidden)
-    rest_t = [t for t in tables if t["name"] not in shown_t and t["name"].lower() not in checks]
+    rest_t = [t for t in tables if t["name"] not in shown_t and t["name"].lower() not in checks and t["name"] != "lasda_recode_kept"]
     rest_f = [f for n, f in fig_by_name.items() if n not in shown_f]
     if any((meta.get("assumptions") or {}).get(d["id"]) for d in decisions):
         _heading(doc, "Assumption checks", level=1)

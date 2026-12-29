@@ -114,9 +114,10 @@ def test_comparable_scores_with_an_anchor(lib):
     payloads = [c[1] for c in FakeTrends.calls if c[0] == "payload"]
     assert payloads == [("Firm 0", "Firm 1", "Firm 2", "Firm 3", "Costco"), ("Firm 4", "Firm 5", "Costco")]
     table = wide(out / "google_trends.csv")
-    assert "Costco" not in table and list(table.columns)[1:] == [f"Firm {i}" for i in range(6)]
+    assert list(table.columns)[1:] == [f"Firm {i}" for i in range(6)] + ["Costco"]   # the anchor is one of the keywords: kept
+    assert table["Costco"].tolist() == [50.0, 55.0, 60.0, 65.0]
     terms = pd.read_csv(out / "google_trends_terms.csv")
-    assert terms["scale_factor"].tolist() == [1.0] * 6        # the stand-in's anchor is the same in both groups
+    assert terms["scale_factor"].tolist() == [1.0] * 7        # the stand-in's anchor is the same in both groups
     with pytest.raises(ValueError, match="anchor"):
         space["lasda_trends"](["A"], comparable=True)
 
@@ -326,6 +327,9 @@ def test_the_keyword_script_runs_and_writes_the_long_table(tmp_path):
     assert extract._is_long(tmp_path / "google_trends_k.csv")
     assert extract.keyword_timing(s, keywords)["requests"] == 2
     assert extract.keyword_timing({**s, "comparable": True}, keywords * 4)["requests"] == 2
+    brands = [{"keyword": b, "category": ""} for b in ("Starbucks", "Dunkin", "Peet's", "Tim Hortons", "Costa")]
+    assert extract.keyword_timing({**s, "comparable": True, "anchor": "Starbucks"}, brands)["requests"] == 1   # the anchor: no extra request
+    assert extract.keyword_timing({**s, "comparable": True, "anchor": "Starbucks | company"}, brands)["requests"] == 2
 
 
 def test_a_related_kind_only_for_the_keywords_own_name(lib):
@@ -339,3 +343,69 @@ def test_a_related_kind_only_for_the_keywords_own_name(lib):
     got = space["_match"](C(), "Tootsie Roll Inc", "company")
     assert got["topic_id"] == "/m/3" and got["how"] == "matches the category"     # a brand of that name: brand is a company word
     assert space["same_name"]("BED BATH & BEYOND INC", "Bed Bath & Beyond") and not space["same_name"]("Tootsie Roll", "Frooties Tootsie")
+
+
+def test_changed_settings_ask_google_again(lib):
+    """A saved answer is used again only for the same keywords, anchor, country and period (Siva's check, 29 Dec 2026)."""
+    space, out = lib
+    space["lasda_trends"](["Apple", "Nokia"], geo="US", start="2022-01-01", end="2025-12-31", pace=(0, 0))
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Apple", "Nokia"], geo="IN", start="2023-01-01", end="2025-12-31", pace=(0, 0))
+    assert [(c[1], c[3]) for c in FakeTrends.calls if c[0] == "payload"] == [(("Apple",), "IN"), (("Nokia",), "IN")]
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Tesla", "Apple"], geo="IN", start="2023-01-01", end="2025-12-31", pace=(0, 0))
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("Tesla",)]           # Apple in India is saved
+    assert list(dict.fromkeys(pd.read_csv(out / "google_trends.csv")["keyword"])) == ["Tesla", "Apple"]
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Apple", "Tesla | company"], geo="IN", start="2023-01-01", end="2025-12-31", pace=(0, 0))
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("Tesla",)]           # another category: asked again
+
+
+def test_a_google_outage_is_not_saved_as_no_data(lib):
+    space, out = lib
+    FakeTrends.script = {2: "500 Server Error", 3: "500 Server Error", 4: "500 Server Error"}
+    space["lasda_trends"](["Apple", "Nokia"], pace=(0, 0))
+    terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
+    assert terms.loc["Apple", "status"] == "ok" and terms.loc["Nokia", "status"].startswith("Google did not answer")
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Apple", "Nokia"], pace=(0, 0))                                 # Google is back: only Nokia is asked
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("Nokia",)]
+    assert pd.read_csv(out / "google_trends_terms.csv")["status"].tolist() == ["ok", "ok"]
+    FakeTrends.script = {n: "500 Server Error" for n in range(1, 20)}
+    with pytest.raises(RuntimeError, match="did not answer any"):
+        space["lasda_trends"](["Samsung"], pace=(0, 0), name="down")
+
+
+def test_the_anchor_keeps_its_place_and_category(lib):
+    space, out = lib
+    space["lasda_trends"](["Costco", "A", "B"], comparable=True, anchor="Costco", pace=(0, 0), name="first")
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("A", "B", "Costco")]   # one request, not two
+    assert list(wide(out / "first.csv").columns) == ["date", "Costco", "A", "B"]
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Costco", "A"], comparable=True, anchor="Costco", pace=(0, 0), name="alone")
+    space["lasda_trends"](["Costco"], comparable=True, anchor="Costco", pace=(0, 0), name="only")
+    assert list(wide(out / "only.csv").columns) == ["date", "Costco"]
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Python | snake", "A"], comparable=True, anchor="Python", pace=(0, 0), name="same")
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("A", "/m/05tb5")]     # no category of its own: the keyword's
+    assert list(wide(out / "same.csv").columns) == ["date", "Python", "A"]
+    FakeTrends.calls.clear()
+    space["lasda_trends"](["Python | snake", "A"], comparable=True, anchor="Python | company", pace=(0, 0), name="other")
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("/m/05tb5", "A", "/m/0hmyfsv")]   # another kind: both kept
+    assert list(wide(out / "other.csv").columns) == ["date", "Python", "A"]
+
+
+def test_months_start_at_the_start_and_a_keyword_called_date(lib):
+    space, out = lib
+    class Weeks(FakeTrends):
+        def interest_over_time(self):
+            dates = pd.date_range("2021-12-26", periods=6, freq="W", name="date")   # Google's first week begins before 2022
+            return pd.DataFrame({k: [10.0] * 6 for k in self.kw}, index=dates)
+    sys.modules["pytrends.request"].TrendReq = Weeks
+    space["lasda_trends"](["date", "Apple"], start="2022-01-01", end="2025-12-31", every="month", pace=(0, 0), name="m")
+    t = pd.read_csv(out / "m.csv")
+    assert set(t["date"]) == {"2022-01-01"} and list(dict.fromkeys(t["keyword"])) == ["date", "Apple"]
+    space["lasda_trends"](["date"], start="2022-01-01", end="2025-12-31", every="year", pace=(0, 0), name="y")
+    assert pd.read_csv(out / "y.csv")["date"].tolist() == ["2022-01-01"]
+    space["lasda_trends"](["date"], start="2022-01-01", end="2025-12-31", pace=(0, 0), name="w")   # as Google gives it: weeks
+    assert pd.read_csv(out / "w.csv")["date"].iloc[0] == "2021-12-26"

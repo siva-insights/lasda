@@ -265,6 +265,8 @@ LANG_RULES = {
 - save_table(dataframe, "name")   and   save_figure(fig, "name")   (fig from plt.subplots())
 - Descriptives table: save_table(describe_vars(dataset, ["var1", "var2"]), "descriptives")
 - Prepared dataset: analysis_data = save_analysis_data(analysis_data)   # writes output/analysis_data.csv
+- Recode category values with lasda_recode(data["gender"], {"F": "Female", "M": "Male"}) (never .map() with a dict: it blanks
+  every value the dict leaves out); capitals and spaces do not matter, and values not in the dict are kept and listed.
 - Robustness check: record_robustness("H1", "Robust (HC3) standard errors", estimate=..., p_value=..., std_error=..., n=...)
 - Example: m = smf.ols("y ~ x + z", data=df).fit(); ci = m.conf_int().loc["x"]
   record_result("H1", "OLS regression", estimate=m.params["x"], std_error=m.bse["x"], statistic=m.tvalues["x"],
@@ -276,6 +278,8 @@ LANG_RULES = {
 - save_table(data_frame, "name")   and   save_figure("name", function() { plot(...) })
 - Descriptives table: save_table(describe_vars(dataset, c("var1", "var2")), "descriptives")
 - Prepared dataset: analysis_data <- save_analysis_data(analysis_data)   # writes output/analysis_data.csv
+- Recode category values with lasda_recode(data$gender, c(F = "Female", M = "Male")) (never a lookup like map[x]: it makes every
+  value the map leaves out NA); capitals and spaces do not matter, and values not in the map are kept and listed.
 - Robustness check: record_robustness("H1", "Robust (HC3) standard errors", estimate = ..., p_value = ..., std_error = ..., n = ...)
 - Example: m <- lm(y ~ x + z, data = df); s <- summary(m)$coefficients; ci <- confint(m)["x", ]
   record_result("H1", "OLS regression", estimate = s["x", 1], std_error = s["x", 2], statistic = s["x", 3],
@@ -293,7 +297,8 @@ LANG_RULES = {
     "spss": """- IBM SPSS Statistics syntax only; every command ends with a period. No HOST, ERASE, SCRIPT or BEGIN PROGRAM.
 - Each data file is an open dataset named after it (DATASET ACTIVATE <name>. before working on it).
 - Merge with MATCH FILES (sort both datasets by the key first: SORT CASES BY key.), stack with ADD FILES, aggregate
-  with AGGREGATE; recode with RECODE / COMPUTE / IF; filter with SELECT IF; EXECUTE. after transformations.
+  with AGGREGATE; recode with RECODE / COMPUTE / IF (RECODE ... INTO a new variable: end the value list with (ELSE=COPY), or
+  every value not listed becomes missing); filter with SELECT IF; EXECUTE. after transformations.
 - The final dataset must be the active dataset named analysis_data (DATASET NAME analysis_data.); LASDA adds the
   lines that save it as output/analysis_data.csv.""",
 }

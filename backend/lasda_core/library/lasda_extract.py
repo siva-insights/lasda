@@ -7,6 +7,7 @@
 # "429 Too Many Requests". So LASDA waits between requests, waits much longer after a 429, saves every finished term at once,
 # and a stopped run goes on where it ended. It never rotates IP addresses, proxies or browser identities to get round
 # Google's limits.
+import hashlib
 import json
 import os
 import random
@@ -58,7 +59,10 @@ class _Trends:
         df = t.interest_over_time()
         if df is None or df.empty:
             return _pd.DataFrame()
-        return df.drop(columns=[c for c in ("isPartial",) if c in df.columns]).reset_index().rename(columns={df.index.name or "index": "date"})
+        return df.drop(columns=[c for c in ("isPartial",) if c in df.columns]).rename_axis(DATE).reset_index()
+
+
+DATE = "__lasda_date__"   # the date column inside LASDA: a keyword may be the word "date" itself
 
 
 # The category a researcher names, and the words Google's topic types use for things of that kind
@@ -297,28 +301,35 @@ def lasda_trends(keywords, geo="", start="2021-01-01", end="2024-12-31", search=
         state_file.write_text(json.dumps({"pace": list(pace)}))
         _say(f"  LASDA now waits {pace[0] / 60:.0f} to {pace[1] / 60:.0f} minutes between requests.")
     conn = _Trends(hl, tz, timeout)
-    if comparable:   # the anchor goes into every group by itself
+    order, kept = [x["key"] for x in items], ""
+    if comparable:   # the anchor goes into every group by itself; if it is also one of the keywords, it stays in the file
+        same = next((x for x in items if x["keyword"].lower() == anchor_item["keyword"].lower()
+                     and (not anchor_item["category"] or anchor_item["category"].lower() == x["category"].lower())), None)
+        if same:
+            kept, anchor_item = same["key"], dict(same)
+            items = [x for x in items if x is not same]
         anchor_item["key"] = "__anchor__"
-        items = [x for x in items if x["keyword"].lower() != anchor_item["keyword"].lower()]
-    units = [items[i:i + batch] for i in range(0, len(items), batch)] if comparable else [[x] for x in items]
-    done = [k for k in range(1, len(units) + 1) if (saved / f"unit_{k}.json").exists()]
+    units = ([items[i:i + batch] for i in range(0, len(items), batch)] or [[]]) if comparable else [[x] for x in items]
+    files = [saved / f"request_{_ask_id(u, anchor_item if comparable else None, geo, timeframe, hl)}.json" for u in units]
+    done = [k for k, f in enumerate(files, start=1) if f.exists()]
     lookups = sum(1 for x in items if not x["fixed"] and x["category"].lower() not in EXACT)
-    _say(f"Google Trends: {len(items)} keyword(s), {geo or 'worldwide'}, {timeframe}, "
+    _say(f"Google Trends: {len(order)} keyword(s), {geo or 'worldwide'}, {timeframe}, "
          f"{'one scale with the anchor ' + repr(anchor_item['keyword']) if comparable else 'each keyword on its own 0-100 scale'}. "
          f"{len(done)} of {len(units)} request(s) already saved.")
     asked, spent = 0, []
     per = (batch if comparable else 1)
     looks = lookups / max(len(items), 1)
     _eta(len(done), len(units), pace, spent, per, looks)
+    failed = {}
     for k, unit in enumerate(units, start=1):
-        file = saved / f"unit_{k}.json"
+        file = files[k - 1]
         if file.exists():
             continue
         _cooled(pause_file)
         if asked:
             _wait(random.uniform(*pace), "Pause between requests, so Google does not block this computer")
         asked += 1
-        _say(f"Request {k} of {len(units)}: {', '.join(x['key'] for x in unit)}")
+        _say(f"Request {k} of {len(units)}: {', '.join(x['key'] for x in unit) or anchor_item['keyword']}")
         info, strikes, tries, began = [], 0, 0, time.time()
         while True:
             try:
@@ -344,31 +355,49 @@ def lasda_trends(keywords, geo="", start="2021-01-01", end="2024-12-31", search=
                     wait = min(cooldown[0] * 2 ** (strikes - 1), cooldown[1])
                     if strikes > 4:
                         raise RuntimeError("Google Trends keeps refusing requests from this computer (429 Too Many Requests). "
-                                           f"{k - 1} of {len(units)} request(s) are saved. Run it again later: it goes on from there.")
+                                           f"{sum(f.exists() for f in files)} of {len(units)} request(s) are saved. "
+                                           "Run it again later: it goes on from there.")
                     pause_file.write_text(json.dumps({"until": (_now() + timedelta(seconds=wait)).isoformat()}))
                     _wait(wait, "Google answered 429 Too Many Requests")
                     continue
                 tries += 1
                 if tries == 1:
                     slower()
-                if tries >= 3:
+                if tries >= 3:   # not saved: Google failed, which says nothing about the keyword; the next run asks again
                     frame = None
-                    info = [{"term": x["key"], "keyword": x["keyword"], "category": x["category"], "searched_as": "",
-                             "topic_type": "", "topic_id": "", "how": "", "query": "", "error": str(exc)[:300]} for x in unit]
-                    _say(f"  Could not get {', '.join(x['key'] for x in unit)}: {exc}")
+                    failed[k] = [{"term": x["key"], "keyword": x["keyword"], "category": x["category"], "searched_as": "",
+                                  "topic_type": "", "topic_id": "", "how": "", "query": "",
+                                  "error": f"Google did not answer ({str(exc)[:200]}); run again later to get it"} for x in unit]
+                    _say(f"  Could not get {', '.join(x['key'] for x in unit) or 'the anchor'}: Google did not answer ({exc}). "
+                         "Not saved, so running again asks for it again.")
                     break
                 _wait(30 * tries, f"Request failed ({str(exc)[:120]})")
         pause_file.unlink(missing_ok=True)
+        if k in failed:
+            spent.append(time.time() - began)
+            continue
         rows = []
         if frame is not None and not frame.empty:
-            frame = frame.assign(**{i["term"]: frame[i["query"]] for i in info if i["query"] in frame})[["date"] + [i["term"] for i in info if i["query"] in frame]]
-            rows = frame.assign(date=frame["date"].astype(str)).to_dict("records")
-        file.write_text(json.dumps({"unit": [x["key"] for x in unit], "info": info, "rows": rows, "fetched_at": _now().isoformat()},
-                                   ensure_ascii=False))
+            frame = frame.assign(**{i["term"]: frame[i["query"]] for i in info if i["query"] in frame})[[DATE] + [i["term"] for i in info if i["query"] in frame]]
+            rows = frame.assign(**{DATE: frame[DATE].astype(str)}).to_dict("records")
+        file.write_text(json.dumps({"unit": [x["key"] for x in unit], "info": info, "rows": rows, "fetched_at": _now().isoformat(),
+                                    "asked": {"geo": geo, "period": timeframe}}, ensure_ascii=False))
         _say(f"  saved ({len(rows)} dates)" if rows else "  no data (Google Trends has too few searches for this keyword)")
         spent.append(time.time() - began)
-        _eta(len([x for x in saved.glob("unit_*.json")]), len(units), pace, spent, per, looks)
-    _combine([[x["key"] for x in u] for u in units], saved, out, name, comparable, "__anchor__" if comparable else "", every)
+        _eta(sum(f.exists() for f in files), len(units), pace, spent, per, looks)
+    _combine([[x["key"] for x in u] for u in units], files, out, name, comparable, "__anchor__" if comparable else "", every,
+             start=start, failed=failed, kept=kept, order=order)
+    if failed:
+        _say(f"{len(failed)} request(s) got no answer from Google and are not in the file (see {name}_terms.csv). "
+             "Run it again later: only those are asked again.")
+
+
+def _ask_id(unit, anchor, geo, timeframe, hl):
+    """What a request asks, as a short id for its saved file: a saved answer is used again only for the same keywords (with
+    their categories and checked matches), anchor, country, period and language."""
+    who = lambda x: {"keyword": x["keyword"], "category": x["category"].lower(), "fixed": x["fixed"]}  # noqa: E731
+    what = {"terms": [who(x) for x in unit], "anchor": who(anchor) if anchor else None, "geo": geo, "period": timeframe, "hl": hl}
+    return hashlib.sha1(json.dumps(what, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
 def estimate(requests, pace=(60, 120), search="term", per_request=None, terms_per_request=1, lookups=None):
@@ -409,61 +438,90 @@ def _check_every(every, start, end):
     return every
 
 
-def _every(table, every):
+def _every(table, every, start=None):
     """Google's dates as they come, or averaged to weeks (from days), months or years: the score is relative, so the
-    average of Google's own values from the one request is the summary."""
+    average of Google's own values from the one request is the summary. Google's first week can begin a few days before the
+    start (26 December for a start on 1 January): a month or year before the start month or year is left out."""
+    d = DATE if DATE in table else "date"
     if every in ("auto", "day"):
         return table
-    dates = _pd.to_datetime(table["date"])
+    dates = _pd.to_datetime(table[d])
     if every == "week":
         if len(dates) < 2 or dates.diff().dt.days.median() >= 7:
             return table   # Google already gives weeks
         key = (dates - _pd.to_timedelta((dates.dt.day_of_week + 1) % 7, unit="D")).dt.strftime("%Y-%m-%d")   # weeks from Sunday, as Google's
     else:
-        key = dates.dt.to_period("M" if every == "month" else "Y").dt.start_time.dt.strftime("%Y-%m-%d")
-    terms = [c for c in table.columns if c != "date"]
-    return table[terms].apply(_pd.to_numeric, errors="coerce").groupby(key.values).mean().round(2).rename_axis("date").reset_index()
+        per = "M" if every == "month" else "Y"
+        key = dates.dt.to_period(per).dt.start_time.dt.strftime("%Y-%m-%d")
+        if start:
+            first = _pd.Timestamp(start).to_period(per).start_time.strftime("%Y-%m-%d")
+            table, key = table[(key >= first).values], key[key >= first]
+    terms = [c for c in table.columns if c != d]
+    return table[terms].apply(_pd.to_numeric, errors="coerce").groupby(key.values).mean().round(2).rename_axis(d).reset_index()
 
 
-def _combine(units, saved, out, name, comparable, anchor, every="auto"):
+def _combine(units, files, out, name, comparable, anchor, every="auto", start=None, failed=None, kept="", order=None):
     """One long table from the saved requests: keyword, category, searched_as, date, score (with comparable scores rescaled to
-    the anchor of the first group)."""
+    the anchor of the first group). An anchor that is also one of the keywords is kept, from the first group. Requests Google
+    did not answer (`failed`) are listed in <name>_terms.csv with the reason."""
+    if isinstance(files, Path):   # older scripts passed the saved folder
+        files = [files / f"unit_{k}.json" for k in range(1, len(units) + 1)]
+    failed = failed or {}
     table, meta, ref, who = None, [], None, {}
     for k, unit in enumerate(units, start=1):
-        got = json.loads((saved / f"unit_{k}.json").read_text())
+        if k in failed or not files[k - 1].exists():
+            for x in failed.get(k, []):
+                who[x["term"]] = x
+                meta.append({"_term": x["term"], "keyword": x["keyword"], "category": x["category"], "searched_as": "", "topic_type": "", "topic_id": "",
+                             "how_matched": "", "request": k, "scale_factor": "", "status": x["error"], "fetched_at": ""})
+            continue
+        got = json.loads(files[k - 1].read_text())
         part = _pd.DataFrame(got["rows"])
+        if not part.empty and DATE not in part:
+            part = part.rename(columns={"date": DATE})   # saved by an older LASDA
         factor = 1.0
         if comparable and not part.empty and anchor in part:
             level = part[anchor].astype(float).mean()
             if ref is None:
                 ref = level
             factor = ref / level if level else float("nan")
+        cols = [t for t in unit if t in part]
         for x in got["info"]:
             if x["term"] == anchor and comparable:
-                continue
+                if not kept or kept in who:
+                    continue
+                x = {**x, "term": kept}
+                if anchor in part:
+                    part = part.assign(**{kept: part[anchor]})
+                    cols = [kept] + cols
             status = x.get("error") or ("ok" if not part.empty and x["term"] in part else "no data")
             who[x["term"]] = x
-            meta.append({"keyword": x.get("keyword", x["term"]), "category": x.get("category", ""), "searched_as": x["searched_as"],
+            meta.append({"_term": x["term"], "keyword": x.get("keyword", x["term"]), "category": x.get("category", ""), "searched_as": x["searched_as"],
                          "topic_type": x["topic_type"], "topic_id": x["topic_id"], "how_matched": x.get("how", ""), "request": k,
                          "scale_factor": round(factor, 4) if comparable else "", "status": status, "fetched_at": got["fetched_at"]})
         if part.empty:
             continue
-        keep = part[["date"] + [t for t in unit if t in part]].copy()
-        for t in unit:
-            if t in keep:
-                keep[t] = (keep[t].astype(float) * factor).round(2) if comparable else keep[t]
-        table = keep if table is None else table.merge(keep, on="date", how="outer")
+        keep = part[[DATE] + cols].copy()
+        for t in cols:
+            keep[t] = (keep[t].astype(float) * factor).round(2) if comparable else keep[t]
+        table = keep if table is None else table.merge(keep, on=DATE, how="outer")
     if table is None:
+        if failed:
+            raise RuntimeError("Google did not answer any of the requests (it may be down for a while). Nothing is saved as "
+                               "\"no data\": run it again later.")
         raise RuntimeError("Google Trends returned no data for any of the keywords.")
-    table = _every(table.sort_values("date"), every)
-    long = table.melt(id_vars="date", var_name="term", value_name="score").dropna(subset=["score"])
-    long["keyword"] = long["term"].map(lambda t: who[t].get("keyword", t))
-    long["category"] = long["term"].map(lambda t: who[t].get("category", ""))
-    long["searched_as"] = long["term"].map(lambda t: who[t].get("searched_as", t))
-    order = {t: i for i, t in enumerate(c for c in table.columns if c != "date")}
-    long = long.assign(_o=long["term"].map(order)).sort_values(["_o", "date"])[["keyword", "category", "searched_as", "date", "score"]]
+    table = _every(table.sort_values(DATE), every, start)
+    rank = {t: i for i, t in enumerate(order or [])}
+    terms = sorted((c for c in table.columns if c != DATE), key=lambda t: rank.get(t, len(rank)))
+    long = table.melt(id_vars=DATE, value_vars=terms, var_name="__term__", value_name="__score__").dropna(subset=["__score__"])
+    t = long["__term__"]
+    long = _pd.DataFrame({"keyword": t.map(lambda x: who[x].get("keyword", x)), "category": t.map(lambda x: who[x].get("category", "")),
+                          "searched_as": t.map(lambda x: who[x].get("searched_as", x)), "date": long[DATE], "score": long["__score__"],
+                          "_o": t.map({x: i for i, x in enumerate(terms)})})
+    long = long.sort_values(["_o", "date"], kind="stable").drop(columns="_o")
     long.to_csv(out, index=False)
-    _pd.DataFrame(meta).to_csv(OUT / f"{name}_terms.csv", index=False)
+    meta.sort(key=lambda m: rank.get(m["_term"], len(rank)))
+    _pd.DataFrame(meta).drop(columns="_term").to_csv(OUT / f"{name}_terms.csv", index=False)
     note = " Scores are on one scale, relative to the anchor." if comparable else " Each keyword has its own 0-100 scale."
     per = {"week": " Each date is a week.", "month": " Each date is a month (the average of Google's values in it).",
            "year": " Each date is a year (the average of Google's values in it)."}

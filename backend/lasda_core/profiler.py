@@ -102,6 +102,7 @@ def kind(s):
 THOUSANDS = re.compile(r"^[-+]?\d{1,3}([,' ]\d{3})+(\.\d+)?$")
 NEG_CODES = {-1, -7, -8, -9, -77, -88, -97, -98, -99, -999, -9999, -99999}
 POS_CODES = {98, 99, 998, 999, 9998, 9999, 99999, 999999}
+CATEGORY_VALUES = 50   # a column with this many different values or fewer is a category: all its values are kept
 MISSING_WORDS = re.compile(r"missing|don'?t know|do not know|refus|not applicable|no answer|n/a|not asked|skipped", re.I)
 
 def as_number(v):
@@ -183,7 +184,7 @@ for spec in args["files"]:
             vals = s.dropna()
             info["integer"] = bool(len(vals) and (vals % 1 == 0).all())
         else:
-            top = s.astype("string").value_counts(dropna=True).head(20 if info["n_unique"] <= 20 else 6)   # every group of a category
+            top = s.astype("string").value_counts(dropna=True).head(CATEGORY_VALUES if info["n_unique"] <= CATEGORY_VALUES else 6)   # every group of a category
             info["top_values"] = {str(k)[:60]: int(v) for k, v in top.items()}
         vl = (meta.get("value_labels") or {}).get(c)
         if vl:
@@ -291,7 +292,8 @@ def profile_for_prompt(prof, include_samples, max_cols=150, hide_flags=False):
             if c.get("mean") is not None:
                 parts.append(f"mean {c['mean']}, sd {c['sd']}, range {c['min']} to {c['max']}")
             if c.get("top_values") and (c["kind"] != "text" or include_samples):   # free text is the data itself, not a description
-                parts.append("values: " + ", ".join(f"{k} ({v})" for k, v in list(c["top_values"].items())[:5]))
+                every = c["n_unique"] <= len(c["top_values"])   # a category: every value, so a recoding can cover them all
+                parts.append(("values: " if every else "most common values: ") + ", ".join(f"{k} ({v})" for k, v in c["top_values"].items()))
             if c.get("value_labels"):
                 parts.append("codes: " + ", ".join(f"{k}={v}" for k, v in list(c["value_labels"].items())[:8]))
             parts += [f"check: {issue_text(x)}" for x in c.get("issues") or []]

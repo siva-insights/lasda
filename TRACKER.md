@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-29 (Step 2 web pages built: links, words, try on the first 3, LASDA's browser only when needed)
+Last updated: 2026-12-29 (fixes from Siva's tool check: Google Trends reuse/outage/anchor/months, cleaning checks, left-out questions, template tables)
 
 ## Where things stand
 
@@ -747,3 +747,35 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - API_LEVEL 53. tests/test_web.py (11, a local test site; no request leaves): pages, next, kept columns, saved copies,
   robots, blocks (site left alone), robot checks, fill-in-later, try mode, outline, probe, script checks. requirements-dev:
   beautifulsoup4, lxml.
+
+## Fixes from Siva's tool check (2026-12-29, doc "LASDA check: what works and what to fix"; Siva: "if that mistake is on our side we should correct ourselves")
+- Checked each finding against the code; all of ours were real. Fixed:
+  - Google Trends: saved requests are now named by what they ask (keywords + categories + checked matches, anchor, country,
+    period, language): changed settings ask Google again, unchanged ones are reused (was unit_1.json by number only).
+  - A request Google did not answer (3 failures) is no longer saved as "no data": listed in _terms.csv with the reason, asked
+    again on the next run; all failed -> "Google did not answer", not "no data".
+  - The anchor stays in the file when it is one of the keywords (same words; its category if it names one), in its place.
+    The time estimate (page and helper) no longer counts it twice (demo: 1 request, not 2).
+  - Monthly/yearly data no longer start a period early (Google's first week begins 26 Dec): periods before the start dropped.
+  - A keyword that is exactly "date" (or "term"/"score") is kept (internal date column renamed).
+  - Cleaning (Step 4): df['x'].replace(..., inplace=True) does nothing in pandas 3 (LASDA installs 3.1): rewritten to
+    df['x'] = df['x'].replace(...) when the model's code comes in (repair.fix_inplace), and the Python header turns pandas'
+    ChainedAssignmentError into an error so any other change on a copy stops the run (and the fix loop sees it).
+  - The model now sees every value of a category column (up to 50 distinct; was the 5 most common). Siva: "even if we
+    select 50 any value that is not in 50 will influence the outputs?" Yes: the root cause is .map({...}), which blanks
+    every value the dict leaves out. So: lasda_recode(values, mapping) in the Python and R headers (capitals/spaces do
+    not matter; a value that is already a new label gets it; any other value is KEPT and listed in
+    output/tables/lasda_recode_kept.csv); the model is told to use it (never .map with a dict / a lookup like map[x] in R);
+    LASDA rewrites df['x'].map({...}) or .map(named_dict) to lasda_recode (repair.fix_map); the cleaned-data checks list
+    the kept values per variable. SPSS rule: RECODE INTO needs (ELSE=COPY).
+  - New checks of the cleaned data: a column blank in many more rows than before (beyond missing codes) is named with the
+    values it had; missing codes (-99, 99 on a 1-5 scale) still in the cleaned data are named.
+  - A numbered hypothesis/question (H1:, Q1:) that no plan item answers is named in the plan warnings (not added for them).
+  - Template reports: summary/introduction/conclusion sections hold no tables or figures; what they named goes to the
+    results/findings section (else Other tables and figures).
+- Model mistakes left as they are (Siva: nothing to do there): the renewal chart averaging Yes/No (shown as failed, rest
+  finished), the model's own extra charts on the dashboard.
+- H3 p = .58 vs the guide's .68: LASDA's rule runs a one-way ANOVA across the three genders; the guide compares women and men.
+  Asked Siva which the hypothesis means.
+- Demo guide: Siva updates it later.
+

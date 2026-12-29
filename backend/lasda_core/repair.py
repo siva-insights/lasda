@@ -185,3 +185,79 @@ def splice(body, block, new):
         fresh.pop()
     fresh = fresh or new.strip("\n").splitlines()   # nothing but known lines: take the reply as it is
     return "\n".join(lines[:block[0]] + fresh + lines[block[1]:]) + "\n"
+
+
+# ---------- pandas 3: a change made "in place" on one column does nothing ----------
+
+_INPLACE = {"replace", "fillna", "clip", "where", "mask", "interpolate", "ffill", "bfill"}
+
+
+def fix_inplace(body):
+    """df['age'].replace(-99, np.nan, inplace=True) changes nothing in pandas 3 (a column is a copy), so the -99 stays.
+    Models learnt it from older pandas; LASDA writes it the way that works in every version: df['age'] = df['age'].replace(-99,
+    np.nan). Only calls on a column or attribute (df['x'], df.x, df.loc[...]); the rest is left as it is. Returns (body, n)."""
+    try:
+        tree = ast.parse(body)
+    except SyntaxError:
+        return body, 0
+    lines = body.splitlines(keepends=True)
+    starts = [0]
+    for x in lines:
+        starts.append(starts[-1] + len(x))
+    at = lambda line, col: starts[line - 1] + len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "ignore"))  # noqa: E731
+    edits = []
+    for node in ast.walk(tree):
+        call = node.value if isinstance(node, ast.Expr) else None
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in _INPLACE
+                and isinstance(call.func.value, (ast.Subscript, ast.Attribute))):
+            continue
+        flag = [k for k in call.keywords if k.arg == "inplace" and isinstance(k.value, ast.Constant) and k.value.value is True]
+        if not flag:
+            continue
+        target = ast.get_source_segment(body, call.func.value)
+        args = [ast.get_source_segment(body, a) for a in call.args] + \
+               [ast.get_source_segment(body, k) for k in call.keywords if k is not flag[0]]
+        if target is None or None in args:
+            continue
+        new = f"{target} = {target}.{call.func.attr}({', '.join(args)})"
+        edits.append((at(node.lineno, node.col_offset), at(node.end_lineno, node.end_col_offset), new))
+    for a, b, new in sorted(edits, reverse=True):
+        body = body[:a] + new + body[b:]
+    return body, len(edits)
+
+
+def fix_map(body):
+    """df['gender'].map({'F': 'Female', 'M': 'Male'}) makes every value the dict leaves out blank ("female", "Male "): the model
+    only lists the values it was shown. LASDA's lasda_recode keeps those values as they were (and lists them), and capitals
+    and spaces do not matter, so the call is rewritten to it: lasda_recode(df['gender'], {...}). Only .map with a dict, written
+    out or named (gender_map = {...}), on a column or attribute. Returns (body, n)."""
+    try:
+        tree = ast.parse(body)
+    except SyntaxError:
+        return body, 0
+    dicts = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Dict)
+             for t in n.targets if isinstance(t, ast.Name)}
+    lines = body.splitlines(keepends=True)
+    starts = [0]
+    for x in lines:
+        starts.append(starts[-1] + len(x))
+    at = lambda line, col: starts[line - 1] + len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "ignore"))  # noqa: E731
+    edits = []
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "map"
+                and isinstance(call.func.value, (ast.Subscript, ast.Attribute)) and len(call.args) == 1 and not call.keywords):
+            continue
+        arg = call.args[0]
+        if not (isinstance(arg, ast.Dict) or (isinstance(arg, ast.Name) and arg.id in dicts)):
+            continue
+        col, mapping = ast.get_source_segment(body, call.func.value), ast.get_source_segment(body, arg)
+        if col is None or mapping is None:
+            continue
+        edits.append((at(call.lineno, call.col_offset), at(call.end_lineno, call.end_col_offset), f"lasda_recode({col}, {mapping})"))
+    done = []
+    for a, b, new in sorted(edits, reverse=True):
+        if any(a < y and x < b for x, y in done):   # one inside another: the outer one only
+            continue
+        body = body[:a] + new + body[b:]
+        done.append((a, a + len(new)))
+    return body, len(done)

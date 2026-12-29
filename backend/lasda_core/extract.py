@@ -177,11 +177,20 @@ def needs_lookup(k):
 EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words")
 
 
+def anchor_is_keyword(s, keywords):
+    """Whether the anchor is also one of the keywords (same words, and its category if it names one): it is then asked with
+    every group anyway, so it needs no place of its own (as in lasda_trends)."""
+    word, _, cat = str(s.get("anchor") or "").partition("|")
+    word, cat = word.strip().lower(), cat.strip().lower()
+    return bool(word) and any(str(k.get("keyword", "")).strip().lower() == word
+                              and (not cat or str(k.get("category") or "").strip().lower() == cat) for k in keywords)
+
+
 def keyword_timing(s, keywords):
     """Requests and time for the run: one request per keyword (or per group of 4 with an anchor), plus a quick topic lookup
     for each keyword with a category whose match was not checked first."""
     n = len(keywords)
-    requests = -(-n // 4) if s.get("comparable") else n
+    requests = max(1, -(-(n - anchor_is_keyword(s, keywords)) // 4)) if s.get("comparable") and n else n
     space = {"OUT": Path(".")}
     exec(LIBRARY.read_text(encoding="utf-8"), space)
     share = sum(needs_lookup(k) for k in keywords) / n if n else 0
