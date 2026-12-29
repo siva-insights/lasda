@@ -716,6 +716,7 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Plan B (web pages): built 2026-12-29, see the next section.
 
 ## Step 2 web pages (2026-12-29, Siva: "go with both, download only when needed")
+- Released as build-87 (caf1e74, Mac and Windows; Mac zip checked: API 53, web files inside).
 - Page (2.1 "Web pages", needs API 53): 2.3 links typed or a file's column (other columns kept in every row of that link);
   2.4 what to take in words, pages per link (follows next_page), how to read (Automatic / Always in LASDA's browser), time
   note; 2.5 Try on the first 3 links → rows preview, notes, "Not read" list; Fix it (words) or Try my changes (the edited
