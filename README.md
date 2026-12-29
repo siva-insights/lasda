@@ -36,12 +36,18 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    fixes code) and an **interpretation model** (plans, reviews and interprets). A model never changes approved code; it only flags
    problems. Click Validate setup.
 2. **Extract data** (optional). For data you cannot download yourself. Now: **Google Trends**. Choose the folder for the data,
-   give the search terms (one per line, or a column of a file in that folder), and say what you want ("weekly, US, 2021 to 2024,
-   as companies; on one scale with the anchor Costco") → **Refine my instruction**: the model turns it into settings (country,
-   period, exact words or Google's topic, of any kind or one you name such as company or disease, own or common scale, how often: days, weeks, months or years), shown with the time the run takes → **Approve & write the code**
-   → **Run**. LASDA waits 1 to 2 minutes between requests, longer if Google asks it to slow down, keeps what it already has, and
-   goes on where it stopped when you click Run again. The data file (one column per term) goes into your folder with a terms table
-   and the code; **Use in Step 3** opens it there. A web page comes next.
+   then give the **keywords and their category**, one per line as `Nokia | company` (or two columns of a file in that folder:
+   keyword and category). A category (company, product, brand, person, place, disease, or a word of your own) means Google's
+   topic of that kind (the company Nokia, not the word); if Google has none of that kind, the closest related kind of the same
+   name; no category means the exact words. **Settings** are plain fields: country, from and to, how often (daily, weekly,
+   monthly, yearly; Google gives daily data for periods up to 9 months and weekly up to 5 years, and LASDA never joins shorter
+   periods together, because the pieces would not be on one scale), and each keyword on its own scale or all on one scale
+   with an anchor. **Find Google's matches** looks up each keyword's topic (a few seconds each) and shows them, so you can
+   change a wrong one before the long run → **Get the data**. LASDA waits 1 to 2 minutes between requests, longer if Google
+   asks it to slow down, keeps what it already has, and goes on where it stopped when you click Run again. The data file has
+   one row per keyword and date (keyword, category, searched as, date, score); it goes into your folder with a terms table
+   (what was searched for each keyword and how it was matched) and the code; **Use in Step 3** opens it there. Web pages
+   come next.
 3. **Data & hypotheses.** 3.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
    CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; every sheet, see Preview), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**

@@ -1,8 +1,10 @@
 """Step 2: extracting data the researcher cannot get out of a source themselves. First source: Google Trends.
 
-The researcher gives the search terms (typed, or a column of a file) and says in plain words what they want; the model turns
-the words into settings and fixed rules check them; LASDA writes the script (a call of its tested library) into the folder the
-researcher chose, and runs it. The data file goes into that folder, ready for Step 3."""
+The researcher gives keywords, each with an optional category (typed as "keyword | category", or two columns of a file), and
+the settings in plain fields (country, period, how often, scale); no model is needed. LASDA finds Google's topic of the
+closest kind for each keyword with a category (quick), the researcher checks the matches, then LASDA writes the script (a call
+of its tested library) into the folder the researcher chose and runs it. The data file (keyword, category, date, score) goes
+into that folder, ready for Step 3. (The older way, settings from the researcher's words, is kept for older pages.)"""
 import json
 import re
 import shutil
@@ -151,6 +153,124 @@ def name_for(words):
     return "google_trends_" + date.today().strftime("%Y%m%d")
 
 
+def clean_keywords(keywords):
+    """[{keyword, category, and the checked match if any}], without blanks or repeats (the same keyword in two categories
+    stays twice)."""
+    out, seen = [], set()
+    for k in keywords or []:
+        k = k if isinstance(k, dict) else {"keyword": str(k).partition("|")[0], "category": str(k).partition("|")[2]}
+        word, cat = str(k.get("keyword") or "").strip(), str(k.get("category") or "").strip()
+        if not word or word.lower() in ("nan", "none") or (word.lower(), cat.lower()) in seen:
+            continue
+        seen.add((word.lower(), cat.lower()))
+        item = {"keyword": word, "category": "" if cat.lower() in ("nan", "none") else cat}
+        if k.get("search"):
+            item.update({f: str(k.get(f) or "") for f in ("search", "searched_as", "topic_type", "topic_id")}, how=str(k.get("how") or "checked by you"))
+        out.append(item)
+    return out
+
+
+def needs_lookup(k):
+    return not k.get("search") and str(k.get("category") or "").strip().lower() not in EXACT
+
+
+EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words")
+
+
+def keyword_timing(s, keywords):
+    """Requests and time for the run: one request per keyword (or per group of 4 with an anchor), plus a quick topic lookup
+    for each keyword with a category whose match was not checked first."""
+    n = len(keywords)
+    requests = -(-n // 4) if s.get("comparable") else n
+    space = {"OUT": Path(".")}
+    exec(LIBRARY.read_text(encoding="utf-8"), space)
+    share = sum(needs_lookup(k) for k in keywords) / n if n else 0
+    seconds = space["estimate"](requests, PACE, "term", None, 4 if s.get("comparable") else 1, share)
+    return {"requests": requests, "seconds": int(seconds), "time_words": space["_words"](seconds)}
+
+
+def keyword_code(s, keywords, name):
+    """extract_trends.py for keywords with categories (and the matches the researcher checked). It runs again as it is."""
+    args = [f"geo={s.get('geo', '')!r}", f"start={s['start']!r}", f"end={s['end']!r}"]
+    if s.get("comparable"):
+        args += ["comparable=True", f"anchor={s['anchor']!r}"]
+    if s.get("every", "auto") != "auto":
+        args.append(f"every={s['every']!r}")
+    args += [f"pace={PACE!r}", f"name={name!r}"]
+    listed = "\n".join("    {" + ", ".join(f"{f!r}: {v!r}" for f, v in k.items()) + "}," for k in keywords)
+    return f'''# LASDA data extraction: Google Trends ({date.today():%Y-%m-%d}).
+# Written by LASDA from your settings. To run it again: python extract_trends.py
+# It saves {name}.csv (keyword, category, searched_as, date, score: one row per keyword and date) and {name}_terms.csv
+# (what was searched for each keyword) in the folder above this one.
+# A keyword with a category is searched as Google's topic of the closest kind (the one you checked, where "search" is given);
+# without a category, as the exact words. A stopped run goes on where it ended: what Google already sent is kept in saved/.
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent   # the folder you chose
+exec((Path(__file__).resolve().parent / "lasda_extract.py").read_text(encoding="utf-8"), globals())
+
+KEYWORDS = [
+{listed}
+]
+
+lasda_trends(KEYWORDS, {", ".join(args)})
+'''
+
+
+def match(job, folder, name, keywords):
+    """2.5: Google's topic of the closest kind for each keyword with a category (one quick request each), to check before
+    the long run. Earlier lookups in the same folder are kept."""
+    from . import packages
+    from .jobs import run_streamed
+    work = folder_ok(folder) / f"{name}_lasda"
+    work.mkdir(exist_ok=True)
+    shutil.copy2(LIBRARY, work / "lasda_extract.py")
+    pairs = [{"keyword": k["keyword"], "category": k["category"]} for k in keywords]
+    script = work / "match_trends.py"
+    script.write_text(f'''# LASDA: Google's topic for each keyword of a category (the matches you check before the run).
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent
+exec((Path(__file__).resolve().parent / "lasda_extract.py").read_text(encoding="utf-8"), globals())
+
+lasda_match({json.dumps(pairs, ensure_ascii=False, indent=1)}, name={name!r})
+''', encoding="utf-8")
+    job.define_steps([("match", "Finding Google's topic for each keyword")])
+    job.step("match", "running", "starting")
+    problem = packages.ensure(job, "python", "import pytrends", say=lambda t: job.step("match", detail=t))
+    if problem:
+        raise RuntimeError(problem)
+
+    def progress(line):
+        _, done, total, _left = line.split()
+        job.step("match", detail=f"{done} of {total} keywords looked up")
+    code_, log = run_streamed(job, [analysis_python(), "-I", script.name], cwd=work, prefix="  │ ", on_line=progress)
+    (work / "match_log.txt").write_text(log, encoding="utf-8")
+    table = work / "matches_table.json"
+    if code_ != 0 or not table.exists():
+        job.step("match", "failed")
+        raise RuntimeError("Google's topics could not all be looked up. Try again in a few minutes.\n\n" + "\n".join(log.splitlines()[-8:]))
+    job.step("match", "done")
+    return {"name": name, "matches": json.loads(table.read_text(encoding="utf-8"))}
+
+
+def keywords_from_file(folder, file, keyword_column, category_column=""):
+    """2.3: keywords from one column of a file and, if named, their categories from another (in the order they appear)."""
+    prof = profiler.profile(folder, [file])
+    d = prof["datasets"][0]
+    if d.get("error"):
+        raise RuntimeError(f"{file}: {d['error']}")
+    cols = [c["name"] for c in d["columns"]]
+    for c in (keyword_column, category_column):
+        if c and c not in cols:
+            raise RuntimeError(f"{c} is not a column of {file}.")
+    rows = profiler.rows(prof["folder"], file, n=200000)
+    k, c = cols.index(keyword_column), (cols.index(category_column) if category_column else None)
+    pairs = [{"keyword": r[k], "category": r[c] if c is not None and c < len(r) and r[c] is not None else ""}
+             for r in rows if k < len(r) and r[k] is not None]
+    return {"columns": cols, "keywords": clean_keywords(pairs)}
+
+
 def code(s, terms, name):
     """extract_trends.py: LASDA's library, called with the approved settings. It runs again as it is, anywhere."""
     args = [f"geo={s['geo']!r}", f"start={s['start']!r}", f"end={s['end']!r}", f"search={s['search']!r}"]
@@ -225,7 +345,14 @@ def run(job, folder, name, text):
     from .engine import _csv_preview
     terms = script.parent.parent / f"{name}_terms.csv"
     return {"folder": str(script.parent.parent), "data": str(data), "terms_file": str(terms), "script": str(script), "name": name,
-            "file": data.name, "preview": _csv_preview(data), "terms_table": _csv_preview(terms, 200)}
+            "file": data.name, "preview": _csv_preview(data), "terms_table": _csv_preview(terms, 200), "long": _is_long(data)}
+
+
+def _is_long(path):
+    try:
+        return path.read_text(encoding="utf-8").split("\n", 1)[0].strip().startswith("keyword,category")
+    except OSError:
+        return False
 
 
 def terms_from_file(folder, file, column=""):

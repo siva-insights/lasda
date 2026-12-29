@@ -1,6 +1,8 @@
 # LASDA extraction library for Python (written and tested by LASDA; do not change).
 #
-# lasda_trends(...) downloads Google Trends interest over time for a list of search terms or topics. It is slow on purpose:
+# lasda_trends(...) downloads Google Trends interest over time for a list of keywords, each with an optional category (company,
+# product, person, ...): with a category, Google's topic of the closest kind is searched; without one, the exact words.
+# lasda_match(...) only finds those topics (quick), so the researcher can check them before the long run. It is slow on purpose:
 # Google Trends has no official open API (pytrends reads the public website), and it answers fast requests with
 # "429 Too Many Requests". So LASDA waits between requests, waits much longer after a 429, saves every finished term at once,
 # and a stopped run goes on where it ended. It never rotates IP addresses, proxies or browser identities to get round
@@ -14,9 +16,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as _pd
-
-COMPANY = r"\b(company|corporation|business|organization|manufacturer|retailer|brand)\b"
-
 
 def _now():
     return datetime.now(timezone.utc).replace(microsecond=0)
@@ -62,44 +61,227 @@ class _Trends:
         return df.drop(columns=[c for c in ("isPartial",) if c in df.columns]).reset_index().rename(columns={df.index.name or "index": "date"})
 
 
-def _topic(conn, term, prefer):
-    """The Google Trends topic for a term ("Bed Bath & Beyond", Online retail company, /m/07z_r3). Google lists the most
-    searched first: without a kind asked for, that one; with a kind ("company", "disease", "person"), the first of that kind
-    (an exact name can be a rare entity). Returns (what to search, title, type, topic id)."""
-    found = conn.suggestions(term) or []
-    if str(prefer or "").strip():
-        pattern = re.compile(COMPANY if prefer.strip().lower() in ("company", "companies", "firm", "firms") else re.escape(prefer.strip()), re.I)
-        for s in found:
-            if s.get("mid") and pattern.search(str(s.get("type", ""))):
-                return s["mid"], s.get("title", term), s.get("type", ""), s["mid"]
-    if found and found[0].get("mid"):
-        miss = " (no topic of the kind asked for: Google's first)" if str(prefer or "").strip() else ""
-        return found[0]["mid"], found[0].get("title", term), found[0].get("type", "") + miss, found[0]["mid"]
-    return term, term, "no topic found: searched as the exact term", ""
+# The category a researcher names, and the words Google's topic types use for things of that kind
+CATEGORIES = {
+    "company": ["company", "corporation", "business", "firm", "manufacturer", "retailer", "organization", "brand", "bank",
+                "airline", "enterprise", "conglomerate", "chain", "startup", "holding", "maker", "provider", "operator"],
+    "product": ["product", "device", "software", "app", "application", "smartphone", "phone", "car", "vehicle", "automobile",
+                "game", "console", "drink", "beverage", "food", "snack", "toy", "drug", "medication", "service", "website",
+                "platform", "model", "computer", "camera", "shoe", "clothing"],
+    "brand": ["brand", "trademark", "product line", "label"],
+    "person": ["person", "actor", "actress", "singer", "musician", "rapper", "politician", "athlete", "player", "author",
+               "writer", "businessperson", "entrepreneur", "executive", "investor", "scientist", "artist", "celebrity",
+               "president", "minister", "personality", "influencer", "comedian", "director"],
+    "place": ["place", "city", "town", "country", "state", "region", "province", "village", "county", "island", "capital",
+              "district", "neighborhood", "territory"],
+    "disease": ["disease", "disorder", "illness", "infection", "syndrome", "condition", "virus", "cancer", "symptom", "pandemic"],
+    "organization": ["organization", "organisation", "agency", "institution", "association", "foundation", "charity", "party",
+                     "university", "college", "school", "nonprofit", "union", "club", "team"],
+    "event": ["event", "festival", "election", "tournament", "competition", "championship", "holiday", "conference", "war"],
+    "topic": ["topic", "concept", "field", "subject", "discipline", "theory", "activity", "hobby", "sport"],
+}
+# When nothing of the named kind is found: the next most closely related kinds, in order
+RELATED = {"company": ["brand", "organization", "product"], "brand": ["company", "product"], "product": ["brand", "company"],
+           "organization": ["company"], "place": ["organization"], "person": [], "disease": ["topic"], "event": ["topic"],
+           "topic": []}
+EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words")
+COMPANY = r"\b(" + "|".join(CATEGORIES["company"]) + r")\b"   # kept for older scripts
 
 
-def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="term", prefer="", comparable=False, anchor="",
+def _singular(word):
+    w = word.strip().lower()
+    irregular = {"people": "person", "companies": "company", "cities": "city", "countries": "country", "parties": "party",
+                 "universities": "university", "businesses": "business", "diseases": "disease", "places": "place"}
+    if w in irregular:
+        return irregular[w]
+    return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+
+
+def _group(category):
+    """The group of a category: its own (company), the one it is a word of (firm -> company), or none (a word of its own)."""
+    c = _singular(category)
+    if c in CATEGORIES:
+        return c
+    return next((g for g, words in CATEGORIES.items() if c in words), None)
+
+
+def _has(words, text):
+    return any(re.search(r"\b" + re.escape(w) + r"(s|es)?\b", text) for w in words)
+
+
+def closeness(category, topic_type):
+    """How closely a topic type fits the category: 3 the category itself, 2 a word of the same kind, 1 a closely related
+    kind, 0.5 a near spelling, 0 nothing. Ties go to Google's order (the most searched first)."""
+    import difflib
+    c, t = _singular(category), str(topic_type or "").lower()
+    if not t:
+        return 0
+    if _has([c], t):
+        return 3
+    g = _group(c)
+    if g and _has([g] + CATEGORIES[g], t):
+        return 2
+    for r in RELATED.get(g, []):
+        if _has([r] + CATEGORIES[r], t):
+            return 1
+    if difflib.get_close_matches(c, re.findall(r"[a-z]+", t), n=1, cutoff=0.8):
+        return 0.5
+    return 0
+
+
+SUFFIXES = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "group", "holdings",
+            "holding", "sa", "ag", "nv", "se", "the", "inds", "intl", "international"}
+
+
+def same_name(keyword, title):
+    """Whether a topic's title is the keyword's name ("BED BATH & BEYOND INC" and "Bed Bath & Beyond"), not another thing
+    whose type happens to fit ("Frooties Tootsie" for "Tootsie Roll")."""
+    import difflib
+    norm = lambda x: " ".join(w for w in re.findall(r"[a-z0-9]+", str(x).lower()) if w not in SUFFIXES)  # noqa: E731
+    a, b = norm(keyword), norm(title)
+    if not a or not b:
+        return False
+    return a == b or a.startswith(b + " ") or b.startswith(a + " ") or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def _match(conn, keyword, category):
+    """Google's topic for a keyword of a category: the closest kind first, then the next most closely related; with no
+    category, the exact words. Returns what to search and how it was found."""
+    if str(category).strip().lower() in EXACT:
+        return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "", "how": "exact words", "options": []}
+    found = [s for s in (conn.suggestions(keyword) or []) if s.get("mid")]
+    options = [{"mid": s["mid"], "title": s.get("title", keyword), "type": s.get("type", "")} for s in found[:8]]
+    if not found:
+        return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "",
+                "how": "no Google topic found: the exact words", "options": []}
+    if str(category).strip() == "*":   # older scripts: Google's first topic, of any kind
+        score, best = 3, found[0]
+    else:
+        # the kind first; a related kind or a near spelling only for a topic of the keyword's own name
+        scored = [(c if c >= 2 or same_name(keyword, s.get("title", "")) else 0, -i)
+                  for i, s in enumerate(found) for c in [closeness(category, s.get("type", ""))]]
+        score, k = max(scored)
+        best = found[-k]
+    how = ("matches the category" if score >= 2 else "closest related kind" if score > 0 else
+           "nothing of a related kind: Google's first topic")
+    return {"search": best["mid"], "searched_as": best.get("title", keyword), "topic_type": best.get("type", ""),
+            "topic_id": best["mid"], "how": how, "options": options}
+
+
+def _items(keywords, search="term", prefer=""):
+    """Keywords as dicts: from strings ("Nokia", or "Nokia | company"), pairs, or dicts (with a checked match: search etc.)."""
+    out, seen = [], set()
+    for k in keywords or []:
+        if isinstance(k, dict):
+            item = {"keyword": str(k.get("keyword", "")).strip(), "category": str(k.get("category") or "").strip(),
+                    "fixed": {f: k[f] for f in ("search", "searched_as", "topic_type", "topic_id", "how") if f in k} or None}
+        elif isinstance(k, (list, tuple)):
+            item = {"keyword": str(k[0]).strip(), "category": str(k[1] if len(k) > 1 else "").strip(), "fixed": None}
+        else:
+            word, _, cat = str(k).partition("|")
+            item = {"keyword": word.strip(), "category": cat.strip(), "fixed": None}
+            if not cat.strip() and search == "topic":   # older scripts: one kind for every term
+                item["category"] = str(prefer or "").strip() or "*"
+        if item["fixed"] is not None and "search" not in item["fixed"]:
+            item["fixed"] = None
+        pair = (item["keyword"].lower(), item["category"].lower())
+        if item["keyword"] and pair not in seen:
+            seen.add(pair)
+            out.append(item)
+    names = [x["keyword"].lower() for x in out]
+    for x in out:   # the same keyword in two categories: both kept, told apart by the category
+        x["key"] = x["keyword"] if names.count(x["keyword"].lower()) == 1 else f"{x['keyword']} ({x['category'] or 'exact words'})"
+    return out
+
+
+def _cooled(pause_file):
+    if pause_file.exists():   # Google refused recently: wait out the cooldown first, also after a restart
+        until = datetime.fromisoformat(json.loads(pause_file.read_text())["until"])
+        if until > _now():
+            _wait((until - _now()).total_seconds(), "Google asked LASDA to slow down earlier")
+
+
+def lasda_match(keywords, name="google_trends", pace=(5, 12), cooldown=(600, 3600), hl="en-US", tz=360, timeout=(20, 60)):
+    """Only the matches: for each keyword with a category, Google's topic of the closest kind (one quick request each).
+    Saves <name>_lasda/matches.json, which the page shows so the researcher can change a match before the long run."""
+    items = _items(keywords)
+    work = OUT / f"{name}_lasda"
+    (work / "saved").mkdir(parents=True, exist_ok=True)
+    file, pause_file = work / "matches.json", work / "saved" / "cooldown.json"
+    done = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    conn, failed = _Trends(hl, tz, timeout), {}
+    todo = [x for x in items if x["category"].lower() not in EXACT and f"{x['keyword']}|{x['category']}" not in done]
+    _say(f"Finding Google's topic for {len(todo)} keyword(s) with a category ({len(items) - len(todo)} need no request or are done).")
+    for i, x in enumerate(todo, start=1):
+        _cooled(pause_file)
+        if i > 1:
+            time.sleep(random.uniform(*pace))
+        strikes, tries = 0, 0
+        while True:
+            try:
+                got = _match(conn, x["keyword"], x["category"])
+                break
+            except Exception as exc:   # noqa: BLE001
+                if _is_429(exc) and strikes < 4:
+                    strikes += 1
+                    wait = min(cooldown[0] * 2 ** (strikes - 1), cooldown[1])
+                    pause_file.write_text(json.dumps({"until": (_now() + timedelta(seconds=wait)).isoformat()}))
+                    _wait(wait, "Google answered 429 Too Many Requests")
+                    continue
+                tries += 1
+                if not _is_429(exc) and tries < 3:   # Google sometimes fails a request (500): try again shortly
+                    _say(f"  {x['keyword']}: the request failed ({str(exc)[:80]}); trying again")
+                    time.sleep(15 * tries)
+                    continue
+                got = {"search": x["keyword"], "searched_as": x["keyword"], "topic_type": "exact words", "topic_id": "",
+                       "how": "could not look it up: Google's topic search failed for this word (try writing it another way, "
+                              "e.g. the full name); for now the exact words", "options": []}
+                break
+        pause_file.unlink(missing_ok=True)
+        if got["how"].startswith("could not"):
+            failed[f"{x['keyword']}|{x['category']}"] = got   # not kept: looked up again next time
+        else:
+            done[f"{x['keyword']}|{x['category']}"] = got
+            file.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
+        _say(f"  {x['keyword']} ({x['category']}): {got['searched_as']} - {got['topic_type']} [{got['how']}]")
+        print(f"LASDA_PROGRESS {i} {len(todo)} {int((len(todo) - i) * (sum(pace) / 2 + 2))}", flush=True)
+    rows = []
+    for x in items:
+        exact = x["category"].lower() in EXACT
+        key = f"{x['keyword']}|{x['category']}"
+        got = _match(None, x["keyword"], "") if exact else done.get(key) or failed[key]
+        rows.append({"keyword": x["keyword"], "category": x["category"], **got})
+    file.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
+    (work / "matches_table.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    _say(f"Saved the matches of {len(rows)} keyword(s).")
+    return rows
+
+
+def lasda_trends(keywords, geo="", start="2021-01-01", end="2024-12-31", search="term", prefer="", comparable=False, anchor="",
                  batch=4, pace=(60, 120), slowest=(360, 720), cooldown=(1800, 43200), name="google_trends", hl="en-US", tz=360,
                  timeout=(20, 60), every="auto"):
-    """Google Trends interest over time (0-100) for each term.
+    """Google Trends interest over time (0-100) for each keyword.
 
-    search: "term" sends each term exactly as written; "topic" first finds Google's topic for it (the thing rather than the
-    word: the company, the disease, the person) and searches that. prefer: the kind of topic to prefer, e.g. "company" or
-    "disease" (empty: the topic Google lists first, the most searched).
-    comparable: False gives each term its own 0-100 scale (100 = its own busiest week). True puts the terms on one scale:
-    they are sent in groups of `batch` together with `anchor`, and each group is rescaled so that the anchor matches.
+    keywords: "Nokia" (the exact words), "Nokia | company", (keyword, category) pairs, or dicts with keyword and category, and
+    optionally the checked match (search: the topic id or the words; searched_as, topic_type, topic_id, how). With a category
+    LASDA searches Google's topic of the closest kind (the company, the disease, the person); with none, the exact words.
+    comparable: False gives each keyword its own 0-100 scale (100 = its own busiest date). True puts them on one scale: sent in
+    groups of `batch` with `anchor` ("Costco" or "Costco | company") for the same period, each group rescaled to the anchor.
     every: "auto" (as Google gives it: days up to about 9 months, weeks up to 5 years, months beyond), or "day", "week",
-    "month", "year". Months and years are the average of Google's days or weeks in them; days need a period of 269 days or less,
-    weeks one of 5 years or less (Google gives nothing finer for longer periods).
+    "month", "year". LASDA never joins periods together: daily data needs a period of 269 days or less, weekly one of 5 years
+    or less (Google gives nothing finer for longer periods); weeks, months and years are the average of Google's own values in
+    them, from the one request for the whole period.
     pace: seconds to wait between requests (at random within the range). After a 429 or a failed request the pause doubles,
     up to `slowest`, and stays so for the rest of the run, also after a restart.
-    Saves <name>.csv (one row per date, one column per term) and <name>_terms.csv (what was searched for each term, and how
-    it went) in OUT. Finished requests are kept in <name>_lasda/saved/, so a stopped run goes on from there."""
+    Saves <name>.csv (one row per keyword and date: keyword, category, searched_as, date, score) and <name>_terms.csv (what was
+    searched for each keyword, and how it went) in OUT. Finished requests are kept in <name>_lasda/saved/, so a stopped run
+    goes on from there. search and prefer are for older scripts (one kind for every keyword)."""
     every = _check_every(every, start, end)
-    terms = list(dict.fromkeys(str(t).strip() for t in terms if str(t).strip()))
-    if not terms:
-        raise ValueError("No search terms were given.")
-    if comparable and not str(anchor).strip():
+    items = _items(keywords, search, prefer)
+    if not items:
+        raise ValueError("No keywords were given.")
+    anchor_item = (_items([anchor]) or [None])[0] if str(anchor).strip() else None
+    if comparable and not anchor_item:
         raise ValueError("Comparable scores need an anchor term (a stable, well-known term searched in every group).")
     timeframe = f"{start} {end}"
     out = OUT / f"{name}.csv"
@@ -116,39 +298,44 @@ def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="te
         _say(f"  LASDA now waits {pace[0] / 60:.0f} to {pace[1] / 60:.0f} minutes between requests.")
     conn = _Trends(hl, tz, timeout)
     if comparable:   # the anchor goes into every group by itself
-        terms = [t for t in terms if t.lower() != str(anchor).strip().lower()]
-    units = [terms[i:i + batch] for i in range(0, len(terms), batch)] if comparable else [[t] for t in terms]
+        anchor_item["key"] = "__anchor__"
+        items = [x for x in items if x["keyword"].lower() != anchor_item["keyword"].lower()]
+    units = [items[i:i + batch] for i in range(0, len(items), batch)] if comparable else [[x] for x in items]
     done = [k for k in range(1, len(units) + 1) if (saved / f"unit_{k}.json").exists()]
-    left = len(units) - len(done)
-    _say(f"Google Trends: {len(terms)} term(s), {geo or 'worldwide'}, {timeframe}, "
-         f"{'one scale with the anchor ' + repr(anchor) if comparable else 'each term on its own 0-100 scale'}. "
+    lookups = sum(1 for x in items if not x["fixed"] and x["category"].lower() not in EXACT)
+    _say(f"Google Trends: {len(items)} keyword(s), {geo or 'worldwide'}, {timeframe}, "
+         f"{'one scale with the anchor ' + repr(anchor_item['keyword']) if comparable else 'each keyword on its own 0-100 scale'}. "
          f"{len(done)} of {len(units)} request(s) already saved.")
     asked, spent = 0, []
-    _eta(len(done), len(units), pace, spent, search, batch if comparable else 1)
+    per = (batch if comparable else 1)
+    looks = lookups / max(len(items), 1)
+    _eta(len(done), len(units), pace, spent, per, looks)
     for k, unit in enumerate(units, start=1):
         file = saved / f"unit_{k}.json"
         if file.exists():
             continue
-        if pause_file.exists():   # Google refused recently: wait out the cooldown first, also after a restart
-            until = datetime.fromisoformat(json.loads(pause_file.read_text())["until"])
-            if until > _now():
-                _wait((until - _now()).total_seconds(), "Google asked LASDA to slow down earlier")
+        _cooled(pause_file)
         if asked:
             _wait(random.uniform(*pace), "Pause between requests, so Google does not block this computer")
         asked += 1
-        _say(f"Request {k} of {len(units)}: {', '.join(unit)}")
+        _say(f"Request {k} of {len(units)}: {', '.join(x['key'] for x in unit)}")
         info, strikes, tries, began = [], 0, 0, time.time()
         while True:
             try:
                 info = []
-                for term in unit + ([anchor] if comparable else []):
-                    if search == "topic":
-                        query, title, kind, mid = _topic(conn, term, prefer)
-                        time.sleep(random.uniform(2, 5))
+                for x in unit + ([anchor_item] if comparable else []):
+                    if x["fixed"]:
+                        got = {"searched_as": x["keyword"], "topic_type": "", "topic_id": "", "how": "checked by you", **x["fixed"]}
                     else:
-                        query, title, kind, mid = term, term, "exact term", ""
-                    info.append({"term": term, "searched_as": title, "topic_type": kind, "topic_id": mid, "query": query})
-                frame = conn.interest([x["query"] for x in info], timeframe, geo)
+                        lookup = x["category"].lower() not in EXACT
+                        got = _match(conn, x["keyword"], x["category"])
+                        if lookup:
+                            time.sleep(random.uniform(2, 5))
+                    info.append({"term": x["key"], "keyword": x["keyword"], "category": x["category"],
+                                 "searched_as": got["searched_as"], "topic_type": got["topic_type"], "topic_id": got["topic_id"],
+                                 "how": got.get("how", ""), "query": got["search"]})
+                queries = list(dict.fromkeys(i["query"] for i in info))   # two keywords on one topic: asked once
+                frame = conn.interest(queries, timeframe, geo)
                 break
             except Exception as exc:   # noqa: BLE001  one failed request must not end the run
                 if _is_429(exc):
@@ -166,32 +353,36 @@ def lasda_trends(terms, geo="", start="2021-01-01", end="2024-12-31", search="te
                     slower()
                 if tries >= 3:
                     frame = None
-                    info = [{"term": t, "searched_as": "", "topic_type": "", "topic_id": "", "query": "", "error": str(exc)[:300]} for t in unit]
-                    _say(f"  Could not get {', '.join(unit)}: {exc}")
+                    info = [{"term": x["key"], "keyword": x["keyword"], "category": x["category"], "searched_as": "",
+                             "topic_type": "", "topic_id": "", "how": "", "query": "", "error": str(exc)[:300]} for x in unit]
+                    _say(f"  Could not get {', '.join(x['key'] for x in unit)}: {exc}")
                     break
                 _wait(30 * tries, f"Request failed ({str(exc)[:120]})")
         pause_file.unlink(missing_ok=True)
         rows = []
         if frame is not None and not frame.empty:
-            frame = frame.rename(columns={x["query"]: x["term"] for x in info})
+            frame = frame.assign(**{i["term"]: frame[i["query"]] for i in info if i["query"] in frame})[["date"] + [i["term"] for i in info if i["query"] in frame]]
             rows = frame.assign(date=frame["date"].astype(str)).to_dict("records")
-        file.write_text(json.dumps({"unit": unit, "info": info, "rows": rows, "fetched_at": _now().isoformat()}, ensure_ascii=False))
-        _say(f"  saved ({len(rows)} dates)" if rows else "  no data (Google Trends has too few searches for this term)")
+        file.write_text(json.dumps({"unit": [x["key"] for x in unit], "info": info, "rows": rows, "fetched_at": _now().isoformat()},
+                                   ensure_ascii=False))
+        _say(f"  saved ({len(rows)} dates)" if rows else "  no data (Google Trends has too few searches for this keyword)")
         spent.append(time.time() - began)
-        _eta(len([x for x in saved.glob("unit_*.json")]), len(units), pace, spent, search, batch if comparable else 1)
-    _combine(units, saved, out, name, comparable, anchor, every)
+        _eta(len([x for x in saved.glob("unit_*.json")]), len(units), pace, spent, per, looks)
+    _combine([[x["key"] for x in u] for u in units], saved, out, name, comparable, "__anchor__" if comparable else "", every)
 
 
-def estimate(requests, pace=(60, 120), search="term", per_request=None, terms_per_request=1):
-    """Seconds a run of this many requests takes: the pauses between them, and the requests themselves."""
-    each = per_request if per_request is not None else 4 + (6 * terms_per_request if search == "topic" else 0)
+def estimate(requests, pace=(60, 120), search="term", per_request=None, terms_per_request=1, lookups=None):
+    """Seconds a run of this many requests takes: the pauses between them, and the requests themselves (with a topic lookup
+    of 2-5 seconds for each keyword that has a category; lookups = the share of keywords that need one)."""
+    share = lookups if lookups is not None else (1 if search == "topic" else 0)
+    each = per_request if per_request is not None else 4 + 6 * terms_per_request * share
     return max(0, requests - 1) * sum(pace) / 2 + requests * each
 
 
-def _eta(done, total, pace, spent, search, per):
+def _eta(done, total, pace, spent, per, looks=0):
     """The time left, after each request (the page shows it); measured once requests have been made."""
     left = total - done
-    seconds = estimate(left, pace, search, sum(spent) / len(spent) if spent else None, per) if left else 0
+    seconds = estimate(left, pace, "term", sum(spent) / len(spent) if spent else None, per, looks) if left else 0
     print(f"LASDA_PROGRESS {done} {total} {int(seconds)}", flush=True)
     if left:
         _say(f"  {done} of {total} done; about {_words(seconds)} left")
@@ -202,7 +393,8 @@ def _words(seconds):
     return (f"{h} h {m} min" if h else f"{m} min") if seconds >= 60 else "less than a minute"
 
 
-GOOGLE_EVERY = "Google gives days for periods up to about 9 months (269 days), weeks up to 5 years, months beyond."
+GOOGLE_EVERY = ("Google gives days for periods up to about 9 months (269 days), weeks up to 5 years, months beyond; "
+                "LASDA does not join shorter periods together, because the pieces would not be on one scale.")
 
 
 def _check_every(every, start, end):
@@ -218,24 +410,30 @@ def _check_every(every, start, end):
 
 
 def _every(table, every):
-    """Google's dates as they come, or averaged to months or years (the score is relative, so the average is the summary)."""
-    if every in ("auto", "day", "week"):
+    """Google's dates as they come, or averaged to weeks (from days), months or years: the score is relative, so the
+    average of Google's own values from the one request is the summary."""
+    if every in ("auto", "day"):
         return table
     dates = _pd.to_datetime(table["date"])
-    key = dates.dt.to_period("M" if every == "month" else "Y").dt.start_time.dt.strftime("%Y-%m-%d")
+    if every == "week":
+        if len(dates) < 2 or dates.diff().dt.days.median() >= 7:
+            return table   # Google already gives weeks
+        key = (dates - _pd.to_timedelta((dates.dt.day_of_week + 1) % 7, unit="D")).dt.strftime("%Y-%m-%d")   # weeks from Sunday, as Google's
+    else:
+        key = dates.dt.to_period("M" if every == "month" else "Y").dt.start_time.dt.strftime("%Y-%m-%d")
     terms = [c for c in table.columns if c != "date"]
-    return table[terms].apply(_pd.to_numeric, errors="coerce").groupby(key).mean().round(2).rename_axis("date").reset_index()
+    return table[terms].apply(_pd.to_numeric, errors="coerce").groupby(key.values).mean().round(2).rename_axis("date").reset_index()
 
 
 def _combine(units, saved, out, name, comparable, anchor, every="auto"):
-    """One table from the saved requests: a date column and one column per term (with comparable scores, rescaled to the
-    anchor of the first group)."""
-    table, meta, ref = None, [], None
+    """One long table from the saved requests: keyword, category, searched_as, date, score (with comparable scores rescaled to
+    the anchor of the first group)."""
+    table, meta, ref, who = None, [], None, {}
     for k, unit in enumerate(units, start=1):
         got = json.loads((saved / f"unit_{k}.json").read_text())
         part = _pd.DataFrame(got["rows"])
         factor = 1.0
-        if comparable and not part.empty:
+        if comparable and not part.empty and anchor in part:
             level = part[anchor].astype(float).mean()
             if ref is None:
                 ref = level
@@ -244,8 +442,10 @@ def _combine(units, saved, out, name, comparable, anchor, every="auto"):
             if x["term"] == anchor and comparable:
                 continue
             status = x.get("error") or ("ok" if not part.empty and x["term"] in part else "no data")
-            meta.append({"term": x["term"], "searched_as": x["searched_as"], "topic_type": x["topic_type"], "topic_id": x["topic_id"],
-                         "request": k, "scale_factor": round(factor, 4) if comparable else "", "status": status, "fetched_at": got["fetched_at"]})
+            who[x["term"]] = x
+            meta.append({"keyword": x.get("keyword", x["term"]), "category": x.get("category", ""), "searched_as": x["searched_as"],
+                         "topic_type": x["topic_type"], "topic_id": x["topic_id"], "how_matched": x.get("how", ""), "request": k,
+                         "scale_factor": round(factor, 4) if comparable else "", "status": status, "fetched_at": got["fetched_at"]})
         if part.empty:
             continue
         keep = part[["date"] + [t for t in unit if t in part]].copy()
@@ -254,10 +454,17 @@ def _combine(units, saved, out, name, comparable, anchor, every="auto"):
                 keep[t] = (keep[t].astype(float) * factor).round(2) if comparable else keep[t]
         table = keep if table is None else table.merge(keep, on="date", how="outer")
     if table is None:
-        raise RuntimeError("Google Trends returned no data for any of the terms.")
+        raise RuntimeError("Google Trends returned no data for any of the keywords.")
     table = _every(table.sort_values("date"), every)
-    table.to_csv(out, index=False)
+    long = table.melt(id_vars="date", var_name="term", value_name="score").dropna(subset=["score"])
+    long["keyword"] = long["term"].map(lambda t: who[t].get("keyword", t))
+    long["category"] = long["term"].map(lambda t: who[t].get("category", ""))
+    long["searched_as"] = long["term"].map(lambda t: who[t].get("searched_as", t))
+    order = {t: i for i, t in enumerate(c for c in table.columns if c != "date")}
+    long = long.assign(_o=long["term"].map(order)).sort_values(["_o", "date"])[["keyword", "category", "searched_as", "date", "score"]]
+    long.to_csv(out, index=False)
     _pd.DataFrame(meta).to_csv(OUT / f"{name}_terms.csv", index=False)
-    note = " Scores are on one scale, relative to the anchor." if comparable else " Each term has its own 0-100 scale."
-    per = {"month": " Each row is a month (the average of Google's values in it).", "year": " Each row is a year (the average of Google's values in it)."}
-    _say(f"Saved {out.name}: {len(table)} dates x {table.shape[1] - 1} terms.{note}{per.get(every, '')}")
+    note = " Scores are on one scale, relative to the anchor." if comparable else " Each keyword has its own 0-100 scale."
+    per = {"week": " Each date is a week.", "month": " Each date is a month (the average of Google's values in it).",
+           "year": " Each date is a year (the average of Google's values in it)."}
+    _say(f"Saved {out.name}: {len(long)} rows ({long['keyword'].nunique()} keywords x {table.shape[0]} dates).{note}{per.get(every, '')}")

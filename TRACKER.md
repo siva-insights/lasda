@@ -698,3 +698,19 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   from the page and the report model; results.json gets `"assumption_info": "hidden"`. The analysis and robustness are
   unchanged. The repository is public, so the code shows it to anyone who reads it.
 - API_LEVEL 51 (page still requires 45; an older helper simply shows no section). tests/test_assumptions.py (6).
+
+## Step 2 Google Trends made simple (2026-12-29, Siva: "it has to be easy for user; no complex")
+- Siva's rules: a category is given per keyword by the user; LASDA takes Google's topic of the closest kind, else the next
+  most closely related kind. Never join periods (stitching gives scores that are not comparable): stay within Google's limits
+  (daily <= 269 days, weekly <= 5 years) and say so. Output: keyword, category, (searched_as), date, score.
+- Library: CATEGORIES (word lists per kind), RELATED (next kinds), closeness() 3 kind / 2 same-kind word / 1 related / 0.5
+  spelling; a related kind or spelling only for a topic of the keyword's own name (same_name: "Tootsie Roll" must not become
+  "Frooties Tootsie"); ties go to Google's order; nothing related: Google's first, said so. lasda_match() (quick lookups,
+  saved in <name>_lasda/matches.json; failed ones are not kept; 500s retried) for the check before the run; lasda_trends()
+  takes "kw | cat", pairs or dicts with the checked match; long table; weeks averaged from Google's days. search/prefer kept
+  for older scripts.
+- Page: 2.3 keywords | category (or keyword and category columns of a file), 2.4 settings as fields (country list, period,
+  how often with the options Google cannot give disabled, scale + anchor), 2.5 Find Google's matches (dropdown per keyword,
+  "chosen by you"), Get the data (writes the code and runs it; code under "Show the code"). The model step (Say what you
+  want / Refine) is gone from the page; its endpoint stays for older pages. API 52.
+- Plan B (web pages) waits; Siva asked what "pages that need a browser" means.

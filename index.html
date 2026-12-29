@@ -456,6 +456,8 @@
     table.data th { background: var(--surface-2); color: var(--text-2); font-weight: 600; white-space: nowrap; }
     table.data tr:last-child td { border-bottom: 0; }
     .muted { color: var(--text-4); }
+    #trendMatches select { width: 100%; min-width: 240px; }
+    #trendMatches .badge { white-space: normal; line-height: 1.35; }
     .assumption-list { min-height: 0; field-sizing: content; font-size: var(--text-sm); }
     .assume { margin-top: 18px; }
     .assume h4 { margin: 0 0 6px; font-size: var(--text-base); }
@@ -1028,7 +1030,7 @@
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
           <h2 id="step2Title">Extract data</h2>
-          <p class="panel-desc">Get data you cannot download yourself. Say what you want; LASDA writes the code, runs it, and saves the data file in a folder you choose, ready for Step 3. Already have your data? Go to Step 3.</p>
+          <p class="panel-desc">Get data you cannot download yourself. Give the keywords and settings; LASDA writes the code, runs it, and saves the data file in a folder you choose, ready for Step 3. Already have your data? Go to Step 3.</p>
         </div>
         <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
@@ -1044,43 +1046,43 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="trendTerms" style="margin:0">Search terms</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are search terms?">?<span class="tooltip-text" role="tooltip">One term per line: company names, products, words. Or take them from a column of a file in the folder above.</span></span></h3>
-          <textarea id="trendTerms" style="min-height:110px" placeholder="Bed Bath &amp; Beyond&#10;BlackBerry&#10;Nokia"></textarea>
+          <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="trendTerms" style="margin:0">Keywords and their category</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are keywords and categories?">?<span class="tooltip-text" role="tooltip">One keyword per line. After a | write what kind of thing it is: company, product, brand, person, place, disease, or a word of your own. LASDA then searches Google's topic of that kind (the company Nokia, not the word nokia); if Google has none of that kind, the closest related kind. Without a category, the exact words are searched.</span></span></h3>
+          <textarea id="trendTerms" style="min-height:110px" placeholder="Tootsie Roll | company&#10;Nokia | company&#10;flu | disease&#10;bitcoin"></textarea>
           <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Or take them from a file in the folder:</span>
-            <select id="trendFile" aria-label="File with the search terms" style="width:auto;min-width:180px"><option value="">Choose a file…</option></select>
-            <select id="trendColumn" aria-label="Column with the search terms" style="width:auto;min-width:140px" hidden></select></div>
+            <select id="trendFile" aria-label="File with the keywords" style="width:auto;min-width:180px"><option value="">Choose a file…</option></select>
+            <select id="trendColumn" aria-label="Column with the keywords" style="width:auto;min-width:140px" hidden></select>
+            <select id="trendCatColumn" aria-label="Column with the categories" style="width:auto;min-width:140px" hidden></select></div>
           <div id="trendCount" class="hint" role="status" style="margin:6px 0 0"></div>
         </div>
 
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">2.4</span><label for="trendWords" style="margin:0">Say what you want</label> <span class="tooltip" tabindex="0" role="button" aria-label="What should I write?">?<span class="tooltip-text" role="tooltip">Country, period, and how to search: the exact words, or Google's topic for each (the thing rather than the word: the company, the disease, the person). For terms on one common scale, name an anchor: a stable, well-known term searched with every group.</span></span></h3>
-          <textarea id="trendWords" style="min-height:70px" placeholder="Weekly data for the US from 2021 to 2024, as companies.&#10;Or: worldwide since 2019, as diseases, on one scale with the anchor fever."></textarea>
-          <div class="actions"><button type="button" class="btn-primary" id="trendPlanBtn">Refine my instruction</button><span id="trendPlanState" class="hint" style="margin:0"></span></div>
-          <div id="trendPlanNote" class="note"></div>
-        </div>
-
-        <div class="sub" id="trendSettingsBox" hidden>
-          <h3 class="sub-title"><span class="sub-tag">2.5</span>Check the settings</h3>
-          <div id="trendNotes" class="corrections" hidden></div>
-          <p id="trendSentence" class="refined-warn" style="font-size:var(--text-md)"></p>
+          <h3 class="sub-title"><span class="sub-tag">2.4</span>Settings</h3>
           <div class="grid-2">
-            <div><label for="trendGeo">Country <span class="muted">(code; empty for worldwide)</span></label><input type="text" id="trendGeo" placeholder="worldwide" maxlength="6"></div>
-            <div><label for="trendSearch">Search</label><select id="trendSearch"><option value="term">The exact words</option><option value="topic">Google's topic for each term</option></select></div>
+            <div><label for="trendGeo">Country</label><select id="trendGeo"></select>
+              <input type="text" id="trendGeoOther" placeholder="Two-letter code, e.g. NZ or US-CA" maxlength="6" hidden style="margin-top:6px" aria-label="Country code"></div>
+            <div><label for="trendEvery">How often</label><select id="trendEvery"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option><option value="year">Yearly</option></select></div>
             <div><label for="trendStart">From</label><input type="date" id="trendStart" min="2004-01-01"></div>
             <div><label for="trendEnd">To</label><input type="date" id="trendEnd" min="2004-01-01"></div>
-            <div id="trendPreferBox" hidden><label for="trendPrefer">Kind of topic <span class="muted">(optional)</span> <span class="tooltip" tabindex="0" role="button" aria-label="What is the kind of topic?">?<span class="tooltip-text" role="tooltip">A word for the kind of thing you mean, e.g. company, disease, person, city or film. LASDA then takes Google's first topic of that kind. Empty: the topic Google lists first, which is the most searched.</span></span></label><input type="text" id="trendPrefer" placeholder="e.g. company, disease, person"></div>
-            <div><label for="trendEvery">How often <span class="tooltip" tabindex="0" role="button" aria-label="How often?">?<span class="tooltip-text" role="tooltip">Google gives days for periods up to about 9 months, weeks up to 5 years, and months for longer periods. Months and years are the average of Google's days or weeks in them.</span></span></label><select id="trendEvery"><option value="auto">As Google gives it (depends on the period)</option><option value="day">Each day (periods up to 9 months)</option><option value="week">Each week (periods up to 5 years)</option><option value="month">Each month</option><option value="year">Each year</option></select></div>
-            <div><label for="trendScale">Scale</label><select id="trendScale"><option value="own">Each term on its own 0-100 scale</option><option value="one">All terms on one scale (with an anchor)</option></select></div>
-            <div id="trendAnchorBox" hidden><label for="trendAnchor">Anchor term</label><input type="text" id="trendAnchor" placeholder="e.g. Costco"></div>
+            <div><label for="trendScale">Scale <span class="tooltip" tabindex="0" role="button" aria-label="What is the scale?">?<span class="tooltip-text" role="tooltip">Google scores each search from 0 to 100. Own scale: 100 is each keyword's own busiest date. One scale: the keywords are asked in groups of four together with an anchor (a stable, well-known term) for the same period, so their scores can be compared with each other.</span></span></label><select id="trendScale"><option value="own">Each keyword on its own 0-100 scale</option><option value="one">All keywords on one scale (with an anchor)</option></select></div>
+            <div id="trendAnchorBox" hidden><label for="trendAnchor">Anchor term</label><input type="text" id="trendAnchor" placeholder="e.g. Costco | company"></div>
           </div>
+          <p id="trendEveryNote" class="hint" style="margin:8px 0 0"></p>
           <div id="trendTime" class="note" role="status" style="margin-top:12px"></div>
-          <div class="actions"><button type="button" class="btn-primary" id="trendCodeBtn">Approve &amp; write the code</button></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.5</span>Check Google's matches</h3>
+          <p class="hint" id="trendMatchHint" style="margin:0 0 8px">For each keyword with a category, LASDA finds Google's topic of that kind. Check them before the long run, and change any that are wrong.</p>
+          <div class="actions" style="margin-top:0"><button type="button" id="trendMatchBtn">Find Google's matches</button><span id="trendMatchState" class="hint" style="margin:0"></span></div>
+          <div id="trendMatchNote" class="note"></div>
+          <div id="trendMatches"></div>
+          <div class="actions"><button type="button" class="btn-primary" id="trendCodeBtn">Get the data</button></div>
         </div>
 
         <div class="sub" id="trendRunBox" hidden>
-          <h3 class="sub-title"><span class="sub-tag">2.6</span>Code and run</h3>
-          <label for="trendCode">Extraction code <span class="hint" style="margin:0">(you can edit it; Run uses what is here)</span></label>
-          <textarea id="trendCode" class="mono code-editor" spellcheck="false" style="min-height:220px"></textarea>
+          <h3 class="sub-title"><span class="sub-tag">2.6</span>Getting the data</h3>
+          <details><summary class="hint" style="cursor:pointer">Show the code (you can edit it; Run uses what is here)</summary>
+          <textarea id="trendCode" class="mono code-editor" spellcheck="false" style="min-height:220px" aria-label="Extraction code"></textarea></details>
           <div class="actions"><button type="button" class="btn-primary" id="extractRunBtn">Run</button><button type="button" class="btn-stop" id="extractStopBtn" hidden>Stop</button>
             <span class="hint" style="margin:0">A stopped run goes on where it ended when you click Run again. Keep the LASDA Helper open; you can close this page meanwhile.</span></div>
           <div id="extractCard" class="status-card" hidden>
@@ -2153,13 +2155,34 @@
   }
 
   // ---------- Step 2: extract data (Google Trends) ----------
-  const trendTerms = () => [...new Set($("#trendTerms").value.split("\n").map((t) => t.trim()).filter(Boolean))];
-  function countTerms() {
-    const n = trendTerms().length;
-    $("#trendCount").textContent = n ? `${n} search term${n === 1 ? "" : "s"}.` : "";
-    if (!$("#trendSettingsBox").hidden) showTrendSettings();
+  // Keywords, each with an optional category ("Nokia | company"); settings in plain fields; Google's matches checked before the run
+  const TREND_COUNTRIES = [["", "Worldwide"], ["US", "United States"], ["GB", "United Kingdom"], ["IN", "India"], ["CA", "Canada"], ["AU", "Australia"],
+    ["DE", "Germany"], ["FR", "France"], ["IT", "Italy"], ["ES", "Spain"], ["NL", "Netherlands"], ["BE", "Belgium"], ["CH", "Switzerland"], ["AT", "Austria"],
+    ["SE", "Sweden"], ["NO", "Norway"], ["DK", "Denmark"], ["FI", "Finland"], ["IE", "Ireland"], ["PT", "Portugal"], ["PL", "Poland"], ["GR", "Greece"],
+    ["TR", "Turkey"], ["RU", "Russia"], ["UA", "Ukraine"], ["IL", "Israel"], ["AE", "United Arab Emirates"], ["SA", "Saudi Arabia"], ["EG", "Egypt"],
+    ["NG", "Nigeria"], ["KE", "Kenya"], ["ZA", "South Africa"], ["CN", "China"], ["JP", "Japan"], ["KR", "South Korea"], ["TW", "Taiwan"], ["HK", "Hong Kong"],
+    ["SG", "Singapore"], ["MY", "Malaysia"], ["ID", "Indonesia"], ["TH", "Thailand"], ["VN", "Vietnam"], ["PH", "Philippines"], ["PK", "Pakistan"],
+    ["BD", "Bangladesh"], ["LK", "Sri Lanka"], ["NZ", "New Zealand"], ["BR", "Brazil"], ["MX", "Mexico"], ["AR", "Argentina"], ["CL", "Chile"],
+    ["CO", "Colombia"], ["PE", "Peru"], ["other", "Other (type the code)"]];
+  const TREND_EXACT = ["", "exact", "exact words", "none", "-"];
+  function trendKeywords() {   // [{keyword, category}] from the box: "keyword | category", one per line (a tab works too)
+    const seen = new Set(), out = [];
+    $("#trendTerms").value.split("\n").forEach((line) => {
+      const [k, ...rest] = line.split(/\s*[|\t]\s*/), keyword = (k || "").trim(), category = rest.join(" ").trim();
+      const key = `${keyword.toLowerCase()}|${category.toLowerCase()}`;
+      if (keyword && !seen.has(key)) { seen.add(key); out.push({ keyword, category }); }
+    });
+    return out;
   }
-  async function extractFolderFiles() {   // the files of the chosen folder: one of them may hold the search terms
+  const trendTerms = () => trendKeywords().map((k) => k.keyword);
+  const hasCategory = (k) => !TREND_EXACT.includes(k.category.toLowerCase());
+  function countTerms() {
+    const ks = trendKeywords(), n = ks.length, c = ks.filter(hasCategory).length;
+    $("#trendCount").textContent = n ? `${n} keyword${n === 1 ? "" : "s"}: ${c ? `${c} with a category (Google's topic of that kind)` : "none with a category"}${n - c ? `, ${n - c} searched as the exact words` : ""}.` : "";
+    showTrendMatches();
+    showTrendSettings();
+  }
+  async function extractFolderFiles() {   // the files of the chosen folder: one of them may hold the keywords
     const folder = $("#extractFolder").value.trim();
     setNote($("#extractFolderNote"), "");
     if (!folder) return;
@@ -2167,7 +2190,7 @@
       const d = await api("/data/scan", { folder });
       $("#extractFolder").value = d.folder; persist();
       $("#trendFile").innerHTML = '<option value="">Choose a file…</option>' + d.files.map((f) => `<option value="${esc(f.file)}">${esc(f.file)}</option>`).join("");
-      $("#trendColumn").hidden = true;
+      $("#trendColumn").hidden = true; $("#trendCatColumn").hidden = true;
     } catch (e) {
       if (/not found/i.test(e.message)) setNote($("#extractFolderNote"), "This folder does not exist. Paste another path, or click Browse.", "warn");
       else $("#trendFile").innerHTML = '<option value="">No data files in this folder</option>';
@@ -2175,80 +2198,122 @@
   }
   async function trendColumns() {
     const file = $("#trendFile").value;
-    $("#trendColumn").hidden = !file;
+    $("#trendColumn").hidden = !file; $("#trendCatColumn").hidden = !file;
     if (!file) return;
     try {
       const d = await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file });
-      $("#trendColumn").innerHTML = '<option value="">Choose the column…</option>' + d.columns.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      const opts = d.columns.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      $("#trendColumn").innerHTML = '<option value="">Keyword column…</option>' + opts;
+      $("#trendCatColumn").innerHTML = '<option value="">No category column</option>' + opts;
     } catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
   }
-  async function trendFromColumn() {
-    const column = $("#trendColumn").value;
+  async function trendFromColumn() {   // the file's keywords (and categories) go into the box, where they can be checked and edited
+    const column = $("#trendColumn").value, cat = $("#trendCatColumn").value;
     if (!column) return;
     try {
-      const d = await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file: $("#trendFile").value, column });
-      $("#trendTerms").value = d.terms.join("\n"); countTerms();
+      let rows;
+      if ((S.api || 0) >= 52) rows = (await api("/extract/keywords", { folder: $("#extractFolder").value.trim(), file: $("#trendFile").value, keyword_column: column, category_column: cat })).keywords;
+      else rows = (await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file: $("#trendFile").value, column })).terms.map((t) => ({ keyword: t, category: "" }));
+      $("#trendTerms").value = rows.map((r) => r.category ? `${r.keyword} | ${r.category}` : r.keyword).join("\n"); countTerms();
     } catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
   }
-  // The settings as one sentence, and the time the run takes (pauses of 1-2 minutes; longer only if Google pushes back)
-  function readTrendSettings() {
-    return { geo: $("#trendGeo").value.trim().toUpperCase(), start: $("#trendStart").value, end: $("#trendEnd").value, search: $("#trendSearch").value,
-      prefer: $("#trendSearch").value === "topic" ? $("#trendPrefer").value.trim() : "", comparable: $("#trendScale").value === "one", anchor: $("#trendAnchor").value.trim(), every: $("#trendEvery").value };
+  function setupTrendSettings() {
+    $("#trendGeo").innerHTML = TREND_COUNTRIES.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("");
+    const today = new Date(), iso = (d) => d.toISOString().slice(0, 10);
+    if (!$("#trendStart").value) $("#trendStart").value = `${today.getFullYear() - 4}-01-01`;   // under 5 years: weekly works
+    if (!$("#trendEnd").value) $("#trendEnd").value = iso(today);
+    $("#trendEvery").value = "week";
+    showTrendSettings();
   }
-  function trendTime(s, n) {
-    const req = s.comparable ? Math.ceil(n / 4) : n, each = 4 + (s.search === "topic" ? 6 * (s.comparable ? 4 : 1) : 0);
-    const sec = Math.max(0, req - 1) * 90 + req * each, h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  function readTrendSettings() {
+    const g = $("#trendGeo").value, geo = g === "other" ? $("#trendGeoOther").value.trim().toUpperCase() : g;
+    return { geo, start: $("#trendStart").value, end: $("#trendEnd").value, every: $("#trendEvery").value,
+      comparable: $("#trendScale").value === "one", anchor: $("#trendAnchor").value.trim() };
+  }
+  function trendTime(s, ks) {
+    const n = ks.length, req = s.comparable ? Math.ceil(n / 4) : n, look = ks.filter((k) => hasCategory(k) && !trendChosen(k)).length;
+    const sec = Math.max(0, req - 1) * 90 + req * 4 + look * 6, h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
     return { req, words: sec < 60 ? "less than a minute" : h ? `${h} h ${m} min` : `${m} min` };
   }
-  function showTrendSettings() {
-    const s = readTrendSettings(), n = trendTerms().length;
-    $("#trendAnchorBox").hidden = !s.comparable; $("#trendPreferBox").hidden = s.search !== "topic";
-    $("#trendSentence").textContent = `Google Trends for ${n} term${n === 1 ? "" : "s"}, ${s.geo || "worldwide"}, ${s.start || "?"} to ${s.end || "?"}: `
-      + (s.search === "topic" ? `Google's topic for each term${s.prefer ? ` (of the kind: ${s.prefer})` : " (the one Google lists first)"}` : "the exact words")
-      + (s.comparable ? `, all on one scale with the anchor ${s.anchor || "(name it)"}` : ", each on its own 0-100 scale")
-      + ({ auto: ", at the steps Google gives for this period.", day: ", one row per day.", week: ", one row per week.", month: ", one row per month (the average of Google's values).", year: ", one row per year (the average of Google's values)." })[s.every || "auto"];
-    const t = trendTime(s, n);
+  function showTrendSettings() {   // Google's limits: daily up to 269 days, weekly up to 5 years (LASDA never joins periods)
+    $("#trendGeoOther").hidden = $("#trendGeo").value !== "other";
+    $("#trendAnchorBox").hidden = $("#trendScale").value !== "one";
+    const s = readTrendSettings(), days = s.start && s.end ? (new Date(s.end) - new Date(s.start)) / 864e5 : 0;
+    const ok = { day: days <= 269, week: days <= 5 * 366, month: true, year: true };
+    [...$("#trendEvery").options].forEach((o) => { o.disabled = !ok[o.value]; });
+    if (!ok[$("#trendEvery").value]) $("#trendEvery").value = ok.week ? "week" : "month";
+    const can = ok.day ? "daily, weekly, monthly or yearly" : ok.week ? "weekly, monthly or yearly (daily needs a period of 9 months or less)"
+      : "monthly or yearly (weekly needs a period of 5 years or less)";
+    $("#trendEveryNote").textContent = `For this period Google gives ${can}. LASDA does not join shorter periods together: the pieces would not be on one scale.`;
+    const ks = trendKeywords();
+    if (!ks.length) { setNote($("#trendTime"), ""); return; }
+    const t = trendTime(s, ks);
     setNote($("#trendTime"), `${t.req} request${t.req === 1 ? "" : "s"} to Google: about ${t.words}, with a pause of 1 to 2 minutes between them. If Google asks LASDA to slow down, it waits longer (30 minutes or more) and the run takes longer.`, "progress");
   }
-  async function refineTrends() {
-    if (!trendTerms().length) { alert("Give the search terms first (2.3): one per line, or take them from a file."); $("#trendTerms").focus(); return; }
-    if (!(await ready({ llm: true }))) return;
-    $("#trendPlanBtn").disabled = true; setNote($("#trendPlanNote"), "");
-    try {
-      const { job_id } = await api("/extract/trends/plan", { llm: llmConfig(), writer: writerConfig(), words: $("#trendWords").value, terms: trendTerms() });
-      const t0 = Date.now();
-      const d = await pollJob(job_id, (j) => { $("#trendPlanState").textContent = `${j.stage} · ${Math.round((Date.now() - t0) / 1000)} s`; });
-      $("#trendPlanState").textContent = "";
-      if (d.status !== "done") throw new Error(d.status === "stopped" ? "Stopped." : d.error || d.status);
-      const s = d.result.settings; S.trend = { ...s };
-      $("#trendGeo").value = s.geo; $("#trendStart").value = s.start; $("#trendEnd").value = s.end; $("#trendSearch").value = s.search;
-      $("#trendScale").value = s.comparable ? "one" : "own"; $("#trendAnchor").value = s.anchor || ""; $("#trendPrefer").value = s.prefer || ""; $("#trendEvery").value = s.every || "auto";
-      const notes = d.result.notes || [];
-      $("#trendNotes").hidden = !notes.length;
-      $("#trendNotes").innerHTML = notes.length ? `<p class="brief-title">What LASDA put right</p><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
-      $("#trendSettingsBox").hidden = false; showTrendSettings(); $("#trendRunBox").hidden = true;
-      showIn($("#trendSettingsBox"));
-    } catch (e) { setNote($("#trendPlanNote"), e.message, "error"); }
-    $("#trendPlanBtn").disabled = false;
+  // 2.5: Google's matches (one quick request per keyword with a category), shown so the researcher can change them
+  const matchKey = (k) => `${k.keyword}|${k.category}`;
+  function trendChosen(k) {   // a lookup that failed is not a choice: the run tries it again
+    const r = (S.trendMatches || {})[matchKey(k)];
+    return r && !/^could not/.test(r.how) ? r : null;
   }
-  async function writeTrendCode() {
-    const s = readTrendSettings();
-    if (s.comparable && !s.anchor) { alert("Name the anchor term for one common scale, or choose Each term on its own scale."); $("#trendAnchor").focus(); return; }
-    if (!s.start || !s.end || s.start >= s.end) { alert("Choose a period: From must be before To."); return; }
-    const days = (new Date(s.end) - new Date(s.start)) / 864e5;
-    if (s.every === "day" && days > 269) { alert("Google gives daily data only for periods up to about 9 months. Choose a shorter period, or weeks or months."); return; }
-    if (s.every === "week" && days > 5 * 366) { alert("Google gives weekly data only for periods up to 5 years. Choose a shorter period, or months or years."); return; }
+  function showTrendMatches() {
+    const ks = trendKeywords(), cats = ks.filter(hasCategory), m = S.trendMatches || {};
+    $("#trendMatchBtn").hidden = !cats.length;
+    $("#trendMatchHint").textContent = cats.length ? "For each keyword with a category, LASDA finds Google's topic of that kind. Check them before the long run, and change any that are wrong."
+      : "No keyword has a category: each is searched as the exact words, so there is nothing to check.";
+    const found = cats.filter((k) => m[matchKey(k)]);
+    if (!found.length) { $("#trendMatches").innerHTML = ""; return; }
+    const cls = (how) => /matches the category|chosen by you/.test(how) ? "ok" : "warn";
+    $("#trendMatches").innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Keyword</th><th>Category</th><th>Google's match</th><th>How</th></tr></thead><tbody>${found.map((k) => {
+      const r = m[matchKey(k)], opts = (r.options || []).map((o) => `<option value="${esc(o.mid)}" ${o.mid === r.topic_id ? "selected" : ""}>${esc(o.title)} · ${esc(o.type || "topic")}</option>`).join("");
+      return `<tr><td>${esc(k.keyword)}</td><td>${esc(k.category)}</td><td><select data-match="${esc(matchKey(k))}" aria-label="Google's match for ${esc(k.keyword)}">${opts}<option value="" ${r.topic_id ? "" : "selected"}>The exact words</option></select></td><td><span class="badge ${cls(r.how)}">${esc(r.how)}</span></td></tr>`;
+    }).join("")}</tbody></table></div>${cats.length > found.length ? `<p class="hint">${cats.length - found.length} keyword(s) not looked up yet: click Find Google's matches again.</p>` : ""}`;
+    $("#trendMatches").querySelectorAll("select[data-match]").forEach((sel) => sel.addEventListener("change", () => {
+      const r = S.trendMatches[sel.dataset.match], o = (r.options || []).find((x) => x.mid === sel.value);
+      Object.assign(r, o ? { search: o.mid, searched_as: o.title, topic_type: o.type, topic_id: o.mid, how: "chosen by you" }
+        : { search: sel.dataset.match.split("|")[0], searched_as: sel.dataset.match.split("|")[0], topic_type: "exact words", topic_id: "", how: "exact words, chosen by you" });
+      showTrendMatches(); showTrendSettings();
+    }));
+  }
+  async function findTrendMatches() {
+    const cats = trendKeywords().filter(hasCategory);
+    if (!cats.length) return;
+    if ((S.api || 0) < 52) { setNote($("#trendMatchNote"), "Update the LASDA Helper to use categories: it updates itself when nothing is running.", "warn"); return; }
+    $("#trendMatchBtn").disabled = true; setNote($("#trendMatchNote"), "");
     try {
-      const d = await api("/extract/trends/code", { settings: s, terms: trendTerms(), folder: $("#extractFolder").value.trim() });
-      S.trend = { ...S.trend, ...s, name: d.name };
-      $("#trendCode").value = d.code; $("#trendRunBox").hidden = false; $("#extractCard").hidden = true; $("#extractRunBtn").textContent = "Run";
+      const { job_id } = await api("/extract/trends/match", { folder: $("#extractFolder").value.trim(), keywords: cats, name: (S.trend || {}).name || "" });
+      const t0 = Date.now();
+      const d = await pollJob(job_id, (j) => { $("#trendMatchState").textContent = `${j.stage || "Looking up"} · ${Math.round((Date.now() - t0) / 1000)} s`; });
+      $("#trendMatchState").textContent = "";
+      if (d.status !== "done") throw new Error(d.status === "stopped" ? "Stopped." : d.error || d.status);
+      S.trend = { ...(S.trend || {}), name: d.result.name };
+      S.trendMatches = { ...(S.trendMatches || {}) };
+      d.result.matches.forEach((r) => { if (hasCategory(r)) S.trendMatches[matchKey(r)] = r; });
+      showTrendMatches(); showTrendSettings();
+    } catch (e) { setNote($("#trendMatchNote"), /folder/i.test(e.message) ? "Choose the folder for the data first (2.2)." : e.message, "error"); }
+    $("#trendMatchBtn").disabled = false;
+  }
+  async function writeTrendCode() {   // "Get the data": the script with the checked matches, then the run
+    const s = readTrendSettings(), ks = trendKeywords();
+    if (!ks.length) { alert("Give the keywords first (2.3): one per line, as keyword | category."); $("#trendTerms").focus(); return; }
+    if (s.comparable && !s.anchor) { alert("Name the anchor term for one common scale, or choose Each keyword on its own scale."); $("#trendAnchor").focus(); return; }
+    if (!s.start || !s.end || s.start >= s.end) { alert("Choose a period: From must be before To."); return; }
+    if ($("#trendGeo").value === "other" && !s.geo) { alert("Type the country code, or choose a country."); $("#trendGeoOther").focus(); return; }
+    if ((S.api || 0) < 52) { setNote($("#trendMatchNote"), "Update the LASDA Helper to get the data this way: it updates itself when nothing is running.", "warn"); return; }
+    const keywords = ks.map((k) => { const r = hasCategory(k) && trendChosen(k);
+      return r ? { ...k, search: r.search, searched_as: r.searched_as, topic_type: r.topic_type, topic_id: r.topic_id, how: r.how } : k; });
+    try {
+      const d = await api("/extract/trends/code", { settings: s, keywords, folder: $("#extractFolder").value.trim(), name: (S.trend || {}).name || "" });
+      S.trend = { ...(S.trend || {}), ...s, name: d.name };
+      $("#trendCode").value = d.code; $("#trendRunBox").hidden = false; $("#extractCard").hidden = true;
       localStorage.setItem("lasda_extract", JSON.stringify({ folder: $("#extractFolder").value.trim(), name: d.name }));
       showIn($("#trendRunBox"));
-    } catch (e) { setNote($("#trendPlanNote"), e.message, "error"); if (/folder/i.test(e.message)) { $("#extractFolder").focus(); } }
+      runTrends();
+    } catch (e) { setNote($("#trendMatchNote"), e.message, "error"); if (/folder/i.test(e.message)) { $("#extractFolder").focus(); } }
   }
   function runTrends() {
     if (!S.trend || !S.trend.name) return;
-    $("#extractRunBtn").textContent = "Run";
+    $("#extractRunBtn").textContent = "Run again";
     startJob("extract", "/extract/trends/run", { folder: $("#extractFolder").value.trim(), name: S.trend.name, code: $("#trendCode").value })
       .then((d) => { if (d && d.status !== "done") $("#extractRunBtn").textContent = "Continue (keeps what is saved)"; });
   }
@@ -2258,7 +2323,9 @@
     $("#extractTitle").textContent = "The data is ready";
     const rows = r.terms_table.rows || [], cols = r.terms_table.columns || [], st = cols.indexOf("status");
     const missing = st < 0 ? [] : rows.filter((x) => x[st] !== "ok").map((x) => `${x[0]}: ${x[st]}`);
-    $("#extractStage").textContent = `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
+    const nk = rows.filter((x) => st < 0 || x[st] === "ok").length;
+    $("#extractStage").textContent = r.long ? `${r.preview.n_rows.toLocaleString()} rows (keyword, category, date, score) for ${nk} keyword${nk === 1 ? "" : "s"} · saved as ${r.data}`
+      : `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
     $("#extractProgress").firstElementChild.style.width = "100%";
     $("#extractResult").innerHTML = `${missing.length ? `<div class="note is-warn"><b>Not in the data:</b>${bullets(missing.slice(0, 20))}</div>` : ""}
       <div class="table-wrap data-preview">${previewTable(r.preview)}</div>
@@ -3747,11 +3814,13 @@
   $("#extractFolder").addEventListener("keydown", (e) => { if (e.key === "Enter") extractFolderFiles(); });
   $("#trendFile").addEventListener("change", trendColumns);
   $("#trendColumn").addEventListener("change", trendFromColumn);
+  $("#trendCatColumn").addEventListener("change", trendFromColumn);
   $("#trendTerms").addEventListener("input", countTerms);
-  ["trendGeo", "trendStart", "trendEnd", "trendSearch", "trendScale", "trendAnchor", "trendPrefer", "trendEvery"].forEach((id) => $("#" + id).addEventListener("input", showTrendSettings));
-  ["trendSearch", "trendScale", "trendEvery"].forEach((id) => $("#" + id).addEventListener("change", showTrendSettings));
-  $("#trendPlanBtn").onclick = refineTrends;
+  ["trendGeo", "trendGeoOther", "trendStart", "trendEnd", "trendScale", "trendAnchor", "trendEvery"].forEach((id) => $("#" + id).addEventListener("input", showTrendSettings));
+  ["trendGeo", "trendScale", "trendEvery"].forEach((id) => $("#" + id).addEventListener("change", showTrendSettings));
+  $("#trendMatchBtn").onclick = findTrendMatches;
   $("#trendCodeBtn").onclick = writeTrendCode;
+  setupTrendSettings(); showTrendMatches();
   $("#extractRunBtn").onclick = runTrends;
   // A typed or pasted folder path is read at once: on paste, Enter, or leaving the box (each folder once)
   const scanTyped = () => { const f = $("#folder").value.trim(); if (f && f !== S.scanned) { S.scanned = f; scan(); } };

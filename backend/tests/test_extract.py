@@ -43,6 +43,16 @@ class FakeTrends:
                 {"mid": "/m/05tb5", "title": "Python", "type": "Snake"}] if keyword == "Python" else []
 
 
+def wide(path):
+    """The long table (keyword, category, searched_as, date, score) as one column per keyword, for the checks below."""
+    t = pd.read_csv(path)
+    assert list(t.columns) == ["keyword", "category", "searched_as", "date", "score"]
+    order = list(dict.fromkeys(t["keyword"]))
+    w = t.pivot_table(index="date", columns="keyword", values="score", aggfunc="first")[order].reset_index()
+    w.columns.name = None
+    return w
+
+
 @pytest.fixture
 def lib(tmp_path, monkeypatch):
     mod = types.ModuleType("pytrends.request")
@@ -60,9 +70,9 @@ def test_each_term_its_own_scale_with_pauses_and_a_429(lib):
     space, out = lib
     FakeTrends.script = {2: "The request failed: Google returned a response with code 429"}
     space["lasda_trends"](["Apple", "Nokia", "Nobody searches this"], geo="US", pace=(180, 360), cooldown=(1800, 43200))
-    table = pd.read_csv(out / "google_trends.csv")
+    table = wide(out / "google_trends.csv")
     assert list(table.columns) == ["date", "Apple", "Nokia"] and len(table) == 4
-    terms = pd.read_csv(out / "google_trends_terms.csv").set_index("term")
+    terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
     assert terms.loc["Nobody searches this", "status"] == "no data" and terms.loc["Apple", "status"] == "ok"
     payloads = [c for c in FakeTrends.calls if c[0] == "payload"]
     assert [c[1] for c in payloads] == [("Apple",), ("Nokia",), ("Nokia",), ("Nobody searches this",)]   # Nokia asked again after the 429
@@ -77,7 +87,7 @@ def test_a_stopped_run_goes_on_where_it_ended(lib):
     FakeTrends.calls.clear()
     space["lasda_trends"](["Apple", "Nokia"], pace=(0, 0))       # Apple is saved: only Nokia is asked
     assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("Nokia",)]
-    assert list(pd.read_csv(out / "google_trends.csv").columns) == ["date", "Apple", "Nokia"]
+    assert list(wide(out / "google_trends.csv").columns) == ["date", "Apple", "Nokia"]
 
 
 def test_google_keeps_refusing(lib):
@@ -91,9 +101,9 @@ def test_google_keeps_refusing(lib):
 def test_topics_prefer_companies(lib):
     space, out = lib
     space["lasda_trends"](["BED BATH & BEYOND INC", "Nokia"], search="topic", prefer="company", pace=(0, 0))
-    terms = pd.read_csv(out / "google_trends_terms.csv").set_index("term")
+    terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
     assert terms.loc["BED BATH & BEYOND INC", "searched_as"] == "Bed Bath & Beyond" and terms.loc["BED BATH & BEYOND INC", "topic_id"] == "/m/07z_r3"
-    assert terms.loc["Nokia", "topic_type"].startswith("no topic found") and "BED BATH & BEYOND INC" in pd.read_csv(out / "google_trends.csv")
+    assert terms.loc["Nokia", "how_matched"].startswith("no Google topic found") and "BED BATH & BEYOND INC" in wide(out / "google_trends.csv")
     space["lasda_trends"](["NOKIA CORP"], search="topic", prefer="company", pace=(0, 0), name="nokia")
     assert pd.read_csv(out / "nokia_terms.csv").loc[0, "topic_id"] == "/m/05b5c"     # not the rare "Nokia Corp" that matches the name exactly
 
@@ -103,7 +113,7 @@ def test_comparable_scores_with_an_anchor(lib):
     space["lasda_trends"]([f"Firm {i}" for i in range(6)] + ["Costco"], comparable=True, anchor="Costco", batch=4, pace=(0, 0))
     payloads = [c[1] for c in FakeTrends.calls if c[0] == "payload"]
     assert payloads == [("Firm 0", "Firm 1", "Firm 2", "Firm 3", "Costco"), ("Firm 4", "Firm 5", "Costco")]
-    table = pd.read_csv(out / "google_trends.csv")
+    table = wide(out / "google_trends.csv")
     assert "Costco" not in table and list(table.columns)[1:] == [f"Firm {i}" for i in range(6)]
     terms = pd.read_csv(out / "google_trends_terms.csv")
     assert terms["scale_factor"].tolist() == [1.0] * 6        # the stand-in's anchor is the same in both groups
@@ -163,7 +173,7 @@ def test_the_script_runs_and_saves_into_the_chosen_folder(tmp_path, monkeypatch)
     import subprocess
     r = subprocess.run([sys.executable, script.name], cwd=script.parent, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-800:]
-    table = pd.read_csv(tmp_path / "google_trends_x.csv")
+    table = wide(tmp_path / "google_trends_x.csv")
     assert list(table.columns) == ["date", "Apple", "Nokia"] and (tmp_path / "google_trends_x_terms.csv").exists()
     assert "LASDA_PROGRESS 2 2 0" in r.stdout
     t = extract.timing(s, 300)
@@ -197,7 +207,7 @@ def test_topics_of_any_kind(lib):
     for prefer, want in (("", "/m/05z1_"), ("snake", "/m/05tb5"), ("company", "/m/0hmyfsv"), ("film", "/m/05z1_")):
         space["lasda_trends"](["Python"], search="topic", prefer=prefer, pace=(0, 0), name=f"p_{prefer or 'none'}")
         row = pd.read_csv(out / f"p_{prefer or 'none'}_terms.csv").iloc[0]   # company covers organizations, as in Siva's notebook
-        assert row["topic_id"] == want and (prefer != "film" or "no topic of the kind" in row["topic_type"])   # none of that kind: said so
+        assert row["topic_id"] == want and (prefer != "film" or "nothing of a related kind" in row["how_matched"])   # none of that kind: said so
     s, _ = extract.settle({"search": "topic", "prefer": "disease"}, "worldwide since 2019, as diseases", ["flu"])
     assert (s["search"], s["prefer"]) == ("topic", "disease")
     s, _ = extract.settle({"search": "topic", "prefer": "company"}, "Google's topics for these words", ["flu"])
@@ -208,10 +218,10 @@ def test_topics_of_any_kind(lib):
 def test_how_often(lib):
     space, out = lib
     space["lasda_trends"](["Apple"], pace=(0, 0), every="month", name="m")         # the stand-in gives 4 weeks of January 2021
-    m = pd.read_csv(out / "m.csv")
+    m = wide(out / "m.csv")
     assert list(m["date"]) == ["2021-01-01"] and m["Apple"].iloc[0] == round((10 + 11 + 12 + 13) / 4, 2)
     space["lasda_trends"](["Apple"], pace=(0, 0), every="year", name="y")
-    assert list(pd.read_csv(out / "y.csv")["date"]) == ["2021-01-01"]
+    assert list(wide(out / "y.csv")["date"]) == ["2021-01-01"]
     with pytest.raises(ValueError, match="269 days"):
         space["lasda_trends"](["Apple"], start="2021-01-01", end="2024-12-31", every="day")
     with pytest.raises(ValueError, match="5 years"):
@@ -225,3 +235,107 @@ def test_how_often_from_the_words(words, want, note):
     s, notes = extract.settle({}, words, ["Apple"])
     assert s["every"] == want and bool(notes) == note
     assert (f"every={want!r}" in extract.code(s, ["Apple"], "x")) == (want != "auto")
+
+
+# ---------- keywords with their own category, checked matches, the long table ----------
+
+def test_closest_kind_first_then_the_next_most_related(lib):
+    space, _ = lib
+    c = space["closeness"]
+    assert c("company", "Confectionery company") == 3 and c("companies", "Technology company") == 3
+    assert c("company", "Organization") == 2 and c("firm", "Bank") == 2          # a word of the same kind
+    assert c("brand", "Online retail company") == 1                              # the next most closely related kind
+    assert c("company", "Snake") == 0 and c("compnay", "Software company") == 0.5   # a near spelling still counts a little
+    conn = space["_Trends"]("en-US", 360, (20, 60))
+    got = space["_match"](conn, "Python", "company")
+    assert got["topic_id"] == "/m/0hmyfsv" and got["how"] == "matches the category" and len(got["options"]) == 3
+    assert space["_match"](conn, "BED BATH & BEYOND INC", "brand")["topic_id"] == "/m/07z_r3"   # no brand: the company, not the film
+    got = space["_match"](conn, "Python", "film")
+    assert got["topic_id"] == "/m/05z1_" and got["how"].startswith("nothing of a related kind")
+    assert space["_match"](conn, "Python", "")["how"] == "exact words"             # no category: no request at all
+
+
+def test_each_keyword_its_own_category_and_a_long_table(lib):
+    space, out = lib
+    space["lasda_trends"](["BED BATH & BEYOND INC | company", "Python | snake", "Nokia"], pace=(0, 0))
+    t = pd.read_csv(out / "google_trends.csv")
+    assert list(t.columns) == ["keyword", "category", "searched_as", "date", "score"]
+    assert list(dict.fromkeys(t["keyword"])) == ["BED BATH & BEYOND INC", "Python", "Nokia"] and len(t) == 12
+    first = t[t.keyword == "Python"].iloc[0]
+    assert (first["category"], first["searched_as"]) == ("snake", "Python") and pd.isna(t[t.keyword == "Nokia"].iloc[0]["category"])
+    terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
+    assert terms.loc["Python", "topic_id"] == "/m/05tb5" and terms.loc["Nokia", "how_matched"] == "exact words"
+    assert [c[1] for c in FakeTrends.calls if c[0] == "suggest"] == ["BED BATH & BEYOND INC", "Python"]   # Nokia: none
+
+
+def test_matches_checked_first_are_used_as_they_are(lib):
+    space, out = lib
+    rows = space["lasda_match"]([("Python", "company"), ("Nokia", "")], pace=(0, 0))
+    assert [r["topic_id"] for r in rows] == ["/m/0hmyfsv", ""] and rows[1]["how"] == "exact words"
+    assert json.loads((out / "google_trends_lasda" / "matches_table.json").read_text())[0]["options"][2]["title"] == "Python"
+    FakeTrends.calls.clear()
+    space["lasda_match"]([("Python", "company")], pace=(0, 0))
+    assert not FakeTrends.calls                                                     # already looked up: kept
+    chosen = {"keyword": "Python", "category": "company", "search": "/m/05tb5", "searched_as": "Python", "topic_type": "Snake",
+              "topic_id": "/m/05tb5", "how": "chosen by you"}
+    space["lasda_trends"]([chosen, {"keyword": "Python", "category": ""}], pace=(0, 0), name="checked")
+    assert not [c for c in FakeTrends.calls if c[0] == "suggest"]                  # the researcher's choice, no lookup
+    assert [c[1] for c in FakeTrends.calls if c[0] == "payload"] == [("/m/05tb5",), ("Python",)]
+    t = pd.read_csv(out / "checked.csv")
+    assert set(t["category"].fillna("")) == {"company", ""} and t["keyword"].eq("Python").all()   # the same keyword twice, told apart
+    terms = pd.read_csv(out / "checked_terms.csv")
+    assert terms["how_matched"].tolist() == ["chosen by you", "exact words"]
+
+
+def test_weeks_from_daily_values_without_joining_periods(lib):
+    space, _ = lib
+    days = pd.DataFrame({"date": pd.date_range("2024-01-07", periods=14).strftime("%Y-%m-%d"), "A": range(14)})
+    w = space["_every"](days, "week")
+    assert list(w["date"]) == ["2024-01-07", "2024-01-14"] and list(w["A"]) == [3.0, 10.0]   # Sunday weeks, as Google's
+    weeks = pd.DataFrame({"date": ["2024-01-07", "2024-01-14"], "A": [1, 2]})
+    assert space["_every"](weeks, "week").equals(weeks)                                    # already weeks: as Google gives them
+    with pytest.raises(ValueError, match="does not join"):
+        space["lasda_trends"](["A"], start="2021-01-01", end="2024-12-31", every="day")
+
+
+def test_keywords_and_categories_from_a_file(tmp_path, monkeypatch):
+    from lasda_core import profiler
+    monkeypatch.setattr(profiler, "analysis_python", lambda: sys.executable)
+    pd.DataFrame({"conm": ["NOKIA CORP", "flu", "NOKIA CORP", "Bitcoin"], "kind": ["company", "disease", "company", None]}).to_csv(tmp_path / "k.csv", index=False)
+    got = extract.keywords_from_file(tmp_path, "k.csv", "conm", "kind")["keywords"]
+    assert got == [{"keyword": "NOKIA CORP", "category": "company"}, {"keyword": "flu", "category": "disease"},
+                   {"keyword": "Bitcoin", "category": ""}]
+    assert extract.keywords_from_file(tmp_path, "k.csv", "conm")["keywords"][1] == {"keyword": "flu", "category": ""}
+
+
+def test_the_keyword_script_runs_and_writes_the_long_table(tmp_path):
+    keywords = extract.clean_keywords([{"keyword": "Apple", "category": "company", "search": "/m/0k8z", "searched_as": "Apple Inc.",
+                                        "topic_type": "Technology company", "topic_id": "/m/0k8z"},
+                                       "Nokia", {"keyword": "Nokia", "category": ""}, {"keyword": " ", "category": "x"}])
+    assert [k["keyword"] for k in keywords] == ["Apple", "Nokia"] and keywords[0]["how"] == "checked by you"
+    s = {"geo": "US", "start": "2021-01-01", "end": "2024-12-31", "every": "month", "comparable": False, "anchor": ""}
+    text = extract.keyword_code(s, keywords, "google_trends_k")
+    assert "every='month'" in text and "'search': '/m/0k8z'" in text and "'keyword': 'Nokia', 'category': ''" in text
+    script = extract.write(tmp_path, "google_trends_k", text.replace("lasda_trends(KEYWORDS", "import sys, types\nsys.modules['pytrends'] = types.ModuleType('pytrends')\n"
+                                                                     "m = types.ModuleType('pytrends.request'); sys.modules['pytrends.request'] = m\n" + STAND_IN + "\nlasda_trends(KEYWORDS"))
+    import subprocess
+    r = subprocess.run([sys.executable, script.name], cwd=script.parent, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    t = pd.read_csv(tmp_path / "google_trends_k.csv")
+    assert t["keyword"].tolist() == ["Apple", "Nokia"] and t["searched_as"].tolist() == ["Apple Inc.", "Nokia"]   # one month each
+    assert extract._is_long(tmp_path / "google_trends_k.csv")
+    assert extract.keyword_timing(s, keywords)["requests"] == 2
+    assert extract.keyword_timing({**s, "comparable": True}, keywords * 4)["requests"] == 2
+
+
+def test_a_related_kind_only_for_the_keywords_own_name(lib):
+    """Google has no company topic for Tootsie Roll: not another candy's topic of a related kind, but Tootsie Roll itself."""
+    space, _ = lib
+    class C:
+        def suggestions(self, term):
+            return [{"mid": "/m/1", "title": "Tootsie Roll", "type": "Topic"}, {"mid": "/m/2", "title": "Frooties Tootsie", "type": "Candy"},
+                    {"mid": "/m/3", "title": "Tootsie Roll", "type": "Candy brand"}][:2 if term == "a" else 3]
+    assert space["_match"](C(), "a", "company")["topic_id"] == "/m/1"            # nothing of the name's kind: Google's first
+    got = space["_match"](C(), "Tootsie Roll Inc", "company")
+    assert got["topic_id"] == "/m/3" and got["how"] == "matches the category"     # a brand of that name: brand is a company word
+    assert space["same_name"]("BED BATH & BEYOND INC", "Bed Bath & Beyond") and not space["same_name"]("Tootsie Roll", "Frooties Tootsie")

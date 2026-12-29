@@ -393,6 +393,47 @@ def extract_terms(req: TermsRequest):
         _fail(e)
 
 
+class KeywordsRequest(BaseModel):
+    folder: str
+    file: str
+    keyword_column: str
+    category_column: str = ""
+
+
+@app.post("/extract/keywords", dependencies=guard)
+def extract_keywords(req: KeywordsRequest):
+    """2.3: keywords from one column of a file and their categories from another."""
+    try:
+        return extract.keywords_from_file(req.folder, req.file, req.keyword_column, req.category_column)
+    except Exception as e:
+        _fail(e)
+
+
+class MatchRequest(BaseModel):
+    folder: str
+    keywords: list[dict]
+    name: str = ""
+
+
+@app.post("/extract/trends/match", dependencies=guard)
+def extract_trends_match(req: MatchRequest):
+    """2.5: Google's topic of the closest kind for each keyword with a category, to check before the run."""
+    keywords = extract.clean_keywords(req.keywords)
+    if not keywords:
+        _fail("Give the keywords first (2.3): one per line, as keyword | category.")
+    try:
+        extract.folder_ok(req.folder)
+    except Exception as e:
+        _fail(e)
+    name = req.name if re.fullmatch(r"[\w-]{1,80}", req.name or "") else extract.name_for("")
+
+    def run(job):
+        r = extract.match(job, req.folder, name, keywords)
+        return r
+
+    return {"job_id": start_job("run", run).id}
+
+
 class TrendsPlanRequest(BaseModel):
     llm: LLMBody
     writer: LLMBody | None = None
@@ -414,13 +455,30 @@ def extract_trends_plan(req: TrendsPlanRequest):
 
 class TrendsCodeRequest(BaseModel):
     settings: dict
-    terms: list[str]
+    terms: list[str] = []
+    keywords: list[dict] = []        # [{keyword, category, and the checked match}]: the page from API 52 on
     folder: str
+    name: str = ""
 
 
 @app.post("/extract/trends/code", dependencies=guard)
 def extract_trends_code(req: TrendsCodeRequest):
     """2.5: the script for the approved settings, and how long it will take."""
+    if req.keywords:
+        keywords = extract.clean_keywords(req.keywords)
+        s = req.settings
+        try:
+            extract.folder_ok(req.folder)
+            if not keywords:
+                raise RuntimeError("Give the keywords first (2.3).")
+            if s.get("comparable") and not str(s.get("anchor") or "").strip():
+                raise RuntimeError("Name the anchor term for one common scale.")
+            if not s.get("start") or not s.get("end") or s["start"] >= s["end"]:
+                raise RuntimeError("Choose a period: From must be before To.")
+        except Exception as e:
+            _fail(e)
+        name = req.name if re.fullmatch(r"[\w-]{1,80}", req.name or "") else extract.name_for("")
+        return {"name": name, "code": extract.keyword_code(s, keywords, name), "notes": [], **extract.keyword_timing(s, keywords)}
     terms = extract.clean_terms(req.terms)
     if not terms:
         _fail("Give the search terms first (2.2).")
