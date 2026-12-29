@@ -1039,7 +1039,14 @@
         <div class="title-row"><h3 class="sub-title"><span class="sub-tag">2.1</span><label for="extractSource" style="margin:0">What do you want to extract?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What can LASDA extract?">?<span class="tooltip-text" role="tooltip">Google Trends: how often people searched for each keyword, for a country and period. Web pages: what you describe in words (a table, a list, the reviews on a page), from one link or a list of links.</span></span></h3>
         <select id="extractSource" class="lang-select"><option value="trends">Google Trends</option><option value="web">Web pages</option></select></div>
         <p class="hint" id="trendsHint" style="margin:8px 0 0">Google Trends has no open API: LASDA reads its public website politely, with a pause of 1 to 2 minutes between requests, longer if Google asks it to slow down. Check that Google's terms allow your use.</p>
-        <p class="hint" id="webHint" style="margin:8px 0 0" hidden>LASDA reads public pages only. It follows each site's robots.txt (the site's rules for automatic reading), waits a few seconds between pages of a site, and never logs in or gets past a robot check: a site that blocks automatic reading is left alone. Check that the site's terms allow your use, and do not collect personal data without a lawful reason.</p>
+        <div id="webHint" class="callout" role="note" style="margin:12px 0 0" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5M12 17h.01"/></svg>
+          <div class="callout-body"><b>Responsible use notice:</b> You choose which websites LASDA reads, and it is your decision and your responsibility
+            whether you may collect and use their data. Check each site's terms of use, and follow data protection law and your study's
+            ethics rules (for example, collect personal data only with a lawful reason). To help, LASDA reads public pages only: it follows
+            each site's robots.txt (the site's rules for automatic reading), waits a few seconds between pages, and never logs in or gets
+            past a robot check.</div>
+        </div>
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.2</span><label for="extractFolder" style="margin:0">Folder for the data</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the folder for the data?">?<span class="tooltip-text" role="tooltip">The data file is saved here, with the code that made it (in a folder named after the file). Step 3 can then use this folder.</span></span></h3>

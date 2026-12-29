@@ -58,7 +58,8 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    (the model's code only looks at a page LASDA already has, and cannot go online): public pages only, each site's robots.txt
    followed, 3 to 6 seconds between pages of one site (longer if the site asks), its own name in every request, no logins,
    and a site that blocks automatic reading (an error, or a robot check, also one that runs in the browser) is left alone,
-   never got around. Each page read is kept next to the code, so running it again gives the same data. Some sites fill in
+   never got around. Which sites you read, and whether you may collect and use their data, is your decision and your
+   responsibility: check each site's terms of use, data protection law and your study's ethics rules. Each page read is kept next to the code, so running it again gives the same data. Some sites fill in
    their content a moment after the page arrives: those need **LASDA's browser**, a one-time download of about 150 MB (about
    400 MB unpacked) into LASDA's own folder, offered only when a page needs it (or choose "Always in LASDA's browser").
 3. **Data & hypotheses.** 3.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
