@@ -57,6 +57,10 @@ def _hypothesis(h, cols, alpha):
     mod, med, cl, second = (h.get(k) or "" for k in ("moderator", "mediator", "cluster_variable", "paired_with"))
     opts, pre = options(h), []
     cols = dict(cols)
+    for v, gs in opts["only"].items():   # only the groups the hypothesis names: the other rows are filtered out for this test
+        val = lambda g: g if _is_num(cols, v) else _q(g)   # noqa: E731
+        flag = f"only_{h['id'].lower()}"
+        pre.append(f"COMPUTE {flag} = ({' OR '.join(f'{v} = {val(g)}' for g in gs)}).\nFILTER BY {flag}.")
     for v, g in opts["versus_rest"].items():   # one group against all the others: a 0/1 variable takes its place
         new = f"{v}_{re.sub(r'[^A-Za-z0-9]+', '_', str(g)).strip('_')}"
         pre.append(f"COMPUTE {new} = ({v} = {g if _is_num(cols, v) else _q(g)}).\nVARIABLE LABELS {new} {_q(f'{v} = {g} (1) against the other groups (0)')}.")
@@ -89,7 +93,9 @@ def _hypothesis(h, cols, alpha):
         out.append(f"GENLIN {y}{_by_with(cats, nums)}\n  /MODEL {design} INTERCEPT=YES DISTRIBUTION={dist} LINK=LOG\n"
                    f"  /PRINT CPS DESCRIPTIVES MODELINFO FIT SUMMARY SOLUTION (EXPONENTIATED).")
     elif m == "ttest":
-        out.append(f"T-TEST GROUPS={g}{_group_values(cols, g)}\n  /VARIABLES={y}\n  /CRITERIA=CI(.{CI}).")
+        gv = opts["only"].get(g)
+        values = "(" + " ".join(x if _is_num(cols, g) else _q(x) for x in gv) + ")" if gv and len(gv) == 2 else _group_values(cols, g)
+        out.append(f"T-TEST GROUPS={g}{values}\n  /VARIABLES={y}\n  /CRITERIA=CI(.{CI}).")
         out.append("* LASDA reports the 'Equal variances not assumed' (Welch) row.")
     elif m == "paired_ttest":
         out.append(f"T-TEST PAIRS={y} WITH {second} (PAIRED)\n  /CRITERIA=CI(.{CI}).")
@@ -128,6 +134,8 @@ def _hypothesis(h, cols, alpha):
         out.append(f"REGRESSION /STATISTICS COEFF CI({CI}) R /DEPENDENT {y} /METHOD=ENTER {' '.join([g, med] + ctrl)}.")
     else:
         out.append(f"* {h['id']} uses a model written for this analysis ({h.get('test') or m or 'custom'}); it is in analysis.py.")
+    if opts["only"]:
+        out.append("FILTER OFF.")
     if cl and m not in ("mixed",):
         out.append(f"* Cases are grouped by {cl}: LASDA used cluster-robust standard errors; in SPSS use GENLINMIXED or "
                    f"MIXED with SUBJECT({cl}) to match.")

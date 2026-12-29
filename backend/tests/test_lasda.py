@@ -588,3 +588,96 @@ def test_the_r_recode_keeps_them_too(tmp_path):
     got, flags = _recode_run(tmp_path, "r", env_manager.rscript_path(), body)
     assert got == ["Female", "Male", "Non-binary", "Female", "Female", "Male", "Male", "Non-binary", "", "Female", "Woman", "woman"]
     assert len(flags) == 1 and flags[0].startswith("gender: ") and "Woman (1)" in flags[0] and "woman (1)" in flags[0]
+
+
+def _three_genders(tmp_path):
+    import numpy as np
+    import pandas as pd
+    rng = np.random.default_rng(3)
+    g = np.array(["Female"] * 150 + ["Male"] * 150 + ["Non-binary"] * 40)
+    sat = np.where(g == "Female", 3.6, np.where(g == "Male", 3.4, 2.6)) + rng.normal(0, 1, len(g))
+    pd.DataFrame({"id": range(len(g)), "gender": g, "satisfaction": sat.round(2)}).to_csv(tmp_path / "s.csv", index=False)
+    return pd.read_csv(tmp_path / "s.csv")
+
+
+def test_the_groups_the_hypothesis_names_are_the_groups_compared(tmp_path, monkeypatch):
+    """Siva (29 Dec 2026): "if the user asks for something we need to take that into account". 'Women and men differ in
+    satisfaction' compares women and men, not all three groups of gender (the guide's H3: p = .68, not the ANOVA's .58)."""
+    import subprocess
+    from scipy import stats
+    from lasda_core import selection, spss, wording
+    monkeypatch.setattr(profiler, "analysis_python", lambda: sys.executable)
+    df = _three_genders(tmp_path)
+    prof = profiler.profile(tmp_path, ["s.csv"])
+    plan = engine.normalize_plan({"hypotheses": [{"id": "H3", "statement": "Women and men differ in satisfaction",
+                                                  "dependent_variable": "satisfaction", "independent_variables": ["gender"]}]})
+    wording.check(plan, prof, "H3: Women and men differ in satisfaction", fix=True)
+    h = plan["hypotheses"][0]
+    assert h["only_groups"] == "gender=Female,Male" and plan["corrections"][-1]["why"] == "the hypothesis names these groups"
+    selection.apply(plan, prof, fresh=True)
+    assert h["model"] == "ttest" and "only the groups Female and Male of gender" in h["model_reason"]
+    assert engine.plan_warnings(plan, prof) == []
+    call = engine._library_call(h, "python", ())
+    assert "only={'gender': ['Female', 'Male']}" in call
+    head = codegen.header("python", {"folder": str(tmp_path), "datasets": []}, "test", 42, 0.05)
+    work = tmp_path / "py"
+    work.mkdir()
+    codegen.install_library(work, "python")
+    (work / "a.py").write_text(head + 'analysis_data = pd.read_csv(DATA_DIR / "s.csv")\n' + call, encoding="utf-8")
+    r = subprocess.run([sys.executable, "a.py"], cwd=work, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    import pandas as pd
+    res = pd.read_csv(work / "output" / "hypothesis_results.csv").iloc[0]
+    two = df[df.gender != "Non-binary"]
+    welch = stats.ttest_ind(two[two.gender == "Female"].satisfaction, two[two.gender == "Male"].satisfaction, equal_var=False)
+    assert int(res["n"]) == 300 and abs(res["p_value"] - welch.pvalue) < 1e-6          # the two named groups only
+    sps = spss.syntax(plan, prof)
+    assert "COMPUTE only_h3 = (gender = 'Female' OR gender = 'Male').\nFILTER BY only_h3." in sps and "T-TEST GROUPS=gender('Female' 'Male')" in sps
+    assert "FILTER OFF." in sps
+    plan2 = engine.normalize_plan({"hypotheses": [{"id": "H1", "statement": "Satisfaction differs by gender",
+                                                   "dependent_variable": "satisfaction", "independent_variables": ["gender"]}]})
+    wording.check(plan2, prof, "H1: Satisfaction differs by gender", fix=True)
+    assert not plan2["hypotheses"][0]["only_groups"]                                   # no groups named: all of them
+
+
+@pytest.mark.skipif(not env_manager.rscript_path(), reason="R not installed")
+def test_r_compares_only_the_named_groups_too(tmp_path):
+    import subprocess
+    import pandas as pd
+    _three_genders(tmp_path)
+    h = {"id": "H3", "model": "ttest", "dependent_variable": "satisfaction", "independent_variables": ["gender"], "controls": [],
+         "only_groups": "gender=Female,Male"}
+    call = engine._library_call(h, "r", ())
+    assert 'only = list(gender = c("Female", "Male"))' in call
+    head = codegen.header("r", {"folder": str(tmp_path), "datasets": []}, "test", 42, 0.05)
+    work = tmp_path / "r"
+    work.mkdir()
+    codegen.install_library(work, "r")
+    (work / "a.R").write_text(head + 'analysis_data <- read.csv(file.path(DATA_DIR, "s.csv"), stringsAsFactors = FALSE)\n' + call, encoding="utf-8")
+    r = subprocess.run([env_manager.rscript_path(), "--no-save", "-e", "source('a.R')"], cwd=work, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert int(pd.read_csv(work / "output" / "hypothesis_results.csv").iloc[0]["n"]) == 300
+
+
+def test_explore_other_patterns_in_the_words_is_carried_out():
+    """Siva (29 Dec 2026): hypotheses plus "explore other patterns in the data". With qwen2.5-coder:7b the plan had the
+    exploration only as an unticked suggestion, narrowed to one pair, and the two-group H1/H3 became regressions (the model
+    also set a reference group). Now: exploration asked in words is carried out over every study variable."""
+    from lasda_core import selection
+    for w, want in (("Explore other patterns in the data.", True), ("Look for any other relationships.", True),
+                    ("Is there anything else interesting?", True), ("Use robust standard errors.", False)):
+        assert bool(engine.EXPLORE_WORDS.search(w)) == want, w
+    prof = {"datasets": [{"columns": [{"name": n} for n in ("customer_id", "region", "plan", "monthly_spend", "satisfaction")]}]}
+    plan = {"explore": [{"id": "E1", "kind": "associations", "variables": ["satisfaction", "monthly_spend"]},
+                        {"id": "E2", "kind": "segments", "variables": ["satisfaction"]}]}
+    engine._whole_data(plan, prof, "Explore other patterns in the data.")
+    assert plan["explore"][0]["variables"] == ["region", "plan", "monthly_spend", "satisfaction"]       # not the id
+    assert plan["explore"][1]["variables"] == ["satisfaction"]
+    plan["explore"][0]["variables"] = ["plan", "region"]
+    engine._whole_data(plan, prof, "Explore how plan relates to region.")
+    assert plan["explore"][0]["variables"] == ["plan", "region"]                                         # their own variables
+    facts = {"satisfaction": {"type": "ordinal", "points": 5}, "plan": {"type": "categorical"}}
+    h = {"id": "H1", "dependent_variable": "satisfaction", "independent_variables": ["plan"], "controls": [],
+         "reference_group": "plan=Basic", "only_groups": "plan=Basic,Premium"}
+    assert selection.choose(h, facts)["model"] == "ttest"
+    assert selection.choose({**h, "only_groups": ""}, facts)["model"] == "ols"                           # a reference group: a regression

@@ -71,6 +71,19 @@ def _versus_rest(data, versus_rest, roles):
     return data, roles
 
 
+def _only(data, only):
+    """Only the groups the hypothesis names ('women and men' when gender also has a third group): the other rows of that
+    variable are left out of this test (and only this test)."""
+    for var, wanted in (only or {}).items():
+        if var not in data.columns:
+            raise KeyError(f"Not in the data: {var}")
+        levels = [_level(data[var], g) for g in wanted]
+        data = data[data[var].isin(levels)].copy()
+        if isinstance(data[var].dtype, _pd.CategoricalDtype):
+            data[var] = data[var].cat.remove_unused_categories()
+    return data
+
+
 def _sq(v):
     return f"I({v} ** 2)"
 
@@ -960,15 +973,18 @@ _NONPARAMETRIC = {"ttest": "mannwhitney", "anova": "kruskal", "correlation": "sp
 
 
 def lasda_test(hypothesis_id, model, data, outcome, predictors=(), controls=(), moderator=None, mediator=None,
-               cluster=None, second=None, robustness=(), figure=True, squared=(), reference=None, versus_rest=None, process=None):
+               cluster=None, second=None, robustness=(), figure=True, squared=(), reference=None, versus_rest=None, process=None,
+               only=None):
     """Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure.
     squared: variables entered with a squared term too (a curved effect: the hypothesis is decided on the squared term
     of the first predictor). reference: {variable: group} the other groups are compared with. versus_rest:
-    {variable: group} compares that group with all the others together (a 0/1 variable takes its place).
+    {variable: group} compares that group with all the others together (a 0/1 variable takes its place). only:
+    {variable: [group, group]} keeps only those groups of the variable for this test (the hypothesis names them).
     process (model "process"): {"mediators": [...], "order": "parallel" | "serial", "W": moderator, "Z": second moderator,
     "W_paths": "a b c d" codes, "Z_paths": ..., "three_way": W and Z interact, "model": Hayes' number, "boot": 5000}."""
     predictors, controls = list(predictors or []), list(controls or [])
     process = dict(process or {})
+    data = _only(data, only)
     data, roles = _versus_rest(data, versus_rest, {"predictors": predictors, "controls": controls, "moderator": moderator,
                                                    "outcome": outcome, "squared": list(squared or []),
                                                    "mediators": list(process.get("mediators") or []), "Z": process.get("Z")})

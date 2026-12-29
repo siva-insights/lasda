@@ -188,6 +188,7 @@ def normalize_plan(plan, exploratory=False):
             **_process_fields(h),
             **{k: selection.pair_text(_join(h.get(k)), (_as_list(h.get("independent_variables")) or [""])[0])
                for k in ("reference_group", "one_vs_rest")},
+            "only_groups": selection.groups_text(_join(h.get("only_groups")), (_as_list(h.get("independent_variables")) or [""])[0]),
             **{k: h[k] for k in ("model", "model_label", "model_reason", "model_alternatives", "llm_test", "model_flag",
                                  "model_locked") if k in h},
         })
@@ -522,6 +523,18 @@ def plan_warnings(plan, prof):
             elif v not in h["independent_variables"] + h["controls"]:
                 warnings.append(f"{h['id']}: {v} has a curved effect but is not in the test; add it as a predictor or control.")
         x = (h.get("independent_variables") or [""])[0]
+        only = selection.groups(h.get("only_groups"), x)
+        if only:
+            var = exact(only[0])
+            h["only_groups"] = f"{var}={','.join(only[1])}"
+            if var not in here(h):
+                warnings.append(f"{h['id']}: \"{var}\" (only these groups) is not a column in the data.")
+            else:
+                have = [str(k) for d in prof.get("datasets", []) for c in d.get("columns", []) if c["name"] == var
+                        for k in (c.get("top_values") or {})]
+                missing = [g for g in only[1] if have and g.strip().lower() not in {x.strip().lower() for x in have}]
+                if missing:
+                    warnings.append(f"{h['id']}: {var} has no group {', '.join(missing)}; its groups are {', '.join(have[:12])}.")
         for k, what in (("reference_group", "reference group"), ("one_vs_rest", "one group vs the rest")):
             pr = selection.pair(h.get(k), x)
             if not pr:
@@ -585,12 +598,35 @@ def plan_warnings(plan, prof):
     return warnings
 
 
+# The researcher's own words asking LASDA to look beyond their hypotheses ("explore other patterns in the data")
+EXPLORE_WORDS = re.compile(r"\b(explor\w*|data[- ]driven|what else|anything else|(?:other|any|interesting|hidden|new|more|further|"
+                           r"unexpected)\s+(?:patterns?|relationships?|associations?|insights?|trends?|findings?)|"
+                           r"patterns? in the data|find (?:patterns?|relationships?)|discover\w*)\b", re.I)
+
+
+def _whole_data(plan, prof, words):
+    """"Explore other patterns in the data", naming no variable: the search for associations covers every study variable
+    (small models narrow it to one pair they picked). Words that name variables keep the model's choice."""
+    cols = [c["name"] for d in prof.get("datasets", []) for c in d.get("columns", [])
+            if not c["name"].endswith("_outlier") and not (c["name"].endswith("_id") or c["name"] == "id")]
+    if any(re.search(rf"(?<!\w){re.escape(c)}(?!\w)", words or "", re.I) or re.search(rf"\b{re.escape(c.replace('_', ' '))}\b", words or "", re.I)
+           for c in cols):
+        return
+    for x in plan.get("explore", []):
+        if x.get("kind") == "associations" and set(x.get("variables") or []) != set(cols):
+            x["variables"] = list(cols)
+            x["why"] = "You asked to explore other patterns in the data: every study variable is included."
+
+
 def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed, include_samples, exploratory=False,
               insights=("descriptive", "diagnostic"), charts="", authoritative=False, own_hypotheses=False, own_words="", run_dir=None,
               merge_words="", hyp_words="", general_words=""):
     """The writing model drafts the plan (statistical reasoning in plain words) from the researcher's analysis prompt.
     With several data files, LASDA then finds the file of each analysis; it merges files only where the researcher said so."""
     several = bool(run_dir) and combine.several(prof)
+    open_explore = "explore" not in insights and not authoritative and bool(EXPLORE_WORDS.search(general_words or ""))
+    if open_explore:
+        insights = (*insights, "explore")   # they asked for it in their words: carried out, not a suggestion
     if several:   # the files themselves, not what an earlier draft combined
         prof = {**prof, "datasets": list(combine.tables(prof).values())}
     data_text = profile_for_prompt(prof, include_samples, hide_flags=True)
@@ -618,6 +654,8 @@ def make_plan(job, cfg: LLMConfig, prof, analysis_prompt, language, alpha, seed,
             x.update(suggested=False, enabled=True)
     else:
         _ensure_insights(plan, _main_table(plan, prof) if several else prof, insights, own_hypotheses, own_words)
+        if open_explore:
+            _whole_data(plan, _main_table(plan, prof) if several else prof, general_words)
     if exploratory and texts.asked(own_words) and not own_hypotheses and "diagnostic" not in insights:   # "find the themes" is no hypothesis
         plan["hypotheses"] = [h for h in plan["hypotheses"] if h.get("suggested")]
     links, prepared = [], None
@@ -2427,7 +2465,7 @@ def _library_call(h, language, robustness):
         h = {**h, "mediator": ""}
     if language == "python":
         val = lambda v: repr(v) if v else "None"   # noqa: E731
-        extra = "".join(f", {k}={opts[k]!r}" for k in ("squared", "reference", "versus_rest") if opts[k])
+        extra = "".join(f", {k}={opts[k]!r}" for k in ("squared", "reference", "versus_rest", "only") if opts[k])
         extra += f", process={proc!r}" if proc else ""
         return (f'lasda_test("{h["id"]}", "{h["model"]}", analysis_data, outcome={h["dependent_variable"]!r}, '
                 f'predictors={h["independent_variables"]!r}, controls={h["controls"]!r}, moderator={val(h.get("moderator"))}, '
@@ -2438,7 +2476,8 @@ def _library_call(h, language, robustness):
     val = lambda v: q(v) if v else "NULL"                              # noqa: E731
     named = lambda d: "list(" + ", ".join(f"{k} = {q(g)}" for k, g in d.items()) + ")"   # noqa: E731
     extra = (f", squared = {vec(opts['squared'])}" if opts["squared"] else "") + "".join(
-        f", {k} = {named(opts[k])}" for k in ("reference", "versus_rest") if opts[k])
+        f", {k} = {named(opts[k])}" for k in ("reference", "versus_rest") if opts[k]) + (
+        ", only = list(" + ", ".join(f"{k} = {vec(g)}" for k, g in opts["only"].items()) + ")" if opts["only"] else "")
     if proc:
         parts = [f"mediators = {vec(proc['mediators'])}"]
         if proc.get("links"):

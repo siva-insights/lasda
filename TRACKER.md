@@ -775,7 +775,21 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
     results/findings section (else Other tables and figures).
 - Model mistakes left as they are (Siva: nothing to do there): the renewal chart averaging Yes/No (shown as failed, rest
   finished), the model's own extra charts on the dashboard.
-- H3 p = .58 vs the guide's .68: LASDA's rule runs a one-way ANOVA across the three genders; the guide compares women and men.
-  Asked Siva which the hypothesis means.
+- H3 p = .58 vs the guide's .68. Siva: "if the user ask for something we need to take that into account, all other analysis
+  we are keeping open as suggestion only; our main focus should be addressing user inputs". Built "Only these groups"
+  (only_groups = variable=group,group; API 54): wording.check sets it when a hypothesis names two or more groups of its
+  predictor, linked (and/or/than/vs/compared with), and the predictor has more groups ("women and men" -> gender=Female,Male;
+  GROUP_WORDS maps women/men/girls/boys to Female/Male/F/M); listed in the corrections (undo in the plan details). Two
+  groups -> a two-group test (t-test etc.). Python/R lasda_test(only=...) keep those rows for that test only; SPSS: FILTER BY
+  a flag, T-TEST GROUPS with the two named values, FILTER OFF; the code prompt says it for model-written tests; plan
+  details field "Only these groups" (page shows it with API >= 54); analysis info sheet lists it.
 - Demo guide: Siva updates it later.
+- Tested with qwen2.5-coder:7b (Siva: "if the user writes explore other patterns in the data, what our model might do; test
+  that too"): hypotheses H1-H3 + "Explore other patterns in the data." in 5.4. Found and fixed: (1) the exploration was an
+  unticked suggestion unless the Exploratory box was ticked -> EXPLORE_WORDS in the 5.4 words adds "explore" to the asked
+  kinds (make_plan); (2) the model narrowed it to one pair -> words naming no variable: the associations item covers every
+  study variable (_whole_data); (3) H1/H3 became OLS because the model also set a reference group -> with only two named
+  groups a reference group no longer blocks the two-group test. End to end (plan, code, run): H1/H3 Welch t-tests on the
+  named groups only, E1 associations over all 8 variables found plan -> monthly_spend (confirmed in both halves), E2
+  segments, no failed part.
 

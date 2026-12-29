@@ -710,12 +710,19 @@ PROCESS_MODELS <- list(
 
 lasda_test <- function(hypothesis_id, model, data, outcome, predictors = c(), controls = c(), moderator = NULL,
                        mediator = NULL, cluster = NULL, second = NULL, robustness = c(), figure = TRUE,
-                       squared = c(), reference = list(), versus_rest = list(), process = list()) {
+                       squared = c(), reference = list(), versus_rest = list(), process = list(), only = list()) {
   # Run one hypothesis test from the LASDA library, record it, run its robustness checks, save table and figure.
   # squared: variables entered with a squared term too (a curved effect: decided on the squared term of the first predictor).
   # reference: list(variable = "group") the other groups are compared with. versus_rest: list(variable = "group") compares
-  # that group with all the others together (a 0/1 variable takes its place; missing values stay missing).
+  # that group with all the others together (a 0/1 variable takes its place; missing values stay missing). only:
+  # list(variable = c("group", "group")) keeps only those groups of the variable for this test (the hypothesis names them).
   data <- as.data.frame(data)
+  for (v in names(only)) {
+    if (!(v %in% names(data))) stop(paste("Not in the data:", v))
+    lv <- vapply(only[[v]], function(g) .lasda_level(data[[v]], g, v), character(1))
+    data <- data[!is.na(data[[v]]) & as.character(data[[v]]) %in% lv, , drop = FALSE]
+    if (is.factor(data[[v]])) data[[v]] <- droplevels(data[[v]])
+  }
   for (v in names(versus_rest)) {
     if (!(v %in% names(data))) stop(paste("Not in the data:", v))
     level <- .lasda_level(data[[v]], versus_rest[[v]], v)

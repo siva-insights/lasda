@@ -143,6 +143,7 @@ PLAN_SCHEMA = """{
       "squared": ["exact names of numeric predictors whose effect is said to be curved (diminishing, levelling off, U-shaped, inverted U, too much or too little): adds a squared term; else empty"],
       "reference_group": "variable=group the other groups are compared with, if the researcher names one (e.g. major=Arts for 'compared with Arts'), else empty",
       "one_vs_rest": "variable=group when ONE group is compared with all the others together (e.g. major=CS for 'CS vs other majors'), else empty",
+      "only_groups": "variable=group,group when the hypothesis compares only some groups of a variable (e.g. gender=Female,Male for 'women and men differ' when gender has more groups), else empty",
       "test": "the statistical test or model, e.g. OLS regression, logistic regression, Welch t-test, chi-square test",
       "expected_direction": "positive | negative | difference | none (a curved effect: the sign of the squared term, negative for diminishing or inverted U)",
       "key_quantity": "which number decides the hypothesis, e.g. the coefficient on x",
@@ -364,6 +365,7 @@ def option_words(h):
                    f"of {o['squared'][0]})")
     out += [f"each group of {v} compared with {g} (the reference group)" for v, g in o["reference"].items()]
     out += [f"{v} = {g} compared with all the other groups of {v} together (a 0/1 variable, 1 = {g})" for v, g in o["versus_rest"].items()]
+    out += [f"only the rows where {v} is {' or '.join(gs)} (the other groups of {v} are left out of this test)" for v, gs in o["only"].items()]
     return out
 
 

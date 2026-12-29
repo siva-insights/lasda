@@ -2828,6 +2828,7 @@
         ${(S.api || 0) >= 47 ? `<div><label>Curved effect ${tip("Numbers whose effect bends: it levels off, or rises and falls (U shape). LASDA adds a squared term and decides the hypothesis on it: negative = levels off.", "a curved effect")}</label><input type="text" data-f="squared" placeholder="e.g. study_hours" value="${esc((h.squared || []).join(", "))}"></div>
         <div><label>Reference group ${tip("The group the other groups are compared with, as variable=group. Empty: the first group in alphabetical order.", "the reference group")}</label><input type="text" data-f="reference_group" placeholder="e.g. major=Arts" value="${esc(h.reference_group || "")}"></div>
         <div><label>One group vs the rest ${tip("Compares one group with all the other groups together, as variable=group (e.g. CS students against every other major).", "one group against the rest")}</label><input type="text" data-f="one_vs_rest" placeholder="e.g. major=CS" value="${esc(h.one_vs_rest || "")}"></div>` : ""}
+        ${(S.api || 0) >= 54 ? `<div><label>Only these groups ${tip("Compares only the groups the hypothesis names, as variable=group,group (e.g. women and men when gender also has other groups). The other groups are left out of this test only.", "only these groups")}</label><input type="text" data-f="only_groups" placeholder="e.g. gender=Female,Male" value="${esc(h.only_groups || "")}"></div>` : ""}
         ${(S.api || 0) >= 48 ? `<details class="span-2 process-box" ${(h.mediators || []).length > 1 || h.moderator2 || h.moderator_paths ? "open" : ""}><summary>Mediation and moderation details ${tip("LASDA runs every current PROCESS model (Hayes) and paths of your own. Paths: a = the predictor to each mediator, b = each mediator to the outcome, c = the predictor to the outcome (direct effect), d = one mediator to the next; or one path by name, e.g. X->M2. LASDA names the PROCESS model these settings make.", "mediation and moderation")}</summary>
           <div class="grid-2">
             <div><label>Mediators are</label><select data-f="mediator_order">${[["parallel", "Parallel (separate routes)"], ["serial", "In series (each leads to the next)"], ["into_last", "Parallel, all into the last one"], ["from_first", "The first leads to each of the others"], ["two_chains", "Two chains (1 to 3, 2 to 4)"]].map(([v, l]) => `<option value="${v}" ${(h.mediator_order || "parallel") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -2988,7 +2989,8 @@
         and(q(c, "controls")) && `taking into account ${and(q(c, "controls"))}`, q(c, "moderator") && `depending on ${q(c, "moderator")}`, (q(c, "mediators") || q(c, "mediator")) && `through ${and(q(c, "mediators") || q(c, "mediator"))}${q(c, "mediators").includes(",") && q(c, "mediator_order") === "serial" ? " (in series)" : ""}`,
         q(c, "moderator2") && `and on ${q(c, "moderator2")}`,
         and(q(c, "squared")) && `a curved effect of ${and(q(c, "squared"))} (squared term)`, q(c, "reference_group") && `groups compared with ${q(c, "reference_group").split("=").pop()}`,
-        q(c, "one_vs_rest") && `${q(c, "one_vs_rest").split("=").pop()} against the other groups of ${q(c, "one_vs_rest").includes("=") ? q(c, "one_vs_rest").split("=")[0] : "the predictor"}`].filter(Boolean);
+        q(c, "one_vs_rest") && `${q(c, "one_vs_rest").split("=").pop()} against the other groups of ${q(c, "one_vs_rest").includes("=") ? q(c, "one_vs_rest").split("=")[0] : "the predictor"}`,
+        q(c, "only_groups") && `only ${q(c, "only_groups").split("=").pop().split(",").map((x) => x.trim()).join(" and ")}${q(c, "only_groups").includes("=") ? ` of ${q(c, "only_groups").split("=")[0]}` : ""}`].filter(Boolean);
       add(c, q(c, "statement") || "Hypothesis", `${model}${parts.length ? ": " + parts.join("; ") : ""}.`);
     });
     document.querySelectorAll("#explCards .item-card").forEach((c) => add(c, q(c, "question") || "Explore the data",
@@ -3116,6 +3118,7 @@
             moderator_paths: f("moderator_paths").trim(), moderator2_paths: f("moderator2_paths").trim(), moderators_interact: f("moderators_interact") } : { mediator: f("mediator").trim() }),
           cluster_variable: f("cluster_variable").trim(), paired_with: f("paired_with").trim(), model: f("model"),
           ...(c.querySelector('[data-f="squared"]') ? { squared: split(f("squared")), reference_group: f("reference_group").trim(), one_vs_rest: f("one_vs_rest").trim() } : {}),
+          ...(c.querySelector('[data-f="only_groups"]') ? { only_groups: f("only_groups").trim() } : {}),
           model_locked: !!f("model_locked"), enabled: f("enabled"), suggested: !!c.querySelector(".badge.warn"), ...readTable(c) };
       }),
       combined: S.combined || [], corrections: S.corrections || [], notes: S.notes || [],

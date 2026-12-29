@@ -59,6 +59,37 @@ def _reference(h, prof, text):
     return None
 
 
+# Words people use for common groups ("women and men" for the groups Female and Male, or F and M)
+GROUP_WORDS = {"female": ["female", "females", "women", "woman", "girls", "girl"],
+               "male": ["male", "males", "men", "man", "boys", "boy"]}
+GROUP_WORDS.update(f=GROUP_WORDS["female"], m=GROUP_WORDS["male"], w=GROUP_WORDS["female"])
+LINKED = r"(?:and|or|vs\.?|versus|than|compared\s+(?:with|to)|relative\s+to|against|nor)"
+
+
+def _named_groups(h, prof, text):
+    """'women and men differ', 'CS students score higher than Arts students': the hypothesis names two or more groups of
+    the predictor, linked to each other, and the predictor has more groups than that. Returns (variable, [groups]) or None:
+    only those groups are compared, as the researcher said."""
+    x = (h.get("independent_variables") or [""])[0]
+    levels = _levels(prof, x) if x else []
+    if len(levels) < 3:
+        return None
+    spots = {}
+    for lv in levels:
+        words = GROUP_WORDS.get(lv.strip().lower(), []) + ([lv] if len(lv.strip()) >= 2 else [])
+        hits = [m.start() for w in words for m in re.finditer(rf"(?<![\w-]){re.escape(w)}(?![\w-])", text, re.I)]
+        if hits:
+            spots[lv] = hits
+    linked = set()
+    for a in spots:
+        for b in spots:
+            if a != b and any(re.search(rf"^.{{0,60}}?\b{LINKED}\b", text[i:j], re.I | re.S) and j - i < 80
+                              for i in spots[a] for j in spots[b] if i < j):
+                linked |= {a, b}
+    named = [lv for lv in levels if lv in linked]
+    return (x, named) if 2 <= len(named) < len(levels) else None
+
+
 def _mentions(name, text):
     """A variable named in a text: its exact name, or its words ("prior gpa" for prior_gpa)."""
     if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I):
@@ -165,7 +196,20 @@ def check(plan, prof, hyp_words="", general_words="", fix=True):
             else:
                 warnings.append(f"{h['id']}: the hypothesis compares {vs[1]} with the other groups of {vs[0]}, but the test "
                                 f"compares every group. Set One group vs the rest to {vs[0]}={vs[1]}.")
-        ref = None if vs or h.get("one_vs_rest") else _reference(h, combine.only(prof, h.get("data")), text)
+        mine = next((_own_line(o, i, own, lines) for i, o in enumerate(own) if o is h), "") if lines else ""
+        only = None if vs or h.get("one_vs_rest") or h.get("only_groups") else _named_groups(h, combine.only(prof, h.get("data")), f"{mine} {text}")
+        if only:
+            if fix:
+                h["only_groups"] = f"{only[0]}={','.join(only[1])}"
+                plan.setdefault("corrections", []).append({
+                    "asked": f"{h['id']}: {' and '.join(only[1])}",
+                    "done": f"only the groups {' and '.join(only[1])} of {only[0]} are compared; its other groups are left out of this test",
+                    "why": "the hypothesis names these groups"})
+                h.pop("model_locked", None)
+            else:
+                warnings.append(f"{h['id']}: the hypothesis names the groups {' and '.join(only[1])} of {only[0]}, but the test "
+                                f"compares all its groups. Set Only these groups to {only[0]}={','.join(only[1])}.")
+        ref = None if vs or h.get("one_vs_rest") or h.get("only_groups") else _reference(h, combine.only(prof, h.get("data")), text)
         if ref and not h.get("reference_group"):
             if fix:
                 h["reference_group"] = f"{ref[0]}={ref[1]}"
@@ -185,7 +229,7 @@ def check(plan, prof, hyp_words="", general_words="", fix=True):
                             "Set the mediator in the plan details if that is what you mean.")
         used = {v for v in [h.get("dependent_variable"), *(h.get("independent_variables") or []), *(h.get("controls") or []),
                             h.get("moderator"), h.get("moderator2"), *meds, h.get("cluster_variable"), h.get("paired_with")] if v}
-        used |= {selection.pair(h.get(k), x)[0] for k in ("reference_group", "one_vs_rest") if selection.pair(h.get(k), x)}
+        used |= {selection.pair(h.get(k), x)[0] for k in ("reference_group", "one_vs_rest", "only_groups") if selection.pair(h.get(k), x)}
         named = [v for v in facts if v not in used and len(v) >= 3 and facts[v].get("type") not in ("id", "flag", "constant")
                  and re.search(rf"(?<!\w){re.escape(v)}(?!\w)", h.get("statement") or "", re.I)]
         if named:

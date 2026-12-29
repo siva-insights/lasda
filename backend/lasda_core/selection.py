@@ -56,6 +56,21 @@ def pair(text, default=""):
     return (var, group) if var and group else None
 
 
+def groups(text, default=""):
+    """'gender=Female,Male' -> ('gender', ['Female', 'Male']): only these groups of the variable are compared (a bare
+    'Female,Male' belongs to the default variable, the first predictor). None without two or more groups."""
+    p = pair(text, default)
+    if not p:
+        return None
+    levels = [g.strip().strip("'\"") for g in p[1].split(",") if g.strip().strip("'\"")]
+    return (p[0], list(dict.fromkeys(levels))) if len(levels) >= 2 else None
+
+
+def groups_text(text, default=""):
+    g = groups(text, default)
+    return f"{g[0]}={','.join(g[1])}" if g else ""
+
+
 def pair_text(text, default=""):
     p = pair(text, default)
     return f"{p[0]}={p[1]}" if p else ""
@@ -64,9 +79,9 @@ def pair_text(text, default=""):
 def options(h):
     """The extra terms of one hypothesis: squared (curved effects), the reference group, one group against the rest."""
     x = (h.get("independent_variables") or [""])[0]
-    ref, vs = pair(h.get("reference_group"), x), pair(h.get("one_vs_rest"), x)
+    ref, vs, only = pair(h.get("reference_group"), x), pair(h.get("one_vs_rest"), x), groups(h.get("only_groups"), x)
     return {"squared": [v for v in (h.get("squared") or []) if v], "reference": dict([ref]) if ref else {},
-            "versus_rest": dict([vs]) if vs else {}}
+            "versus_rest": dict([vs]) if vs else {}, "only": dict([only]) if only else {}}
 
 
 def variable_facts(prof):
@@ -125,9 +140,14 @@ def choose(h, facts):
         tx = "binary"
     if y in opts["versus_rest"] and ty:
         ty = "binary"
+    if x and len(opts["only"].get(x, [])) == 2:   # only the two groups the researcher named: a yes/no predictor
+        tx = "binary"
+    if len(opts["only"].get(y, [])) == 2 and ty:
+        ty = "binary"
     curved = bool(x) and x in opts["squared"]
     # a curved effect or a chosen reference group needs a regression (its coefficients), not a plain group test
-    simple = len(preds) == 1 and not ctrls and not mod and not curved and not (x in opts["reference"])
+    two = bool(x) and len(opts["only"].get(x, [])) == 2   # only two named groups: a reference group changes nothing
+    simple = len(preds) == 1 and not ctrls and not mod and not curved and not (x in opts["reference"] and not two)
     if not ty:
         return _pick("custom", f"the outcome {y or '(none)'} is not a column of the prepared data")
     for v in [y] + preds:
@@ -216,6 +236,9 @@ def _with_options(pick, h):
     for v, g in options(h)["versus_rest"].items():
         if pick["model"] != "custom":
             pick["model_reason"] += f"; {v} = {g} is compared with all the other groups of {v} together"
+    for v, gs in options(h)["only"].items():
+        if pick["model"] != "custom":
+            pick["model_reason"] += f"; only the groups {' and '.join(gs)} of {v} are compared (as the hypothesis says)"
     return pick
 
 

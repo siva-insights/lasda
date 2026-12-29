@@ -16,7 +16,7 @@ LANGS = {"python": "Python", "r": "R", "stata": "Stata", "spss": "SPSS"}
 PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
              "openrouter": "OpenRouter"}
 HYP_ROLES = (("Moderator", "moderator"), ("Mediator", "mediator"), ("Grouped by", "cluster_variable"), ("Second measure", "paired_with"),
-             ("Reference group", "reference_group"), ("One group vs the rest", "one_vs_rest"), ("Second moderator", "moderator2"),
+             ("Reference group", "reference_group"), ("One group vs the rest", "one_vs_rest"), ("Only these groups", "only_groups"), ("Second moderator", "moderator2"),
              ("Mediator order", "mediator_order"), ("Mediator links", "mediator_links"), ("Paths the moderator changes", "moderator_paths"),
              ("Paths the second moderator changes", "moderator2_paths"))
 DASH_CHART = (("Title", "title"), ("Type", "type"), ("Across (x)", "x"), ("Up (y)", "y"), ("Colour by", "color"), ("Summary", "agg"),
