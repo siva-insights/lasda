@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse, Response  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from lasda_core import analysis_info, ask, assumptions, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, wording
+from lasda_core import analysis_info, ask, assumptions, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, web, wording
 from lasda_core.config import ALLOWED_ORIGINS, API_LEVEL, IS_MAC, IS_WINDOWS, LASDA_VERSION, PORT, resource_path
 from lasda_core.jobs import JOBS, _no_window, busy_jobs, start_job
 
@@ -506,6 +506,66 @@ def extract_trends_run(req: TrendsRunRequest):
     def run(job):
         r = extract.run(job, req.folder, req.name, req.code)
         OPENABLE.update({r["folder"], r["data"], r["terms_file"], r["script"]})
+        return r
+
+    return {"job_id": start_job("run", run).id}
+
+
+class WebTryRequest(BaseModel):
+    llm: LLMBody
+    folder: str
+    name: str = ""
+    links: list[str] = []
+    file: str = ""
+    column: str = ""
+    words: str = ""
+    pages: int = 1
+    browser: str = "auto"       # auto: LASDA's browser only for pages that fill in later; always: every page in the browser
+    fix: str = ""               # what the researcher says is wrong with the rows tried
+    code: str = ""              # the script tried before (its model part is corrected)
+    as_is: bool = False         # the researcher edited the code: try it as it is, without the model
+
+
+@app.post("/extract/web/try", dependencies=guard)
+def extract_web_try(req: WebTryRequest):
+    """2.5: open the first page, have the code model write the extraction, try it on the first links."""
+    try:
+        cfg = llm.LLMConfig.from_dict(req.llm.model_dump())
+        folder = extract.folder_ok(req.folder)
+        web.links_of(folder, req.links, req.file, req.column)
+    except Exception as e:
+        _fail(e)
+    name = req.name if re.fullmatch(r"[\w-]{1,80}", req.name or "") else web.name_for()
+
+    def run(job):
+        r = web.try_on_first(job, cfg, req.folder, name, req.links, req.file, req.column, req.words, req.pages, req.browser,
+                             req.fix, req.code, req.as_is)
+        r["browser_ready"] = web.browser_ready()
+        return r
+
+    return {"job_id": start_job("plan", run).id}
+
+
+@app.get("/extract/web/browser", dependencies=guard)
+def extract_web_browser_state():
+    return {"browser_ready": web.browser_ready()}
+
+
+@app.post("/extract/web/browser", dependencies=guard)
+def extract_web_browser():
+    """The one-time download of LASDA's browser (about 150 MB), for pages that fill in their content later."""
+    return {"job_id": _start_setup("run", web.install_browser).id}
+
+
+@app.post("/extract/web/run", dependencies=guard)
+def extract_web_run(req: TrendsRunRequest):
+    """2.6: read all the links (a stopped run goes on quickly: the pages already read are kept)."""
+    if not re.fullmatch(r"[\w-]{1,80}", req.name):
+        _fail("That is not a name LASDA made.")
+
+    def run(job):
+        r = web.run(job, req.folder, req.name, req.code)
+        OPENABLE.update(x for x in (r["folder"], r["data"], r["script"], r["failed_file"]) if x)
         return r
 
     return {"job_id": start_job("run", run).id}

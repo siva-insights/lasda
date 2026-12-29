@@ -298,6 +298,7 @@
     .panel.is-locked .lock-note { display: block; }
     .sub { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }
     .sub:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    #trendsBox > .sub:first-child, #webBox > .sub:first-child { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }   /* one source's boxes, in a wrapper */
     .sub-title { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: var(--text-base); font-weight: 650; color: var(--text); }
     .sub-tag { display: inline-grid; place-items: center; min-width: 30px; height: 22px; padding: 0 6px; border-radius: 6px; background: #fff; border: 1px solid var(--accent-border); color: var(--accent-text); font-size: 0.75rem; font-weight: 650; }
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
@@ -1030,14 +1031,15 @@
         <span class="step-num" aria-hidden="true">2</span>
         <div class="panel-head-text">
           <h2 id="step2Title">Extract data</h2>
-          <p class="panel-desc">Get data you cannot download yourself. Give the keywords and settings; LASDA writes the code, runs it, and saves the data file in a folder you choose, ready for Step 3. Already have your data? Go to Step 3.</p>
+          <p class="panel-desc">Get data you cannot download yourself: Google Trends, or what you describe from web pages. LASDA writes the code, runs it, and saves the data file in a folder you choose, ready for Step 3. Already have your data? Go to Step 3.</p>
         </div>
         <button type="button" class="panel-toggle" aria-expanded="false" aria-controls="step2Body" aria-labelledby="step2Title"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
       </div>
       <div class="panel-body" id="step2Body">
-        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">2.1</span><label for="extractSource" style="margin:0">What do you want to extract?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What can LASDA extract?">?<span class="tooltip-text" role="tooltip">Google Trends: how often people searched for each term, week by week, for a country and period. A web page: tables or lists from a website (coming next).</span></span></h3>
-        <select id="extractSource" class="lang-select"><option value="trends">Google Trends</option><option value="web" disabled>A web page (coming next)</option></select></div>
-        <p class="hint" style="margin:8px 0 0">Google Trends has no open API: LASDA reads its public website politely, with a pause of 1 to 2 minutes between requests, longer if Google asks it to slow down. Check that Google's terms allow your use.</p>
+        <div class="title-row"><h3 class="sub-title"><span class="sub-tag">2.1</span><label for="extractSource" style="margin:0">What do you want to extract?</label> <span class="tooltip" tabindex="0" role="button" aria-label="What can LASDA extract?">?<span class="tooltip-text" role="tooltip">Google Trends: how often people searched for each keyword, for a country and period. Web pages: what you describe in words (a table, a list, the reviews on a page), from one link or a list of links.</span></span></h3>
+        <select id="extractSource" class="lang-select"><option value="trends">Google Trends</option><option value="web">Web pages</option></select></div>
+        <p class="hint" id="trendsHint" style="margin:8px 0 0">Google Trends has no open API: LASDA reads its public website politely, with a pause of 1 to 2 minutes between requests, longer if Google asks it to slow down. Check that Google's terms allow your use.</p>
+        <p class="hint" id="webHint" style="margin:8px 0 0" hidden>LASDA reads public pages only. It follows each site's robots.txt (the site's rules for automatic reading), waits a few seconds between pages of a site, and never logs in or gets past a robot check: a site that blocks automatic reading is left alone. Check that the site's terms allow your use, and do not collect personal data without a lawful reason.</p>
 
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.2</span><label for="extractFolder" style="margin:0">Folder for the data</label> <span class="tooltip" tabindex="0" role="button" aria-label="What is the folder for the data?">?<span class="tooltip-text" role="tooltip">The data file is saved here, with the code that made it (in a folder named after the file). Step 3 can then use this folder.</span></span></h3>
@@ -1045,6 +1047,7 @@
           <div id="extractFolderNote" class="note"></div>
         </div>
 
+        <div id="trendsBox">
         <div class="sub">
           <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="trendTerms" style="margin:0">Keywords and their category</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are keywords and categories?">?<span class="tooltip-text" role="tooltip">One keyword per line. After a | write what kind of thing it is: company, product, brand, person, place, disease, or a word of your own. LASDA then searches Google's topic of that kind (the company Nokia, not the word nokia); if Google has none of that kind, the closest related kind. Without a category, the exact words are searched.</span></span></h3>
           <textarea id="trendTerms" style="min-height:110px" placeholder="Tootsie Roll | company&#10;Nokia | company&#10;flu | disease&#10;bitcoin"></textarea>
@@ -1077,6 +1080,47 @@
           <div id="trendMatchNote" class="note"></div>
           <div id="trendMatches"></div>
           <div class="actions"><button type="button" class="btn-primary" id="trendCodeBtn">Get the data</button></div>
+        </div>
+        </div>
+
+        <div id="webBox" hidden>
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="webLinks" style="margin:0">Web pages</label> <span class="tooltip" tabindex="0" role="button" aria-label="Which web pages?">?<span class="tooltip-text" role="tooltip">One link per line. Or a file in the folder with a column of links: its other columns (an ID, a group) are kept in every row taken from that link.</span></span></h3>
+          <textarea id="webLinks" style="min-height:90px" placeholder="https://en.wikipedia.org/wiki/List_of_largest_cities&#10;https://example.org/hotels/lumen"></textarea>
+          <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Or take them from a file in the folder:</span>
+            <select id="webFile" aria-label="File with the links" style="width:auto;min-width:180px"><option value="">Choose a file…</option></select>
+            <select id="webColumn" aria-label="Column with the links" style="width:auto;min-width:140px" hidden></select></div>
+          <div id="webCount" class="hint" role="status" style="margin:6px 0 0"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.4</span><label for="webWords" style="margin:0">What to take from each page</label> <span class="tooltip" tabindex="0" role="button" aria-label="How do I say what to take?">?<span class="tooltip-text" role="tooltip">Say in your own words what to take and what one row is. For example: "For each hotel: its name and star rating, and each review's date, score and text. One row per review." The code model writes the code; you check the rows in 2.5.</span></span></h3>
+          <textarea id="webWords" style="min-height:80px" placeholder="For each hotel: its name and star rating, and each review's date, score and text. One row per review."></textarea>
+          <div class="grid-2" style="margin-top:10px">
+            <div><label for="webPages">Pages per link <span class="tooltip" tabindex="0" role="button" aria-label="What are pages per link?">?<span class="tooltip-text" role="tooltip">1: only the page of the link. More: when a list goes on over several pages, LASDA follows the page's "Next" link, up to this many pages.</span></span></label><input type="number" id="webPages" min="1" max="500" value="1"></div>
+            <div><label for="webBrowser">How to read the pages <span class="tooltip" tabindex="0" role="button" aria-label="How are pages read?">?<span class="tooltip-text" role="tooltip">Most pages arrive with their content. Some sites fill it in a moment later, in the browser: those need LASDA's browser, a one-time download of about 150 MB (about 400 MB once unpacked). Automatic: LASDA notices such pages and offers the download only then.</span></span></label><select id="webBrowser"><option value="auto">Automatic: the browser only when a page needs it</option><option value="always">Always in LASDA's browser</option></select></div>
+          </div>
+          <div id="webTime" class="note" role="status" style="margin-top:12px"></div>
+        </div>
+
+        <div class="sub">
+          <h3 class="sub-title"><span class="sub-tag">2.5</span>Try it on the first pages</h3>
+          <p class="hint" style="margin:0 0 8px">LASDA opens the first page, the code model writes the code that takes out what you asked for, and LASDA tries it on the first 3 links. Check the rows before getting all the data.</p>
+          <div class="actions" style="margin-top:0"><button type="button" class="btn-primary" id="webTryBtn">Try on the first 3 links</button><button type="button" class="btn-stop" id="webTryStopBtn" hidden>Stop</button></div>
+          <div id="webtryCard" class="status-card" hidden>
+            <div class="status-title" id="webtryTitle">Trying it on the first pages</div>
+            <div id="webtryStage" class="hint" style="margin-top:6px"></div>
+            <div id="webtryProgress" class="progress"><div></div></div>
+            <ol id="webtrySteps" class="steps"></ol>
+            <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Show the live log</summary><pre id="webtryLog" class="log"></pre></details>
+            <div id="webtryResult"></div>
+          </div>
+          <div id="webFixBox" hidden>
+            <label for="webFix" style="margin-top:12px">Something wrong in these rows? Say what</label>
+            <textarea id="webFix" style="min-height:60px" placeholder="e.g. the score is empty; take each review's title too; one row per review, not one per page"></textarea>
+            <div class="actions"><button type="button" id="webFixBtn">Fix it</button><button type="button" class="btn-primary" id="webAllBtn">Get all the data</button></div>
+          </div>
+        </div>
         </div>
 
         <div class="sub" id="trendRunBox" hidden>
@@ -1965,7 +2009,7 @@
   // The page and the helper must match: an older helper is asked to update itself, and the user can start it now
   function checkHelperVersion(h) {
     S.api = h.api || 0;   // features newer than REQUIRED_API are shown only when the helper has them
-    showReplyLang();
+    showReplyLang(); showSources();
     const old = !(h.api >= REQUIRED_API), box = $("#updateBanner");
     box.hidden = !old;
     if (!old) return;
@@ -2190,10 +2234,11 @@
       const d = await api("/data/scan", { folder });
       $("#extractFolder").value = d.folder; persist();
       $("#trendFile").innerHTML = '<option value="">Choose a file…</option>' + d.files.map((f) => `<option value="${esc(f.file)}">${esc(f.file)}</option>`).join("");
+      $("#webFile").innerHTML = $("#trendFile").innerHTML; $("#webColumn").hidden = true; S.webFileLinks = null; countLinks();
       $("#trendColumn").hidden = true; $("#trendCatColumn").hidden = true;
     } catch (e) {
       if (/not found/i.test(e.message)) setNote($("#extractFolderNote"), "This folder does not exist. Paste another path, or click Browse.", "warn");
-      else $("#trendFile").innerHTML = '<option value="">No data files in this folder</option>';
+      else { $("#trendFile").innerHTML = '<option value="">No data files in this folder</option>'; $("#webFile").innerHTML = $("#trendFile").innerHTML; }
     }
   }
   async function trendColumns() {
@@ -2305,7 +2350,7 @@
     try {
       const d = await api("/extract/trends/code", { settings: s, keywords, folder: $("#extractFolder").value.trim(), name: (S.trend || {}).name || "" });
       S.trend = { ...(S.trend || {}), ...s, name: d.name };
-      $("#trendCode").value = d.code; $("#trendRunBox").hidden = false; $("#extractCard").hidden = true;
+      $("#trendCode").value = d.code; S.codeOf.trends = d.code; $("#trendRunBox").hidden = false; $("#extractCard").hidden = true;
       localStorage.setItem("lasda_extract", JSON.stringify({ folder: $("#extractFolder").value.trim(), name: d.name }));
       showIn($("#trendRunBox"));
       runTrends();
@@ -2321,13 +2366,20 @@
     S.extracted = r;
     $("#extractCard").className = "status-card is-success";
     $("#extractTitle").textContent = "The data is ready";
-    const rows = r.terms_table.rows || [], cols = r.terms_table.columns || [], st = cols.indexOf("status");
-    const missing = st < 0 ? [] : rows.filter((x) => x[st] !== "ok").map((x) => `${x[0]}: ${x[st]}`);
-    const nk = rows.filter((x) => st < 0 || x[st] === "ok").length;
-    $("#extractStage").textContent = r.long ? `${r.preview.n_rows.toLocaleString()} rows (keyword, category, date, score) for ${nk} keyword${nk === 1 ? "" : "s"} · saved as ${r.data}`
-      : `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
+    let missing, head = "Not in the data:";
+    if (r.kind === "web") {   // web pages: the pages that could not be read, and why
+      missing = r.failed.map((f) => `${f.page}: ${f.reason}`);
+      head = r.n_failed > 20 ? `Not read (${r.n_failed} pages; the first 20 here, all of them in ${r.failed_file}):` : "Not read:";
+      $("#extractStage").textContent = `${r.preview.n_rows.toLocaleString()} rows from ${r.links.toLocaleString()} link${r.links === 1 ? "" : "s"} · saved as ${r.data}`;
+    } else {
+      const rows = r.terms_table.rows || [], cols = r.terms_table.columns || [], st = cols.indexOf("status");
+      missing = st < 0 ? [] : rows.filter((x) => x[st] !== "ok").map((x) => `${x[0]}: ${x[st]}`);
+      const nk = rows.filter((x) => st < 0 || x[st] === "ok").length;
+      $("#extractStage").textContent = r.long ? `${r.preview.n_rows.toLocaleString()} rows (keyword, category, date, score) for ${nk} keyword${nk === 1 ? "" : "s"} · saved as ${r.data}`
+        : `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
+    }
     $("#extractProgress").firstElementChild.style.width = "100%";
-    $("#extractResult").innerHTML = `${missing.length ? `<div class="note is-warn"><b>Not in the data:</b>${bullets(missing.slice(0, 20))}</div>` : ""}
+    $("#extractResult").innerHTML = `${missing.length ? `<div class="note is-warn"><b>${esc(head)}</b>${bullets(missing.slice(0, 20))}</div>` : ""}
       <div class="table-wrap data-preview">${previewTable(r.preview)}</div>
       <div class="result-actions">
         <button type="button" class="btn-primary" id="useExtractedBtn">Use in Step 3</button>
@@ -2349,6 +2401,119 @@
     try { const d = await api("/browse-folder", {}); setNote($("#extractFolderNote"), ""); if (d.path) { $("#extractFolder").value = d.path; extractFolderFiles(); } }
     catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
     $("#extractBrowseBtn").disabled = false;
+  }
+
+  // ---------- Step 2: web pages ----------
+  // Links typed or from a file's column, what to take in words; the code model writes the code, LASDA tries it on the first
+  // links and the researcher checks the rows. LASDA's browser (about 150 MB) is downloaded only when a page needs it.
+  const source = () => $("#extractSource").value;
+  S.codeOf = { trends: "", web: "" }; S.codeShown = "trends";
+  function showSources() {   // web pages need helper API 53
+    const o = $("#extractSource").querySelector('option[value="web"]'), can = (S.api || 0) >= 53;
+    o.disabled = !can; o.textContent = can ? "Web pages" : "Web pages (update the LASDA Helper first)";
+    if (!can && source() === "web") { $("#extractSource").value = "trends"; showSource(); }
+  }
+  function showSource() {
+    const web = source() === "web", was = web ? "trends" : "web";
+    if (S.codeShown === was) S.codeOf[was] = $("#trendCode").value;
+    S.codeShown = source(); $("#trendCode").value = S.codeOf[source()] || "";
+    $("#trendsBox").hidden = web; $("#webBox").hidden = !web; $("#trendsHint").hidden = web; $("#webHint").hidden = !web;
+    JOB_UI.extract.title = web ? "Reading the web pages" : "Getting the data from Google Trends";
+    $("#trendRunBox").hidden = !$("#trendCode").value;
+    if (S.extracted && (S.extracted.kind === "web") !== web) $("#extractCard").hidden = true;
+  }
+  const webFile = () => ($("#webFile").value && $("#webColumn").value ? $("#webFile").value : "");
+  const webLinks = () => [...new Set($("#webLinks").value.split("\n").map((x) => x.trim()).filter(Boolean))];
+  const webAll = () => (webFile() ? S.webFileLinks || [] : webLinks());
+  function countLinks() {
+    const file = webFile(), links = webAll(), n = links.length;
+    $("#webLinks").disabled = !!file;
+    const sites = new Set(links.map((x) => (x.match(/^https?:\/\/(?:www\.)?([^/?#]+)/i) || [0, x])[1].toLowerCase())).size;
+    const bad = links.filter((x) => !/^https?:\/\/\S+$/i.test(x)).length;
+    $("#webCount").textContent = n ? `${n} link${n === 1 ? "" : "s"} on ${sites} site${sites === 1 ? "" : "s"}${file ? `, from ${file} (its other columns are kept; choose "Choose a file…" to type links instead)` : ""}.` +
+      (bad ? ` ${bad} of them ${bad === 1 ? "is" : "are"} not a web address: a link starts with http:// or https://.` : "") : file ? "No links in this column." : "";
+    showWebTime();
+  }
+  function showWebTime() {
+    const n = webAll().length, pages = Math.max(1, Math.floor(+$("#webPages").value || 1)), all = n * pages;
+    if (!n) { setNote($("#webTime"), ""); return; }
+    const sec = all * 4.5 + n * 2, h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    setNote($("#webTime"), `Up to ${all.toLocaleString()} page${all === 1 ? "" : "s"}: about ${sec < 60 ? "a minute" : h ? `${h} h ${m} min` : `${m} min`} at most. LASDA waits 3 to 6 seconds between pages of one site, longer if the site asks for it.`, "progress");
+  }
+  async function webColumns() {
+    const file = $("#webFile").value;
+    $("#webColumn").hidden = !file; S.webFileLinks = null;
+    if (!file) { $("#webColumn").innerHTML = ""; countLinks(); return; }
+    try {
+      const d = await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file });
+      $("#webColumn").innerHTML = '<option value="">Column with the links…</option>' + d.columns.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      const guess = d.columns.find((c) => /^(url|link|links|href|website|web ?page|page|address)$/i.test(c.trim()));
+      if (guess) { $("#webColumn").value = guess; await webFromColumn(); } else countLinks();
+    } catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
+  }
+  async function webFromColumn() {
+    S.webFileLinks = null;
+    const column = $("#webColumn").value;
+    if (column) {
+      try { S.webFileLinks = (await api("/extract/terms", { folder: $("#extractFolder").value.trim(), file: $("#webFile").value, column })).terms; }
+      catch (e) { setNote($("#extractFolderNote"), e.message, "error"); }
+    }
+    countLinks();
+  }
+  async function tryWeb(fix, asIs) {
+    const links = webAll(), words = $("#webWords").value.trim();
+    if (!$("#extractFolder").value.trim()) { alert("Choose the folder for the data first (2.2)."); $("#extractFolder").focus(); return; }
+    if (!links.length) { alert("Give the web pages first (2.3): one link per line, or a file and its column of links."); $("#webLinks").focus(); return; }
+    if (links.some((x) => !/^https?:\/\/\S+$/i.test(x))) { alert("Every link must be a web address that starts with http:// or https://."); return; }
+    if (!words) { alert("Say what to take from each page (2.4)."); $("#webWords").focus(); return; }
+    if ((S.api || 0) < 53) { alert("Update the LASDA Helper to read web pages: it updates itself when nothing is running."); return; }
+    if (!asIs && !(await ready({ llm: true }))) return;
+    S.webFix = fix || ""; S.webAsIs = !!asIs;
+    $("#webFixBox").hidden = true;
+    startJob("webtry", "/extract/web/try", { llm: llmConfig(), folder: $("#extractFolder").value.trim(), name: (S.web || {}).name || "",
+      links: webFile() ? [] : links, file: webFile(), column: webFile() ? $("#webColumn").value : "", words,
+      pages: Math.max(1, Math.floor(+$("#webPages").value || 1)), browser: $("#webBrowser").value, fix: S.webFix,
+      code: S.webFix || asIs ? $("#trendCode").value : "", as_is: !!asIs });
+  }
+  function renderWebTry(r) {
+    S.web = { ...(S.web || {}), name: r.name };
+    localStorage.setItem("lasda_extract", JSON.stringify({ folder: $("#extractFolder").value.trim(), name: r.name }));
+    $("#webtryProgress").firstElementChild.style.width = "100%";
+    if (r.needs_browser) {   // asked only now, because a page needs it
+      $("#webtryCard").className = "status-card is-progress";
+      $("#webtryTitle").textContent = "These pages need LASDA's browser";
+      $("#webtryStage").textContent = "";
+      $("#webtryResult").innerHTML = `<div class="note is-warn">${r.why === "empty" ? "This site fills in its content a moment after the page arrives, so LASDA reads it in its browser." : "You chose to read the pages in LASDA's browser."}
+        The browser is a one-time download of about 150 MB (about 400 MB on this computer once unpacked), kept in LASDA's own folder. After the download LASDA goes on by itself.</div>
+        <div class="actions"><button type="button" class="btn-primary" id="webBrowserBtn">Download the browser (about 150 MB, once)</button></div>`;
+      $("#webBrowserBtn").onclick = () => startJob("webbrowser", "/extract/web/browser", {});
+      return;
+    }
+    const t = r.try, rows = (t.sample || []).slice(0, 20).map((row) => row.map((v) => (v == null ? "" : v)));
+    $("#webtryCard").className = "status-card " + (t.rows ? "is-success" : "is-error");
+    $("#webtryTitle").textContent = t.rows ? "Check these rows" : "No rows found yet";
+    $("#webtryStage").textContent = `${t.rows} row${t.rows === 1 ? "" : "s"} from the first ${t.links} link${t.links === 1 ? "" : "s"}${r.browser ? " · read in LASDA's browser" : ""}`;
+    const per = t.per_link.map((x) => `${x.link}: ${x.rows} row${x.rows === 1 ? "" : "s"}${x.pages > 1 ? ` from ${x.pages} pages` : ""}`);
+    const failed = t.failed.map((f) => `${f.page}: ${f.reason}`);
+    $("#webtryResult").innerHTML = (r.notes || []).map((n) => `<div class="note is-warn">${esc(n)}</div>`).join("") +
+      (failed.length ? `<div class="note is-warn"><b>Not read:</b>${bullets(failed)}</div>` : "") +
+      (t.rows ? `<div class="table-wrap data-preview">${previewTable({ columns: t.columns, rows, n_rows: t.rows })}</div>` : "") +
+      `<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Rows per link, and the code (you can change it)</summary>${bullets(per)}
+        <textarea id="webCodeEdit" class="mono code-editor" spellcheck="false" style="min-height:240px;margin-top:8px" aria-label="The extraction code">${esc(r.code)}</textarea>
+        <div class="actions"><button type="button" class="btn-sm" id="webAsIsBtn">Try my changes</button><span class="hint" style="margin:0">Runs your code as it is on the first 3 links, without the model.</span></div></details>`;
+    $("#webCodeEdit").addEventListener("input", () => { S.codeOf.web = $("#webCodeEdit").value; if (source() === "web") $("#trendCode").value = S.codeOf.web; });
+    $("#webAsIsBtn").onclick = () => tryWeb("", true);
+    S.codeOf.web = r.code; if (source() === "web") $("#trendCode").value = r.code;
+    $("#webFixBox").hidden = false; $("#webFix").value = "";
+    $("#webAllBtn").disabled = !t.rows;
+    $("#webAllBtn").title = t.rows ? "" : "No rows yet: say what is wrong and click Fix it.";
+    $("#webAllBtn").textContent = `Get all the data (${r.n_links} link${r.n_links === 1 ? "" : "s"})`;
+  }
+  function runWeb() {
+    if (!S.web || !S.web.name) return;
+    $("#trendRunBox").hidden = false; $("#extractRunBtn").textContent = "Run again";
+    showIn($("#trendRunBox"));
+    startJob("extract", "/extract/web/run", { folder: $("#extractFolder").value.trim(), name: S.web.name, code: $("#trendCode").value });
   }
 
   // ---------- Step 3 ----------
@@ -3359,6 +3524,8 @@
     gen: { card: "gen", step: 5, title: "Writing the analysis code", stopped: "Code generation stopped", failedTitle: "The code could not be generated", btn: "#genBtn", stop: "#genStopBtn" },
     apply: { card: "apply", step: 5, title: "Running the analysis", stopped: "Analysis stopped", failedTitle: "The analysis did not finish", btn: "#applyBtn", stop: "#applyStopBtn" },
     afix: { card: "apply", step: 5, title: "Fixing the error", stopped: "Stopped", failedTitle: "The code could not be fixed", btn: "#applyBtn", stop: "#applyStopBtn" },
+    webtry: { card: "webtry", step: 2, title: "Trying it on the first pages", stopped: "Stopped", failedTitle: "The try did not work", btn: "#webTryBtn", stop: "#webTryStopBtn" },
+    webbrowser: { card: "webtry", step: 2, title: "Downloading LASDA's browser (once)", stopped: "Download stopped", failedTitle: "The browser could not be downloaded", btn: "#webTryBtn", stop: "#webTryStopBtn" },
     extract: { card: "extract", step: 2, title: "Getting the data from Google Trends", stopped: "Stopped: what was saved is kept", failedTitle: "The data could not all be extracted", btn: "#extractRunBtn", stop: "#extractStopBtn" },
     run: { card: "run", step: 6, title: "Interpreting the results and writing the report", stopped: "Report stopped", failedTitle: "The report could not be written", btn: "#runBtn", stop: "#stopBtn" },
     dbuild: { card: "dash", step: 7, title: "Building the dashboard", stopped: "Stopped", failedTitle: "The dashboard could not be built", btn: "#dashBuildBtn", stop: "#dashStopBtn" },
@@ -3375,7 +3542,7 @@
       d = await pollJob(job_id, (j, lines) => {
         const run = (j.steps || []).find((x) => x.status === "running");
         if (run && !started[run.id]) started[run.id] = Date.now();
-        const slow = kind !== "extract" && run && (Date.now() - started[run.id]) / 1000 > (llmConfig().provider === "ollama" ? 240 : 120);
+        const slow = !["extract", "webbrowser"].includes(kind) && run && (Date.now() - started[run.id]) / 1000 > (llmConfig().provider === "ollama" ? 240 : 120);
         const took = Math.round((Date.now() - t0) / 1000);
         $(`#${c}Stage`).textContent = `${j.stage} · ${took < 120 ? took + " s" : Math.round(took / 60) + " min"}` +
           (slow ? " · This step is taking longer than usual. You can stop and try again, or choose a stronger model in Step 1." : "");
@@ -3396,7 +3563,7 @@
     $(ui.btn).disabled = false; $(ui.stop).hidden = true; $(ui.stop).disabled = false; S.jobs[kind] = null;
     localStorage.removeItem("lasda_job");
     if (d && d.status === "done") {
-      ({ extract: renderExtracted, pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dbuild: renderDashBuilt,
+      ({ extract: renderExtracted, webtry: renderWebTry, webbrowser: () => tryWeb(S.webFix, S.webAsIs), pgen: renderPrepCode, prep: renderPrepared, gen: renderGenerated, apply: renderApplied, run: renderResult, dbuild: renderDashBuilt,
          pfix: (r) => renderFixed("pfix", r), afix: (r) => renderFixed("afix", r), gfix: renderSectionFixed,
          pgfix: (r) => renderPrepCode({ ...(S.prepGen || {}), ...r }) })[kind](d.result);
     } else if (d && d.status === "error" && (kind === "prep" || kind === "apply")) offerFix(kind);
@@ -3821,7 +3988,15 @@
   $("#trendMatchBtn").onclick = findTrendMatches;
   $("#trendCodeBtn").onclick = writeTrendCode;
   setupTrendSettings(); showTrendMatches();
-  $("#extractRunBtn").onclick = runTrends;
+  $("#extractRunBtn").onclick = () => (source() === "web" ? runWeb() : runTrends());
+  $("#extractSource").addEventListener("change", showSource);
+  $("#webFile").addEventListener("change", webColumns);
+  $("#webColumn").addEventListener("change", webFromColumn);
+  $("#webLinks").addEventListener("input", countLinks);
+  $("#webPages").addEventListener("input", showWebTime);
+  $("#webTryBtn").onclick = () => tryWeb("");
+  $("#webFixBtn").onclick = () => { const f = $("#webFix").value.trim(); if (!f) { alert("Say what is wrong in the rows first."); $("#webFix").focus(); return; } tryWeb(f); };
+  $("#webAllBtn").onclick = runWeb;
   // A typed or pasted folder path is read at once: on paste, Enter, or leaving the box (each folder once)
   const scanTyped = () => { const f = $("#folder").value.trim(); if (f && f !== S.scanned) { S.scanned = f; scan(); } };
   $("#folder").addEventListener("paste", () => setTimeout(scanTyped));
@@ -3871,7 +4046,7 @@
   $("#templateFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadTemplate2(f); };
   $("#templateClearBtn").onclick = () => { S.template = null; showTemplate(); };
   // One Stop button per card: it stops whichever job is showing there
-  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"], ["extract", "#extractStopBtn"]]) {
+  for (const [card, stop] of [["pgen", "#prepGenStopBtn"], ["prep", "#prepStopBtn"], ["gen", "#genStopBtn"], ["apply", "#applyStopBtn"], ["run", "#stopBtn"], ["dash", "#dashStopBtn"], ["extract", "#extractStopBtn"], ["webtry", "#webTryStopBtn"]]) {
     $(stop).onclick = () => {
       const kind = Object.keys(S.jobs).find((k) => S.jobs[k] && JOB_UI[k].card === card);
       if (!kind || !confirm("Stop this step?")) return;

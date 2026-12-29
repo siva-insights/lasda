@@ -14,7 +14,7 @@ SPSS or Stata. It works with local LLMs through Ollama, so the data never leaves
    offline, private; install a model in the helper app's LLM Models) or **Cloud** (paste your API key), then click
    **Validate setup**. If a model can think before it answers, a small **Thinking** slider under it turns that off or on, or
    sets how much (models without this setting show no slider).
-   No data file yet? Step 2 extracts it for you (Google Trends now; a web page next).
+   No data file yet? Step 2 extracts it for you (Google Trends, or web pages).
 3. Step 3: name the analysis, point LASDA at the folder with your data, preview the files and tick the ones to use;
    write your hypotheses or questions and tick the insights you need.
 4. Steps 4 to 7: preprocess the data (or use it as it is), approve the analysis plan and run it, write the report,
@@ -35,7 +35,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    (refines your instructions, writes and fixes the code, codes texts, writes the report). **Cloud:** a **code model** (writes and
    fixes code) and an **interpretation model** (plans, reviews and interprets). A model never changes approved code; it only flags
    problems. Click Validate setup.
-2. **Extract data** (optional). For data you cannot download yourself. Now: **Google Trends**. Choose the folder for the data,
+2. **Extract data** (optional). For data you cannot download yourself: **Google Trends** or **web pages**. Choose the folder for the data,
    then give the **keywords and their category**, one per line as `Nokia | company` (or two columns of a file in that folder:
    keyword and category). A category (company, product, brand, person, place, disease, or a word of your own) means Google's
    topic of that kind (the company Nokia, not the word); if Google has none of that kind, the closest related kind of the same
@@ -46,8 +46,21 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    change a wrong one before the long run → **Get the data**. LASDA waits 1 to 2 minutes between requests, longer if Google
    asks it to slow down, keeps what it already has, and goes on where it stopped when you click Run again. The data file has
    one row per keyword and date (keyword, category, searched as, date, score); it goes into your folder with a terms table
-   (what was searched for each keyword and how it was matched) and the code; **Use in Step 3** opens it there. Web pages
-   come next.
+   (what was searched for each keyword and how it was matched) and the code; **Use in Step 3** opens it there.
+   **Web pages**: give the links (one per line, or a file in the folder with a column of links; its other columns, such as an
+   ID, are kept in every row of that link) and say in words what to take from each page and what one row is, e.g. "each
+   review's date, score and text; one row per review". Pages per link: LASDA follows the page's Next link up to that many
+   pages. **Try on the first 3 links**: LASDA opens the first page, the code model writes the code that takes the values out of
+   it, and LASDA tries it and shows the rows (a column that is empty everywhere, or the same on every page, gets one more look
+   by the model). Something wrong? Say what and click **Fix it**, or change the code yourself and click **Try my changes**
+   (run as it is, without the model). Then **Get all the data**: one table with the link's own columns, what was taken, the
+   page's address and when it was read, plus a list of the pages that could not be read and why. LASDA reads every page itself
+   (the model's code only looks at a page LASDA already has, and cannot go online): public pages only, each site's robots.txt
+   followed, 3 to 6 seconds between pages of one site (longer if the site asks), its own name in every request, no logins,
+   and a site that blocks automatic reading (an error, or a robot check, also one that runs in the browser) is left alone,
+   never got around. Each page read is kept next to the code, so running it again gives the same data. Some sites fill in
+   their content a moment after the page arrives: those need **LASDA's browser**, a one-time download of about 150 MB (about
+   400 MB unpacked) into LASDA's own folder, offered only when a page needs it (or choose "Always in LASDA's browser").
 3. **Data & hypotheses.** 3.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:
    CSV, TSV and text, Excel (.xlsx, .xls, .xlsm; every sheet, see Preview), OpenDocument (.ods), Stata (.dta), SPSS (.sav, .zsav, .por), SAS
    (.sas7bdat, .xpt), R (.rds, .RData), JSON, Parquet and Feather, also inside .zip, .tar(.gz) and .gz files; each file has a **Data view**

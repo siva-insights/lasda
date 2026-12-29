@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-27 (second review items built: data checks, rows used, library options, plan check)
+Last updated: 2026-12-29 (Step 2 web pages built: links, words, try on the first 3, LASDA's browser only when needed)
 
 ## Where things stand
 
@@ -44,7 +44,7 @@ report, Info, zips (folder names unchanged by the Preprocess wording).
   name match was a rare entity without data).
 - Siva: not every user wants companies. Topics now take Google's first (most searched) topic unless a kind is named (company,
   disease, person, ...): a "Kind of topic" field in 2.5; the model fills it only with a kind the researcher wrote.
-- Open: Step 2 is not yet in Download / Load Config; a web page as the second source (waiting for Siva's scraping project).
+- Open: Step 2 is not yet in Download / Load Config. Web pages: built 2026-12-29 (section at the end).
 
 ## Done in the last block (local model comparison)
 
@@ -713,4 +713,36 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   how often with the options Google cannot give disabled, scale + anchor), 2.5 Find Google's matches (dropdown per keyword,
   "chosen by you"), Get the data (writes the code and runs it; code under "Show the code"). The model step (Say what you
   want / Refine) is gone from the page; its endpoint stays for older pages. API 52.
-- Plan B (web pages) waits; Siva asked what "pages that need a browser" means.
+- Plan B (web pages): built 2026-12-29, see the next section.
+
+## Step 2 web pages (2026-12-29, Siva: "go with both, download only when needed")
+- Page (2.1 "Web pages", needs API 53): 2.3 links typed or a file's column (other columns kept in every row of that link);
+  2.4 what to take in words, pages per link (follows next_page), how to read (Automatic / Always in LASDA's browser), time
+  note; 2.5 Try on the first 3 links → rows preview, notes, "Not read" list; Fix it (words) or Try my changes (the edited
+  code as it is, no model: the researcher's code is final); Get all the data → 2.6 (shared run box; each source keeps its
+  own code). Download prompt only when a page needs the browser, then the try goes on by itself.
+- Library `library/lasda_web.py` (copied next to the script, like lasda_extract): LASDA reads every page (urllib, or
+  Playwright for the browser); the model's extract(page)/next_page(page) only read a Page (select, tables, jsonld,
+  absolute; text(), number()). robots.txt (unreadable 401/403/5xx: no), 3-6 s per site (crawl-delay if longer), 429 waits
+  once (Retry-After, max 5 min), 401/407 login refused, 403/451/second 429/robot-check text or browser bot-check markup
+  (Cloudflare, AWS WAF, Imperva, PerimeterX, DataDome) = Blocked: the whole site is left alone. User agent names LASDA (the
+  browser's own name + LASDA's). Pages kept in <name>_lasda/pages/ (pages.json: how, when); rerun uses them (FRESH=True to
+  read again); a stopped run goes on quickly. Output <name>.csv (link columns, extracted, page_url, read_at; lists as
+  "a; b"), <name>_failed.csv, summary.json. LASDA_WEB_TRY=n: first n links, at most 2 pages, try.json, a mistake stops.
+- What the model sees: outline() of the first page (repeated items first, then the structure; menus, scripts, icons left
+  out; title/alt/content attributes shown), tables, JSON-LD; 9,000 chars local, 24,000 cloud. Rules: BeautifulSoup CSS (no
+  ::text), no variable named text/number/page, no imports but re/json/datetime, no LASDA columns.
+- web.py: try_on_first: probe → if empty and no browser: needs_browser; code model; up to 3 runs: an error (only the
+  script's own lines + the error), no rows, or one automatic look at columns empty everywhere / the same on every page;
+  keeps the last code that ran. Fix it: the correction prompt (what is wrong last); if the model gives the same code back
+  (qwen2.5-coder:7b did, twice), a fresh write with the complaint folded in.
+- Browser: `playwright` via packages._install_python, then `playwright install --only-shell chromium` into ~/.lasda/browser
+  (PLAYWRIGHT_BROWSERS_PATH). Measured on this Mac: 47 MB + about 90 MB download, 12 s; on disk 213 MB + 173 MB.
+- Checked live (source helper on 8799, qwen2.5-coder:7b): books.toscrape.com (51 rows over 3 pages, Next followed; the
+  7b model needs a Fix it or Try my changes for full titles and the star class), quotes.toscrape.com/js (fills in later:
+  needs_browser → download → 30 quotes over 3 pages, all read in the browser), Booking.com hotel page: robots.txt allows
+  it, but it answers with a browser bot check (div#challenge-container) → "the site blocks automated reading", left alone.
+  Page driven in headless Chromium at 1440: try → rows → Get all the data → Use in Step 3; switching sources keeps each code.
+- API_LEVEL 53. tests/test_web.py (11, a local test site; no request leaves): pages, next, kept columns, saved copies,
+  robots, blocks (site left alone), robot checks, fill-in-later, try mode, outline, probe, script checks. requirements-dev:
+  beautifulsoup4, lxml.
