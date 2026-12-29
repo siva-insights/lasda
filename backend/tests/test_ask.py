@@ -260,3 +260,26 @@ def test_a_renamed_matplotlib_argument_is_fixed_by_rule():
     fixed = ask._known_fix(code, "TypeError: boxplot() got an unexpected keyword argument 'labels'")
     assert 'boxplot([a, b], tick_labels=["7+", "under 7"]' in fixed and 'plt.legend(labels=["x"])' in fixed
     assert ask._known_fix(code, "NameError: x") == ""
+
+
+def test_chat_without_data_and_general_questions_with_data(data, monkeypatch):
+    """Siva (29 Dec 2026): the Ask window works without data too. With no data the model answers in words; with data, a
+    general question ("what is a mixed model?") is answered in words (no code runs) and a data question is analysed."""
+    seen = fake_model(monkeypatch, ["A mixed model has fixed effects and random effects.",
+                                    "Yes: with repeated measures per person.",
+                                    "It lets the groups differ in their baseline."])
+    r = wait(start_job("ask", ask.chat, "What is a mixed model?", CFG, [], None, ""))
+    assert r["kind"] == "chat" and r["text"].startswith("A mixed model") and not r["data"]
+    r2 = wait(start_job("ask", ask.chat, "Would it fit my study?", CFG,
+                        [{"role": "user", "text": "What is a mixed model?"}, {"role": "assistant", "text": r["text"]}], None, ""))
+    assert r2["kind"] == "chat" and "Researcher: What is a mixed model?" in seen[1] and "You: A mixed model" in seen[1]
+    v = ask.start(str(data), ["sales.csv"])
+    session = ask.get(v["session"])
+    assert ask.is_chat("What is a random intercept?", session) and ask.is_chat("hi", session)
+    assert not ask.is_chat("What is the total of sales?", session)          # names a column: analysed
+    assert not ask.is_chat("What is the average by month?", session)        # asks for a number: analysed
+    assert not ask.is_chat("Which region sells most?", session)             # not a general question: analysed
+    r3 = wait(start_job("ask", ask.ask, v["session"], "Why is a random intercept useful?", CFG))
+    assert r3["kind"] == "chat" and r3["data"] and "## The loaded tables\n- df: date, region, sales" in seen[2]
+    assert "sales" not in seen[2].split("## The researcher asks")[0].split("df:")[0]   # columns only, no rows
+    assert not session.steps                                                 # nothing ran

@@ -175,7 +175,7 @@ right-to-left text). The answers are marked with their language and direction fo
 results on the right, the code in a third pane (**View code**). Choose the data with **+** (the files from Step 3, or a
 file of your own; several files load as separate tables and are joined only when you ask), then ask in plain words and
 press Enter. The model writes a few lines of Python, the helper runs them in a session that keeps the data and every
-variable made so far, and each question becomes a numbered step with its table, chart and a one-sentence answer.
+variable made so far, and each question becomes a numbered step with its table, chart and a one-sentence answer. It also works as a plain chat, with or without data: with no data the chosen model answers in words (and says when a question needs your data); with data, a general question ("what is a mixed model?") is answered in words and nothing runs, while a question about the data is analysed as above.
 - **Run: Auto** runs the code at once; **Manual** shows it first and waits for **Run**. A failed run gets one fix from
   the real error. Code you edit yourself runs exactly as written; editing or deleting a step runs the later ones again.
 - **Why and what it means:** each step shows the reason the model gave for its method ("Why this method: Welch t-test,

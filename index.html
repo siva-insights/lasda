@@ -1724,13 +1724,13 @@
         </div>
         <div class="ask-pane-body" id="askChatBody">
           <div class="ask-msgs" id="askMsgs" aria-live="polite">
-            <div class="ask-empty" id="askEmpty"><b>Ask anything about your data</b>Choose the data with <strong>+</strong>, then ask, for example: "Which region has the highest sales?" LASDA writes the code, runs it and shows the result on the right.</div>
+            <div class="ask-empty" id="askEmpty"><b>Ask anything</b>Chat with the model about methods, statistics or your study, with or without data. Add your data with <strong>+</strong> to ask about it, for example: "Which region has the highest sales?" LASDA writes the code, runs it and shows the result on the right.</div>
           </div>
         </div>
         <div class="ask-composer">
           <div class="ask-status" id="askStatus" hidden><span class="ask-spin" aria-hidden="true"></span><span id="askStatusText">Running code…</span><button type="button" id="askStop">Stop</button></div>
           <div class="ask-box">
-            <textarea id="askInput" dir="auto" rows="1" placeholder="Ask about your data, or why a step was done…" aria-label="Ask about your data, or ask why a step was done and what it means. Enter sends, Shift+Enter starts a new line."></textarea>
+            <textarea id="askInput" dir="auto" rows="1" placeholder="Ask anything, or about your data…" aria-label="Ask anything, or ask about your data or why a step was done. Enter sends, Shift+Enter starts a new line."></textarea>
             <div class="ask-tools">
               <div class="ask-menu-wrap">
                 <button type="button" class="ask-icon" id="askPlus" aria-haspopup="true" aria-expanded="false" aria-controls="askPlusMenu" aria-label="Choose the data" title="Choose the data"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
@@ -4780,12 +4780,17 @@
     if (!again) askNote(text, "is-user");
     else askNote(`Asking again with ${askModel().name || "the model chosen in Step 1"}: "${text.length > 80 ? text.slice(0, 77) + "…" : text}"`);
     if (!S.helper) { askNote("Cannot reach the LASDA Helper. Open the LASDA Helper app (Step 1.1) and try again.", "is-error"); return; }
-    if (!ASK.session) { askNote("Choose the data first: click + and pick Use data from Step 3 or Select a data file."); return; }
+    if (!ASK.session && (S.api || 0) < 56) { askNote("Choose the data first: click + and pick Use data from Step 3 or Select a data file. (Update the LASDA Helper to chat without data.)"); return; }
     const m = askModel();
     if (!m.name || !m.ready) { askNote(m.local ? "No local model is ready. Install one in the LASDA Helper (LLM Models)." : "Paste your key and load the cloud models in Step 1 first."); return; }
-    const step = await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run, samples: $("#includeSamples").checked, ...replyBody() });
+    ASK.chat = ASK.chat || [];
+    const history = ASK.chat.slice(-6);
+    const step = ASK.session
+      ? await askJob("/ask/ask", { session: ASK.session, question: text, llm: askConfig(), mode: ASK.run, samples: $("#includeSamples").checked, history, ...replyBody() })
+      : await askJob("/ask/chat", { question: text, llm: askConfig(), history, ...replyBody() });   // no data: the model answers in words
     if (!step) return;
     if (step.kind === "explain") { askExplained(step); return; }   // a question about a step: answered in words, no code runs
+    if (step.kind === "chat") { ASK.chat.push({ role: "user", text }, { role: "assistant", text: step.text }); askChatted(step); return; }
     ASK.steps.push(step); askRender(); askReport(step);
   }
   // Explain: a step in plain words (why this method, what the result means, what it cannot show), by the chosen model
@@ -4803,6 +4808,12 @@
     const flag = (r.unchecked || []).length ? `<br><span style="color:var(--warn)">Check: ${esc(r.unchecked.join(", "))} ${r.unchecked.length === 1 ? "is" : "are"} not in the step's results.</span>` : "";
     askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-answer is-explain">${link}<span class="ask-explain-text" ${langAttrs(r.lang)}>${esc(r.text)}</span>${flag}<span class="ask-card-meta">Explained by ${esc(r.model)}${r.seconds ? ` · ${r.seconds} s` : ""}</span></div>`);
     askEl("askMsgs").lastElementChild.querySelector("[data-goto]")?.addEventListener("click", (e) => askLight(e.target.dataset.goto, true));
+    askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
+  }
+  function askChatted(r) {   // a words-only answer: no data, or a general question; nothing ran
+    askEl("askEmpty")?.remove();
+    const tip = r.data ? "Answered in words: no code ran. Ask about your data to run an analysis." : "Answered in words. Add your data with + to ask about it.";
+    askEl("askMsgs").insertAdjacentHTML("beforeend", `<div class="ask-msg is-answer is-explain"><span class="ask-explain-text" ${langAttrs(r.lang)}>${esc(r.text)}</span><span class="ask-card-meta">${esc(r.model)}${r.seconds ? ` · ${r.seconds} s` : ""} · ${tip}</span></div>`);
     askEl("askChatBody").scrollTop = askEl("askChatBody").scrollHeight;
   }
   // A helper job with the status line (Thinking… / Running the code… and the time) and Stop

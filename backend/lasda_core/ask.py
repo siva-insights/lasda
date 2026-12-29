@@ -803,10 +803,68 @@ def explain(job, session_id, question, cfg_dict, step_id=None, reply_language=""
             "model": cfg.model, "seconds": round(time.time() - t0, 1), "lang": reply_language or "en"}
 
 
-def ask(job, session_id, question, cfg_dict, mode="auto", samples=True, reply_language=""):
+CHAT_SYSTEM = """You are the research assistant in LASDA's Ask window: a helpful colleague who knows statistics, research
+methods and data analysis. Answer in plain words, short (under 200 words) unless asked for more, without code unless
+asked. Be correct; if you are unsure, say so.
+- {data}
+- Never state facts, numbers or patterns about the researcher's own data: those come only from an analysis LASDA runs on it."""
+NO_DATA = ("No data is loaded. When a question needs their data, say they can add it with + in this window (Use data from "
+           "Step 3, or Select a data file); then LASDA writes and runs the analysis.")
+WITH_DATA = ("Their data is loaded (its tables and columns are below), but this answer is in words only: no code runs. When "
+             "the question needs their data, suggest what to ask, e.g. \"Ask: compare satisfaction across regions\".")
+
+# A general question (about a method, a word, how to do something), not one about the loaded data
+GENERAL = re.compile(r"^\s*(what(?:'s| is| are| does| do)\b|how (?:do|does|should|can|would) (?:i|we|you|one)\b|explain\b|define\b|tell me\b|"
+                     r"why (?:is|are|do|does|should|would)\b|when (?:should|do|is)\b|which (?:test|method|model|analysis)\b|"
+                     r"can you (?:help|suggest|explain|tell)\b|should i\b|is it (?:ok|okay|fine|better|right)\b|(?:what is the )?difference between\b|"
+                     r"(?:hi|hello|hey|thanks|thank you)\b|who are you\b|what can you do\b)", re.I)
+DATA_WORDS = re.compile(r"\b(my data|the data|this data|our data|data ?set|tables?|rows?|columns?|plot|chart|graph|draw|show me|average|"
+                        r"mean of|median|count|how many|distribution|correlat\w*|regress\w*|compare|test whether|trend|percent\w*|"
+                        r"proportion|sum|total|top \d+|missing|outliers?|summar\w*)\b", re.I)
+
+
+def is_chat(question, session=None):
+    """Words only, no code: always without data; with data, a clear general question that names none of its tables or
+    columns and asks for nothing computed ("what is a mixed model?", "hi"). Anything else is an analysis, as before."""
+    q = question or ""
+    if session is None:
+        return True
+    names = {t["name"] for t in session.tables} | {c["name"] for t in session.tables for c in t["_d"]["columns"]}
+    if any(re.search(rf"(?<![\w]){re.escape(n)}(?![\w])", q, re.I) or (len(n) > 3 and "_" in n and n.replace("_", " ").lower() in q.lower())
+           for n in names if len(n) > 1):
+        return False
+    return bool(GENERAL.search(q)) and not DATA_WORDS.search(q)
+
+
+def chat(job, question, cfg_dict, history=(), session_id=None, reply_language=""):
+    """A words-only answer in the Ask window: with no data at all, or a general question while data is loaded."""
+    session = SESSIONS.get(session_id) if session_id else None
+    cfg = llm.LLMConfig.from_dict(cfg_dict)
+    rule = languages.instruction(reply_language)
+    system = CHAT_SYSTEM.replace("{data}", WITH_DATA if session else NO_DATA) + (f"\n- {rule}" if rule else "")
+    parts = []
+    if session:   # the tables and their columns only (no rows): enough to suggest what to ask
+        parts.append("## The loaded tables\n" + "\n".join(f"- {t['name']}: {', '.join(c['name'] for c in t['_d']['columns'][:60])}"
+                                                           for t in session.tables))
+    turns = [h for h in (history or []) if isinstance(h, dict) and h.get("role") in ("user", "assistant") and h.get("text")][-6:]
+    if turns:
+        parts.append("## The conversation so far\n" + "\n".join(f"{'Researcher' if h['role'] == 'user' else 'You'}: {str(h['text'])[:1500]}"
+                                                                 for h in turns))
+    parts.append(f"## The researcher asks\n{question}")
+    t0 = time.time()
+    job.set_stage("Thinking…")
+    text = llm.chat(cfg, system, "\n\n".join(parts), job=job, timeout=600, temperature=0.3,
+                    on_progress=lambda n: job.set_stage(f"Writing… {n} tokens")).strip()
+    return {"kind": "chat", "question": question, "text": text, "model": cfg.model, "seconds": round(time.time() - t0, 1),
+            "lang": reply_language or "en", "data": bool(session)}
+
+
+def ask(job, session_id, question, cfg_dict, mode="auto", samples=True, reply_language="", history=()):
     session = get(session_id)
     if wants_explanation(question) and any(s["status"] in ("ok", "failed") for s in session.steps):
         return explain(job, session_id, question, cfg_dict, reply_language=reply_language)
+    if is_chat(question, session):   # a general question: answered in words, no code runs
+        return chat(job, question, cfg_dict, history, session_id, reply_language)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
     cloud = cfg.provider != "ollama"
     system = system_for(session.language, reply_language)

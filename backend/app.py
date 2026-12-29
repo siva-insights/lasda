@@ -1218,6 +1218,7 @@ class AskQuestion(BaseModel):
     mode: str = "auto"
     samples: bool = True   # Step 3's switch: five example rows per file for the model
     reply_language: str = ""   # the language the model writes in (languages.py); empty: English
+    history: list[dict] = []   # the words-only conversation so far ({role: user|assistant, text}), for general questions
 
 
 @app.post("/ask/ask", dependencies=guard)
@@ -1225,6 +1226,22 @@ def ask_question(req: AskQuestion):
     if req.session not in ask.SESSIONS:
         _fail("This Ask session has ended (the helper restarted). Choose the data again.")
     return {"job_id": start_job("ask", ask.ask, req.session, req.question.strip(), req.llm, req.mode, req.samples,
+                                req.reply_language, req.history[-6:]).id}
+
+
+class AskChat(BaseModel):
+    question: str
+    llm: dict
+    history: list[dict] = []
+    reply_language: str = ""
+
+
+@app.post("/ask/chat", dependencies=guard)
+def ask_chat(req: AskChat):
+    """The Ask window without data: the chosen model answers in words (nothing runs)."""
+    if not req.question.strip():
+        _fail("Type a question first.")
+    return {"job_id": start_job("ask", ask.chat, req.question.strip()[:4000], req.llm, req.history[-6:], None,
                                 req.reply_language).id}
 
 

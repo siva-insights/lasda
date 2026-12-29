@@ -810,3 +810,12 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   ONS dataset page: 8 Excel files found, one saved (1 MB) and ticked in Step 3; booking.com: blocked card. Page driven in
   headless Chromium against a source helper on 8799 (stopped).
 
+## Ask your data works as a chat, with or without data (2026-12-29, Siva: "a user can add data or even without data they should be able to chat")
+- No data: /ask/chat -> ask.chat (CHAT_SYSTEM + NO_DATA: words only, never facts about their data, says to add data with +).
+- With data: ask.ask -> explanation of a step (as before) -> is_chat (GENERAL starters, no table/column named, no DATA_WORDS such
+  as average/compare/chart) -> chat with the tables' column names only (no rows); else the analysis as before.
+- The page keeps the last 6 words-only turns (ASK.chat, not saved) for follow-ups; answers show "Answered in words";
+  empty state "Ask anything"; placeholder "Ask anything, or about your data…". Needs API 56 (older helper: "choose the data first").
+- Live: qwen2.5-coder:7b answered "mixed model vs regression" in 3.7 s and a follow-up using the conversation; page driven
+  headless against a source helper on 8799 (stopped).
+
