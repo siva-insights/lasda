@@ -793,3 +793,20 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   named groups only, E1 associations over all 8 variables found plan -> monthly_spend (confirmed in both halves), E2
   segments, no failed part.
 
+## Web pages: sitemap, data the site offers, blocked-site help (2026-12-29, Siva: "build the API, sitemap and blocked-site suggestions; in a way that is most easy for the user to understand and use productively")
+- Declined: getting past robot checks (Siva asked; a robot check is the site's "no"; standing rule: no anti-bot circumvention).
+- 2.3 "No list of links? Find the pages in the site's sitemap" (API 55): site (filled from the first link) + "only addresses
+  containing" (commas: any) -> lasda_sitemap (robots.txt Sitemap lines, else /sitemap.xml and /sitemap_index.xml; index
+  followed; .gz; saved while it runs) -> links_<site>_<date>.csv picked as the links file (column link).
+- Try result: "This site also offers data directly" (offers() on the first page, no extra request): data files (also
+  /file?uri=...xlsx, named by their own file name) with "Save to my folder" (lasda_save_file: robots, pauses, never
+  overwrites) -> "Use in Step 3"; feeds; API/open-data pages (label words, or first/last path part); its terms/contact.
+- Blocked (first page): the try returns {blocked: blocked_help(...)} -> card "What you can do instead": the site's API or
+  download (search links), ask the site (home page), other sources (Google Dataset Search), robots.txt when it said no.
+  Other blocked sites in the try and in the full run: one card per site (_blocked_sites).
+- A sitemap or file answered with a robot-check page counts as a block (challenges.cloudflare.com added to BLOCK_MARKUP).
+- lasda_links: a one-column file of addresses is no longer split at ':' (pandas' separator guess).
+- Live: realpython.com sitemap 9,636 addresses -> 33 with /tutorials/; python.org / blog.python.org: no sitemap (said so);
+  ONS dataset page: 8 Excel files found, one saved (1 MB) and ticked in Step 3; booking.com: blocked card. Page driven in
+  headless Chromium against a source helper on 8799 (stopped).
+

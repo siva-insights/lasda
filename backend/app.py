@@ -571,6 +571,49 @@ def extract_web_run(req: TrendsRunRequest):
     return {"job_id": start_job("run", run).id}
 
 
+class WebSitemapRequest(BaseModel):
+    folder: str
+    site: str
+    contains: str = ""          # keep only addresses with this text (several, separated by commas: any of them)
+
+
+@app.post("/extract/web/sitemap", dependencies=guard)
+def extract_web_sitemap(req: WebSitemapRequest):
+    """2.3: the page addresses in a site's sitemap, saved as a file of links in the folder."""
+    try:
+        extract.folder_ok(req.folder)
+    except Exception as e:
+        _fail(e)
+
+    def run(job):
+        r = web.find_pages(job, req.folder, req.site, req.contains)
+        OPENABLE.add(str(Path(extract.folder_ok(req.folder)) / r["file"]))
+        return r
+
+    return {"job_id": start_job("plan", run).id}
+
+
+class WebSaveFileRequest(BaseModel):
+    folder: str
+    url: str
+
+
+@app.post("/extract/web/save-file", dependencies=guard)
+def extract_web_save_file(req: WebSaveFileRequest):
+    """2.5: save a data file the site offers into the folder."""
+    try:
+        extract.folder_ok(req.folder)
+    except Exception as e:
+        _fail(e)
+
+    def run(job):
+        r = web.save_file(job, req.folder, req.url)
+        OPENABLE.add(str(Path(r["folder"]) / r["file"]))
+        return r
+
+    return {"job_id": start_job("plan", run).id}
+
+
 class ScanRequest(BaseModel):
     folder: str
 

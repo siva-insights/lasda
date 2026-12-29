@@ -59,7 +59,7 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    followed, 3 to 6 seconds between pages of one site (longer if the site asks), its own name in every request, no logins,
    and a site that blocks automatic reading (an error, or a robot check, also one that runs in the browser) is left alone,
    never got around. Which sites you read, and whether you may collect and use their data, is your decision and your
-   responsibility: check each site's terms of use, data protection law and your study's ethics rules. Each page read is kept next to the code, so running it again gives the same data. Some sites fill in
+   responsibility: check each site's terms of use, data protection law and your study's ethics rules. Each page read is kept next to the code, so running it again gives the same data. No list of links? **Find the pages in the site's sitemap** (2.3) saves the site's page addresses (only those containing a word, if you like) as a file of links. When the first page shows data the site publishes itself (a data file, a feed, an API page), the try lists it, and a data file can be saved to your folder in one click. A site that does not allow automated reading gets a short list of what you can do instead (its own data or API, asking the site, other sources). Some sites fill in
    their content a moment after the page arrives: those need **LASDA's browser**, a one-time download of about 150 MB (about
    400 MB unpacked) into LASDA's own folder, offered only when a page needs it (or choose "Always in LASDA's browser").
 3. **Data & hypotheses.** 3.1 *Select data*: name the analysis, point LASDA at a folder; it lists every data file it can read:

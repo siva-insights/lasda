@@ -1096,6 +1096,16 @@
             <select id="webFile" aria-label="File with the links" style="width:auto;min-width:180px"><option value="">Choose a file…</option></select>
             <select id="webColumn" aria-label="Column with the links" style="width:auto;min-width:140px" hidden></select></div>
           <div id="webCount" class="hint" role="status" style="margin:6px 0 0"></div>
+          <details id="webSitemapBox" style="margin-top:10px" hidden>
+            <summary class="hint" style="cursor:pointer;margin:0">No list of links? Find the pages in the site's sitemap</summary>
+            <p class="hint" style="margin:6px 0 8px">Most sites list their pages in a sitemap. LASDA reads it with the same rules as for pages and saves the addresses as a file of links in your folder.</p>
+            <div class="grid-2">
+              <div><label for="webSite">Site</label><input type="text" id="webSite" placeholder="https://www.example.org"></div>
+              <div><label for="webContains">Only addresses containing <span class="muted">(optional)</span></label><input type="text" id="webContains" placeholder="e.g. /hotel/"></div>
+            </div>
+            <div class="actions"><button type="button" class="btn-sm" id="webSitemapBtn">Find the pages</button></div>
+            <div id="webSitemapNote" role="status"></div>
+          </details>
         </div>
 
         <div class="sub">
@@ -2387,7 +2397,7 @@
         : `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
     }
     $("#extractProgress").firstElementChild.style.width = "100%";
-    $("#extractResult").innerHTML = `${missing.length ? `<div class="note is-warn"><b>${esc(head)}</b>${bullets(missing.slice(0, 20))}</div>` : ""}
+    $("#extractResult").innerHTML = `${(r.kind === "web" ? r.blocked_sites || [] : []).map(blockedCard).join("")}${missing.length ? `<div class="note is-warn"><b>${esc(head)}</b>${bullets(missing.slice(0, 20))}</div>` : ""}
       <div class="table-wrap data-preview">${previewTable(r.preview)}</div>
       <div class="result-actions">
         <button type="button" class="btn-primary" id="useExtractedBtn">Use in Step 3</button>
@@ -2417,6 +2427,7 @@
   const source = () => $("#extractSource").value;
   S.codeOf = { trends: "", web: "" }; S.codeShown = "trends";
   function showSources() {   // web pages need helper API 53
+    $("#webSitemapBox").hidden = (S.api || 0) < 55;   // finding pages in a sitemap needs helper API 55
     const o = $("#extractSource").querySelector('option[value="web"]'), can = (S.api || 0) >= 53;
     o.disabled = !can; o.textContent = can ? "Web pages" : "Web pages (update the LASDA Helper first)";
     if (!can && source() === "web") { $("#extractSource").value = "trends"; showSource(); }
@@ -2425,7 +2436,7 @@
     const web = source() === "web", was = web ? "trends" : "web";
     if (S.codeShown === was) S.codeOf[was] = $("#trendCode").value;
     S.codeShown = source(); $("#trendCode").value = S.codeOf[source()] || "";
-    $("#trendsBox").hidden = web; $("#webBox").hidden = !web; $("#trendsHint").hidden = web; $("#webHint").hidden = !web || !!S.webNoticeClosed;
+    $("#trendsBox").hidden = web; $("#webBox").hidden = !web; $("#trendsHint").hidden = web; $("#webHint").hidden = !web || !!S.webNoticeClosed; $("#webSitemapBox").hidden = (S.api || 0) < 55;
     JOB_UI.extract.title = web ? "Reading the web pages" : "Getting the data from Google Trends";
     $("#trendRunBox").hidden = !$("#trendCode").value;
     if (S.extracted && (S.extracted.kind === "web") !== web) $("#extractCard").hidden = true;
@@ -2468,6 +2479,65 @@
     }
     countLinks();
   }
+  async function quickJob(path, body, note, busy) {   // a short job shown in one line, so the cards around it stay as they are
+    const { job_id } = await api(path, body), t0 = Date.now();
+    const d = await pollJob(job_id, (j) => {
+      const step = (j.steps || []).find((x) => x.status === "running");
+      setNote(note, `${busy}${step && step.detail ? ": " + step.detail : ""} · ${Math.round((Date.now() - t0) / 1000)} s`, "progress");
+    });
+    if (d.status !== "done") throw new Error(d.error || "Stopped.");
+    setNote(note, "");
+    return d.result;
+  }
+  function blockedCard(b, titled = true) {   // a site that does not allow automated reading: what the researcher can do instead
+    const link = (l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`;
+    return `<div class="note is-warn">${titled ? `<b>${esc(b.title)}</b>` : ""}<span style="display:block;margin:${titled ? 2 : 0}px 0 8px">${esc(b.problem.charAt(0).toUpperCase() + b.problem.slice(1))}.</span>
+      <b>What you can do instead</b><ol style="margin:4px 0 0 20px;padding:0">${b.steps.map((x) => `<li style="margin:3px 0">${esc(x.text)} ${x.links.map(link).join(" · ")}</li>`).join("")}</ol></div>`;
+  }
+  function offersBox(o) {   // data the site publishes itself, found on the first page
+    const items = [...(o.files || []).map((x) => ({ ...x, kind: "Data file", save: true })), ...(o.feeds || []).map((x) => ({ ...x, kind: "Data feed" })),
+      ...(o.api || []).map((x) => ({ ...x, kind: "About its data or API" }))];
+    if (!items.length) return "";
+    const terms = (o.terms || [])[0];
+    return `<div class="note" id="webOffers"><b>This site also offers data directly</b>
+      <span style="display:block;margin:2px 0 6px">Data a site publishes itself is often cleaner than data taken from its pages, and comes with clear terms. Check whether it has what you need.</span>
+      <ul style="margin:0 0 0 18px;padding:0">${items.map((x) => `<li style="margin:4px 0">${x.kind}: <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>${x.save ? ` <button type="button" class="btn-sm" data-save-url="${esc(x.url)}" style="margin-left:6px">Save to my folder</button>` : ""}</li>`).join("")}</ul>
+      ${terms ? `<span style="display:block;margin-top:6px">Its terms: <a href="${esc(terms.url)}" target="_blank" rel="noopener">${esc(terms.label)}</a></span>` : ""}
+      <div id="webSaveNote" role="status"></div></div>`;
+  }
+  async function saveOffered(btn) {
+    const folder = $("#extractFolder").value.trim();
+    btn.disabled = true;
+    try {
+      const r = await quickJob("/extract/web/save-file", { folder, url: btn.dataset.saveUrl }, $("#webSaveNote"), "Saving the file");
+      $("#webSaveNote").className = "note is-success";
+      $("#webSaveNote").innerHTML = `Saved <b>${esc(r.file)}</b> in your folder. <button type="button" class="btn-sm" id="webSavedUseBtn">Use in Step 3</button>`;
+      $("#webSavedUseBtn").onclick = () => useExtracted({ folder: r.folder, file: r.file });
+      extractFolderFiles();
+    } catch (e) { setNote($("#webSaveNote"), e.message, "error"); }
+    finally { btn.disabled = false; }
+  }
+  async function findSitemap() {
+    const folder = $("#extractFolder").value.trim(), site = $("#webSite").value.trim(), note = $("#webSitemapNote");
+    if (!folder) { alert("Choose the folder for the data first (2.2)."); $("#extractFolder").focus(); return; }
+    if (!site) { alert("Give the site's address, for example https://www.example.org"); $("#webSite").focus(); return; }
+    $("#webSitemapBtn").disabled = true;
+    try {
+      const r = await quickJob("/extract/web/sitemap", { folder, site, contains: $("#webContains").value.trim() }, note, "Reading the site's sitemap");
+      if (r.blocked) { note.className = ""; note.innerHTML = blockedCard(r.blocked); return; }
+      const which = r.contains.length ? ` containing ${r.contains.join(" or ")}` : "";
+      if (!r.links) {
+        setNote(note, r.sitemaps_read ? `The sitemap has no addresses${which}. Try other words, or leave the box empty.`
+          : "LASDA found no sitemap for this site. Type the links instead, or use a file of links.", "warn");
+        return;
+      }
+      await extractFolderFiles();
+      $("#webFile").value = r.file; await webColumns();
+      note.className = "note is-success";
+      note.innerHTML = `Found ${r.links.toLocaleString()} page address${r.links === 1 ? "" : "es"}${esc(which)}. Saved as <b>${esc(r.file)}</b> in your folder and used as your links above. The first ones:${bullets(r.examples.slice(0, 5))}`;
+    } catch (e) { setNote(note, e.message, "error"); }
+    finally { $("#webSitemapBtn").disabled = false; }
+  }
   async function tryWeb(fix, asIs) {
     const links = webAll(), words = $("#webWords").value.trim();
     if (!$("#extractFolder").value.trim()) { alert("Choose the folder for the data first (2.2)."); $("#extractFolder").focus(); return; }
@@ -2497,6 +2567,14 @@
       $("#webBrowserBtn").onclick = () => startJob("webbrowser", "/extract/web/browser", {});
       return;
     }
+    if (r.blocked) {   // the first site does not allow automated reading
+      $("#webtryCard").className = "status-card is-error";
+      $("#webtryTitle").textContent = "This site does not allow automated reading";
+      $("#webtryStage").textContent = r.blocked.site;
+      $("#webtryResult").innerHTML = blockedCard(r.blocked, false);
+      $("#webAllBtn").disabled = true; $("#webFixBox").hidden = true;
+      return;
+    }
     const t = r.try, rows = (t.sample || []).slice(0, 20).map((row) => row.map((v) => (v == null ? "" : v)));
     $("#webtryCard").className = "status-card " + (t.rows ? "is-success" : "is-error");
     $("#webtryTitle").textContent = t.rows ? "Check these rows" : "No rows found yet";
@@ -2504,6 +2582,7 @@
     const per = t.per_link.map((x) => `${x.link}: ${x.rows} row${x.rows === 1 ? "" : "s"}${x.pages > 1 ? ` from ${x.pages} pages` : ""}`);
     const failed = t.failed.map((f) => `${f.page}: ${f.reason}`);
     $("#webtryResult").innerHTML = (r.notes || []).map((n) => `<div class="note is-warn">${esc(n)}</div>`).join("") +
+      (r.blocked_sites || []).map(blockedCard).join("") + offersBox(r.offers || {}) +
       (failed.length ? `<div class="note is-warn"><b>Not read:</b>${bullets(failed)}</div>` : "") +
       (t.rows ? `<div class="table-wrap data-preview">${previewTable({ columns: t.columns, rows, n_rows: t.rows })}</div>` : "") +
       `<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Rows per link, and the code (you can change it)</summary>${bullets(per)}
@@ -2511,6 +2590,7 @@
         <div class="actions"><button type="button" class="btn-sm" id="webAsIsBtn">Try my changes</button><span class="hint" style="margin:0">Runs your code as it is on the first 3 links, without the model.</span></div></details>`;
     $("#webCodeEdit").addEventListener("input", () => { S.codeOf.web = $("#webCodeEdit").value; if (source() === "web") $("#trendCode").value = S.codeOf.web; });
     $("#webAsIsBtn").onclick = () => tryWeb("", true);
+    document.querySelectorAll("#webtryResult [data-save-url]").forEach((b) => { b.onclick = () => saveOffered(b); });
     S.codeOf.web = r.code; if (source() === "web") $("#trendCode").value = r.code;
     $("#webFixBox").hidden = false; $("#webFix").value = "";
     $("#webAllBtn").disabled = !t.rows;
@@ -4037,6 +4117,11 @@
   $("#prepRefined").addEventListener("input", () => fitBox($("#prepRefined")));   // an edit after approval: approve again
   $("#prepPlanStopBtn").onclick = () => S.prepPlanJob && api(`/jobs/${S.prepPlanJob}/stop`, {});
   $("#dataReady").addEventListener("change", () => { showDataUsed(); renderBriefs(); });
+  $("#webSitemapBtn").onclick = findSitemap;
+  $("#webSitemapBox").addEventListener("toggle", () => {   // the site of the first link typed, as a start
+    const first = webLinks()[0], m = first && first.match(/^https?:\/\/[^/?#]+/i);
+    if ($("#webSitemapBox").open && !$("#webSite").value && m) $("#webSite").value = m[0];
+  });
   $("#webHintClose").onclick = () => { S.webNoticeClosed = true; $("#webHint").hidden = true; $("#extractSource").focus(); };
   $("#ethicalUseClose").onclick = () => { $("#ethicalUse").hidden = true; $("#main").tabIndex = -1; $("#main").focus({ preventScroll: true }); };
   $("#applyBtn").onclick = applyAnalysis;

@@ -37,7 +37,7 @@ BLOCK_WORDS = re.compile(r"captcha|are you a robot|not a robot|verify (that )?yo
 # The markup of bot checks that run in the browser before a site shows anything (Cloudflare, AWS WAF, Imperva, PerimeterX,
 # DataDome): reading such a page in a browser would be getting around the check, so it counts as a block
 BLOCK_MARKUP = re.compile(r'id="challenge-(container|form|running)"|challenge-platform|cf[-_]chl|awswaf|aws-waf-token|_incapsula_|'
-                          r'px-captcha|perimeterx|captcha-delivery|datadome', re.I)
+                          r'px-captcha|perimeterx|captcha-delivery|datadome|challenges\.cloudflare\.com', re.I)
 SKIP = {"script", "style", "noscript", "svg", "iframe", "template", "link", "meta", "head", "path", "picture", "source"}
 CHROME = {"header", "footer", "nav", "aside"}   # the site's own menus: left out of the outline
 
@@ -335,6 +335,8 @@ def lasda_links(src, column=None):
     path = OUT / src
     t = pd.read_excel(path, dtype=object) if path.suffix.lower() in (".xlsx", ".xls", ".xlsm") else \
         pd.read_csv(path, dtype=object, sep=None, engine="python", encoding="utf-8-sig")
+    if (column is not None and column not in t.columns) or (len(t.columns) == 1 and ":" in str(t.columns[0])):
+        t = pd.read_csv(path, dtype=object, encoding="utf-8-sig")   # one column of addresses: their ':' and '/' are no separator
     if column is None:
         column = next((c for c in t.columns if t[c].astype(str).str.match(r"https?://").mean() > 0.5), t.columns[0])
     items = []
@@ -566,9 +568,177 @@ def lasda_probe(link, browser=False, limit=12000):
             tabs.append({"rows": int(t.shape[0]), "columns": [str(c) for c in t.columns][:15]})
         ld = page.jsonld()
         out.update(url=final, how=how, read_with=how.split()[-1], read_at=when, empty=looks_empty(html), title=text(page.soup.title),
+                   offers=offers(html, final),
                    text_chars=len(page.text()), tables=tabs, jsonld=json.dumps(ld, default=str)[:3000] if ld else "",
                    outline=outline(html, limit))
     finally:
         _close_browser()
     (HERE / "probe.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     return out
+
+
+# ---------- data a site offers directly, its sitemap, saving a data file ----------
+
+DATA_FILES = (".csv", ".tsv", ".xlsx", ".xls", ".json", ".geojson", ".parquet", ".zip", ".sav", ".dta", ".rds")
+_DATA_WORDS = re.compile(r"\b(api|apis|developers?|open[- ]?data|data ?sets?|data ?downloads?|download (?:the )?data|bulk data|"
+                         r"data export|export data|data feeds?|data portal)\b", re.I)
+_DATA_SEGMENT = re.compile(r"^(api|apis|developers?|open-?data|datasets?|data-?downloads?|bulk-?data|data)$", re.I)
+_FILE_IN = re.compile(r"\.(" + "|".join(x.lstrip(".") for x in DATA_FILES) + r")(?:$|[&#?;])", re.I)
+_CONTACT = re.compile(r"\b(contact(?: us)?|permissions?|licens(?:e|ing)|terms of (?:use|service)|data requests?)\b", re.I)
+
+
+def _same_site(a, b):
+    """The same site, subdomains included (developer.example.com belongs to www.example.com)."""
+    host = lambda u: urllib.parse.urlsplit(u).netloc.lower().split(":")[0]  # noqa: E731
+    root = lambda h: ".".join(h.split(".")[-3:] if len(h.split(".")[-1]) == 2 and len(h.split(".")) > 2 else h.split(".")[-2:])  # noqa: E731
+    return root(host(a)) == root(host(b))
+
+
+def _file_name(url):
+    """The file's own name: the last part of the address, or the file named in its query (/file?uri=.../tables.xlsx)."""
+    parts = urllib.parse.urlsplit(url)
+    last = urllib.parse.unquote(parts.path.rsplit("/", 1)[-1])
+    if last.lower().endswith(DATA_FILES):
+        return last
+    m = re.search(r"([^/=&?]+\.(?:" + "|".join(x.lstrip(".") for x in DATA_FILES) + r"))(?:$|[&#?;])", urllib.parse.unquote(parts.query), re.I)
+    return m.group(1) if m else last
+
+
+def offers(html, url):
+    """What a page shows of the data its site offers directly (found in a page LASDA already read, no request): data files to
+    download, data feeds (RSS, Atom, JSON), pages about its API or open data, and its terms or contact page. Data a site
+    publishes itself is usually cleaner than data taken from its pages, and comes with clear terms."""
+    soup = _soup(html)
+    found = {"files": [], "feeds": [], "api": [], "terms": []}
+    seen = set()
+
+    def add(kind, href, label):
+        u = urllib.parse.urljoin(url, href.strip())
+        if not re.match(r"https?://", u, re.I) or u in seen:
+            return
+        seen.add(u)
+        found[kind].append({"url": u, "label": re.sub(r"\s+", " ", label or "").strip()[:80] or u})
+    for el in soup.select("link[rel][href]"):
+        rel, kind = " ".join(el.get("rel") or []).lower(), (el.get("type") or "").lower()
+        if "alternate" in rel and any(t in kind for t in ("rss", "atom", "json")):
+            add("feeds", el["href"], el.get("title") or kind.split("/")[-1].replace("+xml", "").upper() + " feed")
+    here = url.split("#")[0]
+    for a in soup.select("a[href]"):
+        href, label = a["href"], text(a) or a.get("title") or ""
+        u = urllib.parse.urljoin(url, href)
+        if u.split("#")[0] == here:   # a jump within this page
+            continue
+        parts = urllib.parse.urlsplit(u)
+        path, segs = parts.path.lower(), [x for x in parts.path.lower().split("/") if x]
+        if path.endswith(DATA_FILES) or _FILE_IN.search(parts.query):   # also /file?uri=...xlsx
+            name = _file_name(u)
+            add("files", href, name if not label or label.lower() in name.lower() else f"{name} · {label}")
+        elif not _same_site(u, url):
+            continue
+        elif _DATA_WORDS.search(label) or (segs and (_DATA_SEGMENT.match(segs[0]) and len(segs) <= 2 or _DATA_SEGMENT.match(segs[-1]))):
+            add("api", href, label)
+        elif _CONTACT.search(label):
+            add("terms", href, label)
+    return {k: v[:8] for k, v in found.items()}
+
+
+def _raw(url):
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return r.status, r.read(MAX_BYTES * 5), r.headers.get("Content-Type", "")
+    except urllib.error.HTTPError as e:
+        return e.code, b"", ""
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise PageFailed(f"no connection to the site ({getattr(e, 'reason', e)})")
+
+
+def _polite(url):
+    """One request with LASDA's rules: robots.txt, the pause between requests to one site, a block is left alone."""
+    rp = _robots(url)
+    if not rp.can_fetch(AGENT, url):
+        raise Refused("the site's robots.txt asks automated readers not to open this address")
+    _wait(url, rp)
+    try:
+        status, body, kind = _raw(url)
+    finally:
+        _LAST[_site(url)] = time.time()
+    if status in (401, 407):
+        raise Refused("it needs a login; LASDA reads only public pages")
+    if status in (403, 429, 451):
+        raise Blocked(f"the site blocks automated reading (it answered {status}); LASDA leaves it alone")
+    if status >= 400:
+        raise PageFailed(f"not found or not available ({status})")
+    head = body[:300_000].decode("utf-8", "replace")
+    if re.match(r"\s*(<!doctype html|<html)", head, re.I) and (BLOCK_MARKUP.search(head) or BLOCK_WORDS.search(visible_text(head)[:2500])):
+        raise Blocked("the site blocks automated reading (it answered with a robot check); LASDA leaves it alone")
+    return body, kind
+
+
+def lasda_sitemap(site, contains="", name="web_links"):
+    """Every page address the site lists in its sitemap: the sitemaps its robots.txt names, else /sitemap.xml (and
+    /sitemap_index.xml). A sitemap of sitemaps is followed. contains: keep only the addresses with this text (e.g. /hotel/;
+    several, separated by commas: any of them). Saves <name>.csv (one column: link) in the folder, also while it runs, so
+    stopping keeps what was found, and sitemap.json (how many, from which sitemaps)."""
+    import gzip
+    site = site.strip()
+    base = _site(site if re.match(r"https?://", site, re.I) else "https://" + site.lstrip("/"))
+    rp = _robots(base)
+    named = list(rp.site_maps() or [])
+    todo = list(named) or [base + "/sitemap.xml", base + "/sitemap_index.xml"]
+    wanted = [w.strip().lower() for w in str(contains or "").split(",") if w.strip()]
+    seen, links, kept, problems, read = set(), [], set(), [], 0
+    out = OUT / f"{name}.csv"
+
+    def save():
+        with open(out, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["link"])
+            w.writerows([x] for x in links)
+    while todo:
+        u = todo.pop(0)
+        if u in seen:
+            continue
+        seen.add(u)
+        try:
+            body, kind = _polite(u)
+        except (Blocked, Refused, PageFailed) as e:
+            problems.append(f"{u}: {e}")
+            if isinstance(e, Blocked):
+                break
+            continue
+        if body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+        xml = body.decode("utf-8", "replace")
+        read += 1
+        locs = [x.replace("&amp;", "&") for x in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</loc>", xml, re.S | re.I)]
+        if re.search(r"<sitemapindex", xml[:3000], re.I):
+            todo += [x for x in locs if x not in seen]
+        else:
+            for x in locs:
+                if x not in kept and (not wanted or any(w in x.lower() for w in wanted)):
+                    kept.add(x)
+                    links.append(x)
+            save()
+        print(f"LASDA_PROGRESS {read} {read + len(todo)} {len(links)}", flush=True)
+        print(f"  {u}: {len(locs)} addresses; {len(links)} kept so far", flush=True)
+    save()
+    summary = {"site": base, "sitemaps_named": named, "sitemaps_read": read, "links": len(links), "contains": wanted,
+               "file": out.name, "examples": links[:8], "problems": problems[:20]}
+    (HERE / "sitemap.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    return summary
+
+
+def lasda_save_file(url):
+    """Save a data file the site offers (CSV, Excel, JSON, ...) into the folder, with LASDA's rules. Returns its name."""
+    body, kind = _polite(url)
+    name = re.sub(r"[^\w.\-]+", "_", _file_name(url)) or "data"
+    if "." not in name:
+        name += ".json" if "json" in kind else ".csv" if "csv" in kind else ".dat"
+    target, n = OUT / name, 1
+    while target.exists():
+        n += 1
+        target = OUT / f"{Path(name).stem}_{n}{Path(name).suffix}"
+    target.write_bytes(body)
+    (HERE / "saved_file.json").write_text(json.dumps({"url": url, "file": target.name, "bytes": len(body)}), encoding="utf-8")
+    return target.name

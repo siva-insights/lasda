@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import urllib.parse
 from datetime import date
 from pathlib import Path
 
@@ -295,6 +296,43 @@ def _probe(job, work, link, browser, limit):
         raise RuntimeError("LASDA could not open the first page.\n" + "\n".join(log.splitlines()[-8:]))
 
 
+def _host(link):
+    return urllib.parse.urlsplit(link).netloc.lower().removeprefix("www.")
+
+
+def blocked_help(link, problem, kind="Blocked"):
+    """What a researcher can do when a site does not allow automated reading: its own data, asking it, other sources. Links
+    only (the researcher opens them); LASDA makes no request for this."""
+    host = _host(link)
+    q = urllib.parse.quote_plus
+    robots = kind == "Refused" and "robots.txt" in problem
+    return {"site": host, "link": link, "problem": problem, "robots": robots,
+            "title": f"{host} does not allow automated reading" + (" of these pages" if robots else ""),
+            "steps": [
+                {"text": "Use the data the site publishes itself: many sites offer an API (a way to ask for data directly) or a "
+                         "download, often with clear terms for research.",
+                 "links": [{"label": f"Search for {host} API", "url": f"https://duckduckgo.com/?q={q(host + ' API')}"},
+                           {"label": f"Search for {host} data download", "url": f"https://duckduckgo.com/?q={q(host + ' data download')}"}]},
+                {"text": "Ask the site: researchers can often get access or a data export on request. Its terms of use usually say whom to ask.",
+                 "links": [{"label": "The site's home page", "url": f"https://{host}/"}]},
+                {"text": "Look for the same data elsewhere: published datasets, or another site that allows reading.",
+                 "links": [{"label": "Google Dataset Search", "url": f"https://datasetsearch.research.google.com/search?query={q(host.split('.')[0])}"}]},
+            ] + ([{"text": "Read the site's rules for automated readers.", "links": [{"label": "robots.txt", "url": f"https://{host}/robots.txt"}]}]
+                 if robots else [])}
+
+
+def _blocked_sites(failed):
+    """The sites in a list of pages not read that did not allow automated reading (one card per site)."""
+    out = {}
+    for f in failed or []:
+        reason = str(f.get("reason", ""))
+        if "blocks automated reading" in reason or "robots.txt" in reason or "needs a login" in reason:
+            link = f.get("page") or f.get("link") or ""
+            if _host(link) and _host(link) not in out:
+                out[_host(link)] = blocked_help(link, reason, "Refused" if "robots.txt" in reason or "login" in reason else "Blocked")
+    return list(out.values())
+
+
 def _error(log):
     """The error for the code model and the researcher: the lines of the script where it stopped, and the error itself
     (not the inside of the libraries it went through)."""
@@ -339,6 +377,8 @@ def try_on_first(job, cfg, folder, name, links, file, column, words, pages, brow
     notes = []
     if probe.get("problem"):
         job.step("look", "failed")
+        if probe.get("kind") in ("Blocked", "Refused"):   # the site said no: what the researcher can do instead
+            return {"name": name, "blocked": blocked_help(links[0], probe["problem"], probe["kind"]), "n_links": len(links)}
         raise RuntimeError(f"LASDA cannot read the first page ({links[0][:150]}): {probe['problem']}.")
     if probe.get("read_with") == "browser" and not browser:   # read in the browser in an earlier try: it needs it
         browser = True
@@ -442,7 +482,8 @@ def try_on_first(job, cfg, folder, name, links, file, column, words, pages, brow
     if result.get("empty"):
         notes.append("Some pages looked almost empty: they may fill in their content later. Choose \"In LASDA's browser\" in 2.4.")
     return {"name": name, "code": script, "browser": browser, "try": result, "notes": notes, "n_links": len(links),
-            "sites": sites(links), "title": probe.get("title") or ""}
+            "sites": sites(links), "title": probe.get("title") or "", "offers": probe.get("offers") or {},
+            "blocked_sites": _blocked_sites(result.get("failed"))}
 
 
 def _try_as_is(job, folder, name, links, code, browser):
@@ -507,4 +548,59 @@ def run(job, folder, name, text):
     failed = work.parent / f"{name}_failed.csv"
     return {"kind": "web", "folder": str(work.parent), "data": str(data), "script": str(work / "extract_web.py"), "name": name,
             "file": data.name, "preview": _csv_preview(data), "failed": s["failed"][:200], "n_failed": len(s["failed"]),
-            "failed_file": str(failed) if failed.exists() else "", "links": s["links"], "empty": s.get("empty", [])[:20]}
+            "failed_file": str(failed) if failed.exists() else "", "links": s["links"], "empty": s.get("empty", [])[:20],
+            "blocked_sites": _blocked_sites(s["failed"])}
+
+
+# ---------- 2.3 Find the pages from a sitemap; save a data file the site offers ----------
+
+def _lib_job(job, folder, script, step, label):
+    """Run a small script with LASDA's web library in <folder>/web_links_lasda (its output goes into the folder)."""
+    work = folder_ok(folder) / "web_links_lasda"
+    work.mkdir(exist_ok=True)
+    shutil.copy2(LIBRARY, work / "lasda_web.py")
+    (work / "find.py").write_text(f"from pathlib import Path\n{LOADER}\n{script}\n", encoding="utf-8")
+    job.define_steps([(step, label)])
+    job.step(step, "running")
+
+    def progress(line):
+        _, done, total, kept = line.split()
+        job.step(step, detail=f"{done} of {total} sitemap files read · {int(kept):,} addresses")
+    code, log = run_streamed(job, [analysis_python(), "-I", "find.py"], cwd=work, env=_env(), prefix="  │ ", on_line=progress,
+                             timeout=None)
+    return work, code, log
+
+
+def find_pages(job, folder, site, contains=""):
+    """2.3: the page addresses in a site's sitemap (with LASDA's rules), saved as a file of links in the folder."""
+    site = (site or "").strip()
+    if not site:
+        raise RuntimeError("Give the site's address, for example https://www.example.org")
+    name = "links_" + re.sub(r"[^\w]+", "_", _host(site if "//" in site else "https://" + site)).strip("_") + "_" + date.today().isoformat()
+    work, code, log = _lib_job(job, folder, f"lasda_sitemap({json.dumps(site)}, contains={json.dumps(contains or '')}, name={json.dumps(name)})",
+                               "find", "Reading the site's sitemap")
+    try:
+        s = json.loads((work / "sitemap.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        job.step("find", "failed")
+        raise RuntimeError("The sitemap could not be read.\n" + "\n".join(log.splitlines()[-6:]))
+    job.step("find", "done", f"{s['links']:,} addresses")
+    stop = next((p for p in s.get("problems") or [] if "blocks automated reading" in p or "robots.txt" in p), "")
+    if stop and not s["links"]:
+        s["blocked"] = blocked_help(s["site"], stop.split(": ", 1)[-1], "Blocked" if "blocks" in stop else "Refused")
+    return s
+
+
+def save_file(job, folder, url):
+    """A data file the site offers, saved into the folder (with LASDA's rules)."""
+    if not re.match(r"https?://", url or "", re.I):
+        raise RuntimeError("This is not a web address.")
+    work, code, log = _lib_job(job, folder, f"lasda_save_file({json.dumps(url)})", "save", "Saving the file")
+    try:
+        got = json.loads((work / "saved_file.json").read_text(encoding="utf-8"))
+        (work / "saved_file.json").unlink()
+    except (OSError, ValueError):
+        job.step("save", "failed")
+        raise RuntimeError("The file could not be saved: " + (_error(log).splitlines() or [""])[-1])
+    job.step("save", "done", got["file"])
+    return {"file": got["file"], "folder": str(folder_ok(folder)), "bytes": got["bytes"]}

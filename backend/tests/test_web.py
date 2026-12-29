@@ -37,7 +37,34 @@ class Site(BaseHTTPRequestHandler):
         Site.seen.append((self.path, self.headers.get("User-Agent")))
         path, _, query = self.path.partition("?")
         if path == "/robots.txt":
-            return self._send(200, "User-agent: *\nDisallow: /private\n", "text/plain")
+            host = self.headers.get("Host")
+            return self._send(200, f"User-agent: *\nDisallow: /private\nSitemap: http://{host}/sm/index.xml\n", "text/plain")
+        if path.startswith("/sm/"):   # a sitemap of sitemaps, one of them gzipped
+            host = f"http://{self.headers.get('Host')}"
+            urls = lambda xs: '<?xml version="1.0"?><urlset>' + "".join(f"<url><loc>{host}{x}</loc></url>" for x in xs) + "</urlset>"  # noqa: E731
+            if path == "/sm/index.xml":
+                return self._send(200, f'<?xml version="1.0"?><sitemapindex><sitemap><loc>{host}/sm/a.xml</loc></sitemap>'
+                                       f'<sitemap><loc>{host}/sm/b.xml.gz</loc></sitemap></sitemapindex>', "application/xml")
+            if path == "/sm/a.xml":
+                return self._send(200, urls(["/hotel?page=1&amp;lang=en", "/hotel?page=2", "/about"]), "application/xml")
+            if path == "/sm/b.xml.gz":
+                import gzip
+                raw = gzip.compress(urls(["/hotel?page=3", "/table"]).encode())
+                self.send_response(200)
+                self.send_header("Content-Type", "application/gzip")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                return self.wfile.write(raw)
+        if path == "/data":   # a page that shows the data its site offers
+            return self._send(200, '<html><head><link rel="alternate" type="application/rss+xml" title="News" href="/feed.xml"></head><body>'
+                                   '<a href="/files/prices.csv">Prices (CSV)</a> <a href="/developers">Developer API</a> <a href="#top">Top</a>'
+                                   '<a href="/file?uri=/stats/tables2025.xlsx">xlsx (1.2 MB)</a> <a href="/data/hotels/list">More hotels</a>'
+                                   '<a href="https://other.org/x.xlsx">Their file</a> <a href="https://other.org/api">Not this site</a>'
+                                   f'<a href="/terms">Terms of use</a> <a href="/hotel">Hotels</a><p>{FILLER}</p></body></html>')
+        if path == "/file":
+            return self._send(200, "a,b\n1,2\n", "application/octet-stream")
+        if path == "/files/prices.csv":
+            return self._send(200, "item,price\ntea,2.5\n", "text/csv")
         if path == "/hotel":
             n = int(query.split("=")[1]) if query else 1
             return self._send(200, review_page(n))
@@ -218,3 +245,44 @@ def test_script_compose_and_checks(tmp_path):
     with pytest.raises(RuntimeError, match="requests"):   # the model's code may not go online by itself ...
         web.run(None, tmp_path, "web_x", s.replace("return [", "import requests\n    return ["))
     web.run.__globals__["folder_ok"](tmp_path)   # ... while your own words in the comments may say anything
+
+
+def test_a_sitemap_gives_the_links(lib, site, tmp_path):
+    """2.3 Find pages from the site's sitemap: the sitemaps robots.txt names, a sitemap of sitemaps, a gzipped one."""
+    got = lib["lasda_sitemap"](site, contains="/hotel", name="links")
+    assert got["links"] == 3 and got["sitemaps_read"] == 3 and got["sitemaps_named"] == [f"{site}/sm/index.xml"]
+    lines = (tmp_path / "links.csv").read_text(encoding="utf-8").splitlines()
+    assert lines == ["link", f"{site}/hotel?page=1&lang=en", f"{site}/hotel?page=2", f"{site}/hotel?page=3"]
+    assert lib["lasda_sitemap"](site, name="all")["links"] == 5
+    assert all(ua.startswith("LASDA-research") for _, ua in Site.seen)
+    assert lib["lasda_links"]("links.csv", column="link")[0]["link"] == f"{site}/hotel?page=1&lang=en"
+
+
+def test_the_data_a_site_offers_and_saving_a_file(lib, site, tmp_path):
+    html, final, _, _ = lib["get"](f"{site}/data")
+    o = lib["offers"](html, final)
+    assert [x["url"] for x in o["files"]] == [f"{site}/files/prices.csv", f"{site}/file?uri=/stats/tables2025.xlsx", "https://other.org/x.xlsx"]
+    assert [x["label"] for x in o["files"]] == ["prices.csv · Prices (CSV)", "tables2025.xlsx · xlsx (1.2 MB)", "x.xlsx · Their file"]
+    assert o["feeds"] == [{"url": f"{site}/feed.xml", "label": "News"}] and [x["label"] for x in o["api"]] == ["Developer API"]
+    assert [x["label"] for x in o["terms"]] == ["Terms of use"]
+    assert lib["lasda_probe"](f"{site}/data")["offers"]["files"][0]["label"] == "prices.csv · Prices (CSV)"
+    name = lib["lasda_save_file"](f"{site}/files/prices.csv")
+    assert name == "prices.csv" and (tmp_path / "prices.csv").read_text() == "item,price\ntea,2.5\n"
+    assert lib["lasda_save_file"](f"{site}/files/prices.csv") == "prices_2.csv"          # never over a file of the researcher
+    assert lib["lasda_save_file"](f"{site}/file?uri=/stats/tables2025.xlsx") == "tables2025.xlsx"   # its own name, not "file"
+    with pytest.raises(lib["Refused"]):
+        lib["lasda_save_file"](f"{site}/private/data.csv")
+    with pytest.raises(lib["Blocked"]):
+        lib["lasda_save_file"](f"{site}/blocked")
+
+
+def test_a_blocked_site_gets_what_to_do_instead():
+    h = web.blocked_help("https://www.booking.com/hotel/x.html", "the site blocks automated reading (it answered 403)")
+    assert h["site"] == "booking.com" and h["title"] == "booking.com does not allow automated reading" and not h["robots"]
+    assert [len(x["links"]) for x in h["steps"]] == [2, 1, 1] and "API" in h["steps"][0]["text"]
+    r = web.blocked_help("https://example.org/p", "the site's robots.txt asks automated readers not to open this page", "Refused")
+    assert r["robots"] and r["steps"][-1]["links"][0]["url"] == "https://example.org/robots.txt"
+    failed = [{"page": "https://a.org/1", "reason": "the site blocks automated reading (it answered 429)"},
+              {"page": "https://a.org/2", "reason": "the site blocks automated reading (it answered 429)"},
+              {"page": "https://b.org/1", "reason": "the page was not found (404)"}]
+    assert [x["site"] for x in web._blocked_sites(failed)] == ["a.org"]
