@@ -174,13 +174,27 @@ def _candidates(conn, keyword, category):
     return found
 
 
+def _options(found, keyword, category):
+    """The topics offered to choose from: those named like the keyword first (Apple, of any kind), then those of the
+    category's kind, best fit first; topics with another name and another kind (an author found by "apple organisation")
+    are left out."""
+    cat = str(category).strip()
+    def fit(i, s):
+        named = same_name(keyword, s.get("title", ""))
+        kind = closeness(cat, s.get("type", "")) if cat != "*" else 0
+        return (named, kind, -i)
+    ranked = sorted(((fit(i, s), s) for i, s in enumerate(found)), key=lambda x: x[0], reverse=True)
+    keep = [s for (named, kind, _), s in ranked if named or kind >= 2] or [s for _, s in ranked]
+    return [{"mid": s["mid"], "title": s.get("title", keyword), "type": s.get("type", "")} for s in keep[:12]]
+
+
 def _match(conn, keyword, category):
     """Google's topic for a keyword of a category: the closest kind first, then the next most closely related; with no
     category, the exact words. Returns what to search and how it was found."""
     if str(category).strip().lower() in EXACT:
         return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "", "how": "exact words", "options": []}
     found = _candidates(conn, keyword, category)
-    options = [{"mid": s["mid"], "title": s.get("title", keyword), "type": s.get("type", "")} for s in found[:12]]
+    options = _options(found, keyword, category)
     if not found:
         return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "",
                 "how": "no Google topic found: the exact words", "options": []}

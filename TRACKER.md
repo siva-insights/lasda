@@ -864,3 +864,6 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Page: example without bitcoin; file help (column A keywords, column B categories) + 'Download a sample file'; columns A/B
   picked by default. Live: Apple -> Apple, Technology company (via 'apple company'); Nokia -> Telecommunications company;
   flu -> Influenza-like illness, Illness; 3 x 48 months in one request.
+- Options: _options lists the keyword's own topics first (same name, any kind), then the category's kind; other names of
+  other kinds are left out (apple | organisation listed authors and OpenAI before Apple). No model polishes the input: the
+  category is matched by rules (singular, dictionary incl. British spellings, near spelling for Google's types).

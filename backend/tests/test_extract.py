@@ -434,7 +434,7 @@ def test_a_common_word_is_looked_up_again_with_its_category(lib):
                    [{"mid": "/m/0k8z", "title": "Apple", "type": "Technology company"}]
     got = space["_match"](D(), "apple", "company")   # no company yet: the category's dictionary words, until one is found
     assert C.asked == ["apple", "apple company", "apple corporation"] and got["topic_id"] == "/m/0k8z"
-    assert [o["type"] for o in got["options"]] == ["Fruit", "Technology company"]     # every topic found, to choose from
+    assert [o["type"] for o in got["options"]] == ["Technology company", "Fruit"]     # every topic of its name, best fit first
     C.asked.clear()
     class E(C):
         def suggestions(self, term):
@@ -445,3 +445,14 @@ def test_a_common_word_is_looked_up_again_with_its_category(lib):
     assert C.asked == ["apple", "apple company", "apple corporation", "apple business", "apple firm", "apple manufacturer",
                        "apple brand"] and got["topic_id"] == "/m/9"
     assert len(got["options"]) == 2                                                  # the researcher can still choose
+
+
+def test_the_options_put_the_keywords_own_topics_first(lib):
+    """Siva (29 Dec 2026): "apple | organisation" listed authors and other companies before Apple itself."""
+    space, _ = lib
+    found = [{"mid": "/a", "title": "Amelia Thorne", "type": "Author"}, {"mid": "/o", "title": "OpenAI", "type": "Artificial intelligence company"},
+             {"mid": "/u", "title": "UNICEF", "type": "Organization"}, {"mid": "/k", "title": "Apple", "type": "Technology company"},
+             {"mid": "/f", "title": "Apple", "type": "Fruit"}]
+    opts = space["_options"](found, "apple", "organisation")
+    assert [o["mid"] for o in opts] == ["/k", "/f", "/u"]          # Apple's own topics, then the category's kind; no author, no OpenAI
+    assert space["_group"]("organisation") == "organization" and space["_group"]("companies") == "company"
