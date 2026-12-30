@@ -62,6 +62,7 @@ def _thread_error(args):
 
 threading.excepthook = _thread_error
 LAST_ACTION = [0.0]   # when the page last asked the helper to do something (an update waits while the page is in use)
+STARTED = time.time()   # just opened: the window shows an update first, so the researcher can choose; no silent install yet
 
 
 @app.middleware("http")
@@ -1484,7 +1485,11 @@ def _on_start():
 def _busy_or_in_use():
     """For the automatic update: a running job, or the page used in the last 10 minutes (an update restarts the helper,
     and a click during the restart would find no helper). "Update the helper now" does not wait for this."""
-    return busy_jobs() or (["page in use"] if time.time() - LAST_ACTION[0] < 600 else [])
+    if busy_jobs():
+        return busy_jobs()
+    if time.time() - STARTED < 600:
+        return ["just opened: the update is offered in the window"]
+    return ["page in use"] if time.time() - LAST_ACTION[0] < 600 else []
 
 
 LASDA_WEB = "https://siva-insights.github.io/lasda/"

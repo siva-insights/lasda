@@ -29,6 +29,9 @@
     .build { font-size: var(--text-xs); color: var(--text-3); font-weight: 500; }
     .update { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--text-3); }
     .update .ok { color: var(--success); font-weight: 550; }
+    .update-prompt { display: flex; align-items: center; gap: 14px; border: 1px solid #b9cbf5; background: #eef3ff; }
+    .update-prompt[hidden] { display: none; }
+    .update-prompt .prompt-actions { display: flex; gap: 8px; flex: none; }
     main { padding: 16px 18px 24px; display: grid; gap: 14px; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04); }
     .card-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--border); font-weight: 650; }
@@ -84,6 +87,13 @@
   </header>
 
   <main>
+    <section class="card update-prompt" id="updatePrompt" role="alert" hidden>
+      <div class="grow">
+        <div class="name">A new version of LASDA Helper is available<span id="updateWhich"></span></div>
+        <div class="detail">It has the latest fixes and features. Updating takes about a minute: LASDA Helper closes and opens again by itself.</div>
+      </div>
+      <div class="prompt-actions"><button class="primary" id="doUpdate2">Update now</button><button class="ghost" id="laterUpdate">Later</button></div>
+    </section>
     <section class="card hero">
       <span class="pulse" aria-hidden="true"></span>
       <div>
@@ -140,8 +150,11 @@
   const KINDS = { run: "Analysis", plan: "Drafting the plan", python_setup: "Installing LASDA's Python", model_pull: "Downloading a model", r_packages: "Installing R packages" };
   let state = null;
 
+  let updateLater = false;   // "Later": the banner stays away for this session (the header button stays)
   function updateControl(u) {
     const el = $("#update");
+    $("#updatePrompt").hidden = !(u.status === "update_available" && !updateLater);
+    $("#updateWhich").textContent = u.latest ? ` (${u.latest})` : "";
     const pct = u.progress != null ? ` ${Math.round(u.progress * 100)}%` : "";
     if (u.status === "update_available") el.innerHTML = `<button class="primary" id="doUpdate">Update available${u.latest ? " (" + esc(u.latest) + ")" : ""}</button>`;
     else if (u.status === "downloading") el.textContent = "Downloading update…" + pct;
@@ -209,7 +222,7 @@
   async function refresh() { try { render(await api("/helper/state")); } catch (e) { /* the server is starting */ } }
 
   document.addEventListener("click", async (e) => {
-    const t = e.target.closest("[data-url],[data-act],[data-pull],[data-del],#doUpdate,#recheck,#manualUpdate,#installBtn");
+    const t = e.target.closest("[data-url],[data-act],[data-pull],[data-del],#doUpdate,#doUpdate2,#laterUpdate,#recheck,#manualUpdate,#installBtn");
     if (!t) return;
     e.preventDefault();
     try {
@@ -219,7 +232,8 @@
       else if (t.dataset.act === "rpk") await api("/setup/r-packages", {});
       else if (t.dataset.pull) await api("/ollama/pull", { model: t.dataset.pull });
       else if (t.dataset.del) { if (confirm(`Delete ${t.dataset.del} from this computer?`)) await api("/ollama/delete", { model: t.dataset.del }); }
-      else if (t.id === "doUpdate") await api("/update/install", {});
+      else if (t.id === "doUpdate" || t.id === "doUpdate2") await api("/update/install", {});
+      else if (t.id === "laterUpdate") { updateLater = true; $("#updatePrompt").hidden = true; }
       else if (t.id === "recheck") await api("/update/check", {});
       else if (t.id === "manualUpdate") await api("/helper/open-url", { url: "https://github.com/siva-insights/lasda/releases/latest" });
       else if (t.id === "installBtn") { const m = $("#newModel").value.trim(); if (m) { await api("/ollama/pull", { model: m }); $("#newModel").value = ""; } }

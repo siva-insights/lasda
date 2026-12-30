@@ -879,3 +879,7 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Siva: the app said "up to date" when reopened, so the helper had already been on build-97: more likely it quit (closing
   its window quits it) than updated. Added ~/.lasda/logs/helper.log (_log: started + build, every quit reason, unexpected
   errors in requests and threads; kept under 512 KB). Asked Siva whether closing the window should hide it instead.
+- Siva: "closing the app should quit; when opening the app it should look for updates and promptly show if updates are
+  available". Kept quit on close. The window shows a banner (A new version is available (build-N) · Update now · Later) as
+  soon as the start-up check finds one; no silent automatic install in the first 10 minutes after opening (STARTED), so the
+  researcher chooses; later, automatic updates still wait for 10 idle minutes.
