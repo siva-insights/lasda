@@ -849,3 +849,8 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Known, model-side: qwen2.5-coder:7b sometimes returns only the changed steps when asked for the whole section (lost views).
 - Not done: exact OLS by sufficient statistics in DuckDB (would cut the 12 GB Ask regression); large Stata/SPSS/Excel files.
 
+
+## Google Trends: common words found again (2026-12-29, Siva: "apple | company says google's match: the exact words")
+- Google's topic search returns no topics for some single common words when a program asks (apple, amazon; nokia, tesla fine).
+  _match now asks once more with the category added ("apple company") before falling back to the exact words. Live: Apple,
+  Technology company. Test: test_a_common_word_is_looked_up_again_with_its_category.

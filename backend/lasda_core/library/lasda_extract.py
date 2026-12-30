@@ -154,6 +154,11 @@ def _match(conn, keyword, category):
     if str(category).strip().lower() in EXACT:
         return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "", "how": "exact words", "options": []}
     found = [s for s in (conn.suggestions(keyword) or []) if s.get("mid")]
+    if not found and str(category).strip() != "*":
+        # Google's topic search gives nothing for some single, very common words ("apple", "amazon") when asked by a
+        # program; with the category added ("apple company") it finds them. One more request, at LASDA's usual pace.
+        time.sleep(random.uniform(2, 4))
+        found = [s for s in (conn.suggestions(f"{keyword} {category}".strip()) or []) if s.get("mid")]
     options = [{"mid": s["mid"], "title": s.get("title", keyword), "type": s.get("type", "")} for s in found[:8]]
     if not found:
         return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "",

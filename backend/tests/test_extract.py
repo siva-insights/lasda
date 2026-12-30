@@ -409,3 +409,18 @@ def test_months_start_at_the_start_and_a_keyword_called_date(lib):
     assert pd.read_csv(out / "y.csv")["date"].tolist() == ["2022-01-01"]
     space["lasda_trends"](["date"], start="2022-01-01", end="2025-12-31", pace=(0, 0), name="w")   # as Google gives it: weeks
     assert pd.read_csv(out / "w.csv")["date"].iloc[0] == "2021-12-26"
+
+
+def test_a_common_word_is_looked_up_again_with_its_category(lib):
+    """Siva (29 Dec 2026): "apple | company" came back as the exact words. Google's topic search gives no topics for some
+    single common words when a program asks ("apple", "amazon"), but finds them with the category added."""
+    space, _ = lib
+    class C:
+        asked = []
+        def suggestions(self, term):
+            C.asked.append(term)
+            return [] if term == "apple" else [{"mid": "/m/0k8z", "title": "Apple", "type": "Technology company"},
+                                               {"mid": "/m/014j1m", "title": "Apple", "type": "Fruit"}]
+    got = space["_match"](C(), "apple", "company")
+    assert C.asked == ["apple", "apple company"] and got["topic_id"] == "/m/0k8z" and got["how"] == "matches the category"
+    assert len(got["options"]) == 2                                                  # the researcher can still choose
