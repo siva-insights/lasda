@@ -867,3 +867,15 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Options: _options lists the keyword's own topics first (same name, any kind), then the category's kind; other names of
   other kinds are left out (apple | organisation listed authors and OpenAI before Apple). No model polishes the input: the
   category is matched by rules (singular, dictionary incl. British spellings, near spelling for Google's types).
+
+## "Cannot reach the LASDA Helper" during work (2026-12-30, Siva: "this error happened when i tried to run a extraction; LASDA app was on and running")
+- Cause: the automatic update installs when no job runs, which includes the gap between two clicks; the helper restarts
+  (Siva's restarted at 11:44:30) and the next request finds no helper. Also: an unexpected error (500) had no CORS headers,
+  so the browser hid it and the page could only say "Cannot reach".
+- Fixes: automatic updates wait until the page has sent no POST for 10 minutes (_busy_or_in_use; "Update now" unchanged);
+  the page retries a failed request for up to a minute when the helper was connected, with "The LASDA Helper is restarting"
+  (#restartNote); an unknown job (after a restart) says the step was stopped; unexpected errors come back as JSON 500 with
+  CORS headers (middleware added before CORSMiddleware). Tested: helper down 10 s, request succeeded after 11 s.
+- Siva: the app said "up to date" when reopened, so the helper had already been on build-97: more likely it quit (closing
+  its window quits it) than updated. Added ~/.lasda/logs/helper.log (_log: started + build, every quit reason, unexpected
+  errors in requests and threads; kept under 512 KB). Asked Siva whether closing the window should hide it instead.

@@ -928,6 +928,7 @@
     </div>
 
     <div id="updateBanner" class="note is-warn" role="alert" hidden></div>
+    <div id="restartNote" class="note is-progress" role="status" hidden></div>
     <div id="resumeBox" class="resume-box" role="region" aria-label="Continue your last analysis" hidden></div>
 
     <!-- ============ Step 1: Setup ============ -->
@@ -1960,14 +1961,30 @@
   // ---------- Talking to the helper ----------
   async function api(path, body) {
     let r;
+    const send = () => fetch(HELPER + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     try {
-      r = await fetch(HELPER + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      r = await send();
     } catch (e) {
-      setHelper(false);
-      throw new Error("Cannot reach the LASDA Helper. Open the LASDA Helper app (Step 1.1) and try again.");
+      // The helper was connected a moment ago: it may be restarting (after an update). Wait for it, up to a minute.
+      const was = S.helper, note = $("#restartNote");
+      if (was) {
+        note.hidden = false;
+        note.textContent = "The LASDA Helper is restarting (it may have just updated). One moment…";
+        for (let i = 0; i < 20 && !r; i++) {
+          await sleep(3000);
+          try { r = await send(); } catch (e2) { /* still restarting */ }
+        }
+        note.hidden = true;
+      }
+      if (!r) {
+        setHelper(false);
+        throw new Error("Cannot reach the LASDA Helper. Open the LASDA Helper app (Step 1.1) and try again.");
+      }
     }
     let data = {};
     try { data = await r.json(); } catch (e) { /* empty body */ }
+    if (r.status === 404 && /^Unknown job/.test(data.detail || ""))
+      throw new Error("The LASDA Helper restarted, so this step was stopped. Please start it again: work already saved is kept.");
     if (r.status === 404) throw new Error("Your LASDA Helper is older than this page and cannot do this yet. Click \"Update the helper now\" at the top of the page (or wait: it updates itself when it is idle).");
     if (!r.ok) {
       const d = data.detail;

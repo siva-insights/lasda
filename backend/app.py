@@ -20,7 +20,7 @@ import requests  # noqa: E402
 
 from fastapi import Depends, FastAPI, HTTPException, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import FileResponse, HTMLResponse, Response  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from lasda_core import analysis_info, ask, assumptions, assistant, codegen, combine, components, extract, dashboard, engine, env_manager, llm, profiler, prompts, selection, updater, web, wording
@@ -33,6 +33,50 @@ except ImportError:
     BUILD_COMMIT, BUILD_DATE = "", ""
 
 app = FastAPI(title="LASDA Helper")
+
+
+def _log(text):
+    """A short log of the helper's own life (started, why it quit, unexpected errors) in ~/.lasda/logs/helper.log: when
+    the page cannot reach the helper, this says why. No data and no keys go in it."""
+    try:
+        from lasda_core.config import APP_DIR
+        folder = APP_DIR / "logs"
+        folder.mkdir(parents=True, exist_ok=True)
+        f = folder / "helper.log"
+        if f.exists() and f.stat().st_size > 512 * 1024:   # keep it small: the older half goes
+            f.write_text(f.read_text(encoding="utf-8", errors="replace")[-256 * 1024:], encoding="utf-8")
+        with open(f, "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}\n")
+    except OSError:
+        pass
+
+
+def _quit_now(why):
+    _log(f"quit: {why}")
+    os._exit(0)
+
+
+def _thread_error(args):
+    _log(f"unexpected error in {getattr(args.thread, 'name', 'a thread')}: {args.exc_type.__name__}: {args.exc_value}")
+
+
+threading.excepthook = _thread_error
+LAST_ACTION = [0.0]   # when the page last asked the helper to do something (an update waits while the page is in use)
+
+
+@app.middleware("http")
+async def errors_the_page_can_read(request: Request, call_next):
+    """An unexpected error comes back as a message the page can show. (Added before CORS, so the answer still carries
+    the CORS headers: without them the browser hides it and the page could only say the helper cannot be reached.)"""
+    if request.method == "POST":
+        LAST_ACTION[0] = time.time()
+    try:
+        return await call_next(request)
+    except Exception as e:   # noqa: BLE001
+        _log(f"unexpected error in {request.method} {request.url.path}: {type(e).__name__}: {e}")
+        return JSONResponse({"detail": f"The LASDA Helper hit an unexpected error: {type(e).__name__}: {e}"}, status_code=500)
+
+
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_credentials=False,
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -1420,7 +1464,7 @@ def _quit():
     """Close the helper (used after an update has been downloaded; the swap script reopens it)."""
     for j in list(JOBS.values()):
         j.stop()
-    os._exit(0)
+    _quit_now("installing an update (the helper reopens by itself)")
 
 
 def _port_in_use():
@@ -1434,7 +1478,13 @@ def _on_start():
     threading.Thread(target=components.watch_ollama, daemon=True).start()   # starts Ollama, checks versions
     if not env_manager.analysis_python() or not env_manager.python_status()["ok"]:
         _start_setup("python_setup", env_manager.setup_python_env)
-    updater.background_loop(_quit, busy_jobs)
+    updater.background_loop(_quit, _busy_or_in_use)
+
+
+def _busy_or_in_use():
+    """For the automatic update: a running job, or the page used in the last 10 minutes (an update restarts the helper,
+    and a click during the restart would find no helper). "Update the helper now" does not wait for this."""
+    return busy_jobs() or (["page in use"] if time.time() - LAST_ACTION[0] < 600 else [])
 
 
 LASDA_WEB = "https://siva-insights.github.io/lasda/"
@@ -1454,7 +1504,7 @@ def _window():
                 "Quit LASDA Helper?", "An analysis or download is still running. Quitting stops it. Quit anyway?")
             if not ok:
                 return False
-        os._exit(0)
+        _quit_now("the helper window was closed")
 
     try:
         window = webview.create_window("LASDA Helper", url, width=560, height=780, min_size=(480, 600),
@@ -1464,7 +1514,7 @@ def _window():
         webview.start()
     except Exception:   # e.g. no system web view (Windows without WebView2): use the simple window instead
         return _fallback_window(url)
-    os._exit(0)
+    _quit_now("the helper window ended")
 
 
 def _fallback_window(url):
@@ -1480,8 +1530,8 @@ def _fallback_window(url):
     row.pack(pady=16)
     tk.Button(row, text="Open LASDA", command=lambda: webbrowser.open(LASDA_WEB), width=12).pack(side="left", padx=6)
     tk.Button(row, text="Helper settings", command=lambda: webbrowser.open(url), width=13).pack(side="left", padx=6)
-    tk.Button(row, text="Quit", command=lambda: os._exit(0), width=6).pack(side="left", padx=6)
-    root.protocol("WM_DELETE_WINDOW", lambda: os._exit(0))
+    tk.Button(row, text="Quit", command=lambda: _quit_now("Quit was clicked"), width=6).pack(side="left", padx=6)
+    root.protocol("WM_DELETE_WINDOW", lambda: _quit_now("the helper window was closed"))
     root.mainloop()
 
 
@@ -1493,7 +1543,8 @@ if __name__ == "__main__":
             pass
         sys.exit(0)
     import signal
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # a kill signal also runs the cleanup
+    signal.signal(signal.SIGTERM, lambda *_: (_log("quit: asked to stop by the system (shutdown, logout or a kill)"), sys.exit(0)))
+    _log(f"started: build {BUILD_COMMIT[:7] or 'from source'} ({BUILD_DATE or 'no date'}), port {PORT}")
     threading.Thread(target=_on_start, daemon=True).start()
     if "--no-gui" in sys.argv:
         _serve()
