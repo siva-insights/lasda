@@ -906,3 +906,15 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - The keyword box already scrolled (fixed height, resizable). The matches table grew with the list (100 keywords: ~5,600 px).
   Now it scrolls in its own box (min(500px, 65vh), about 9 rows) with the headings fixed at the top; changing a match
   redraws the table and keeps the scroll position. Page only. Tested in Chrome with 100 keywords.
+
+## Google Trends: every keyword in the file, Google's own terms (2026-12-30, Siva: "add that info the output so that user knows we checked and no data available for that combo"; "keep the terminology clear search_term_used by google category used by google")
+- Siva's run: aadhya | company matched "Aadhya International - Chocolate Glazing Agent Manufacturer" (Manufacturer in Ranchi):
+  Google had too few searches, so the keyword was missing from the data file (only the run log and terms file said so).
+- Output columns now: keyword, category, search_term_used_by_google, category_used_by_google, date, score, result.
+  result: "data found"; a keyword checked with no data gets one row with empty date and score and "no data: Google Trends has
+  too few searches for this"; one Google did not answer: "not received: ... (run it again later)". A run where no keyword has
+  data saves the file saying so (it used to stop with an error). Rows follow the keyword order.
+- "exact words" replaced by Google's own name "Search term" (category_used_by_google, matches table option "Search term (the
+  words as typed)", how: "search term (no category)"); "exact words" / "search term" still accepted as a category.
+- Page: the end-of-run note lists "keyword (category): Google Trends has too few searches for this, so it has no data".
+- Checked on Siva's saved run (no new requests): 4 data rows + 1 no-data row for aadhya (company).

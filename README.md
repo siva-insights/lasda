@@ -39,13 +39,15 @@ itself when no analysis is running (as the OLSEDG Helper does); the page shows t
    then give the **keywords and their category**, one per line as `Nokia | company` (or two columns of a file in that folder:
    keyword and category). A category (company, product, brand, person, place, disease, or a word of your own) means Google's
    topic of that kind (the company Nokia, not the word); if Google has none of that kind, the closest related kind of the same
-   name; no category means the exact words. **Settings** are plain fields: country, from and to, how often (daily, weekly,
+   name; no category means the words as typed (Google's "search term"). **Settings** are plain fields: country, from and to, how often (daily, weekly,
    monthly, yearly; Google gives daily data for periods up to 9 months and weekly up to 5 years, and LASDA never joins shorter
    periods together, because the pieces would not be on one scale), and each keyword on its own scale or all on one scale
    with an anchor. **Find Google's matches** looks up each keyword's topic (a few seconds each) and shows them, so you can
    change a wrong one before the long run → **Get the data**. LASDA waits 1 to 2 minutes between requests, longer if Google
    asks it to slow down, keeps what it already has, and goes on where it stopped when you click Run again. The data file has
-   one row per keyword and date (keyword, category, searched as, date, score); it goes into your folder with a terms table
+   one row per keyword and date (keyword, category, search_term_used_by_google, category_used_by_google, date, score,
+   result); a keyword Google has no data for (too few searches) still gets one row, with the reason in result. It goes
+   into your folder with a terms table
    (what was searched for each keyword and how it was matched) and the code; **Use in Step 3** opens it there.
    **Web pages**: give the links (one per line, or a file in the folder with a column of links; its other columns, such as an
    ID, are kept in every row of that link) and say in words what to take from each page and what one row is, e.g. "each

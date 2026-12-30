@@ -174,7 +174,7 @@ def needs_lookup(k):
     return not k.get("search") and str(k.get("category") or "").strip().lower() not in EXACT
 
 
-EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words")
+EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words", "search term")
 
 
 def anchor_is_keyword(s, keywords):
@@ -209,7 +209,8 @@ def keyword_code(s, keywords, name):
     listed = "\n".join("    {" + ", ".join(f"{f!r}: {v!r}" for f, v in k.items()) + "}," for k in keywords)
     return f'''# LASDA data extraction: Google Trends ({date.today():%Y-%m-%d}).
 # Written by LASDA from your settings. To run it again: python extract_trends.py
-# It saves {name}.csv (keyword, category, google_keyword, google_category, date, score: one row per keyword and date) and {name}_terms.csv
+# It saves {name}.csv (keyword, category, search_term_used_by_google, category_used_by_google, date, score, result: one row
+# per keyword and date; a keyword Google has no data for: one row saying so) and {name}_terms.csv
 # (what was searched for each keyword) in the folder above this one.
 # A keyword with a category is searched as Google's topic of the closest kind (the one you checked, where "search" is given);
 # without a category, as the exact words. A stopped run goes on where it ended: what Google already sent is kept in saved/.

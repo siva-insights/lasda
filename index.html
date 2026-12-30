@@ -1060,9 +1060,9 @@
 
         <div id="trendsBox">
         <div class="sub">
-          <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="trendTerms" style="margin:0">Keywords and their category</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are keywords and categories?">?<span class="tooltip-text" role="tooltip">One keyword per line. After a | write what kind of thing it is: company, product, brand, person, place, disease, or a word of your own. LASDA then searches Google's topic of that kind (the company Nokia, not the word nokia); if Google has none of that kind, the closest related kind. Without a category, the exact words are searched.</span></span></h3>
+          <h3 class="sub-title"><span class="sub-tag">2.3</span><label for="trendTerms" style="margin:0">Keywords and their category</label> <span class="tooltip" tabindex="0" role="button" aria-label="What are keywords and categories?">?<span class="tooltip-text" role="tooltip">One keyword per line. After a | write what kind of thing it is: company, product, brand, person, place, disease, or a word of your own. LASDA then searches Google's topic of that kind (the company Nokia, not the word nokia); if Google has none of that kind, the closest related kind. Without a category, the words are searched as typed (Google calls this a search term).</span></span></h3>
           <textarea id="trendTerms" style="min-height:110px" placeholder="Apple | company&#10;Nokia | company&#10;flu | disease"></textarea>
-          <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Or take them from a file in the folder <span class="tooltip" tabindex="0" role="button" aria-label="How should the file look?">?<span class="tooltip-text" role="tooltip">An Excel or CSV file in the folder chosen in 2.2: the keywords in column A and each keyword's category in column B (company, product, person, disease…), with the column names in the first row, for example keyword and category. A keyword without a category is searched as the exact words. Choose the file, and LASDA takes column A as the keywords and column B as the categories (you can change the columns).</span></span>:</span>
+          <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Or take them from a file in the folder <span class="tooltip" tabindex="0" role="button" aria-label="How should the file look?">?<span class="tooltip-text" role="tooltip">An Excel or CSV file in the folder chosen in 2.2: the keywords in column A and each keyword's category in column B (company, product, person, disease…), with the column names in the first row, for example keyword and category. A keyword without a category is searched as typed (a search term). Choose the file, and LASDA takes column A as the keywords and column B as the categories (you can change the columns).</span></span>:</span>
             <select id="trendFile" aria-label="File with the keywords" style="width:auto;min-width:180px"><option value="">Choose a file…</option></select>
             <select id="trendColumn" aria-label="Column with the keywords" style="width:auto;min-width:140px" hidden></select>
             <select id="trendCatColumn" aria-label="Column with the categories" style="width:auto;min-width:140px" hidden></select>
@@ -2270,7 +2270,7 @@
     ["SG", "Singapore"], ["MY", "Malaysia"], ["ID", "Indonesia"], ["TH", "Thailand"], ["VN", "Vietnam"], ["PH", "Philippines"], ["PK", "Pakistan"],
     ["BD", "Bangladesh"], ["LK", "Sri Lanka"], ["NZ", "New Zealand"], ["BR", "Brazil"], ["MX", "Mexico"], ["AR", "Argentina"], ["CL", "Chile"],
     ["CO", "Colombia"], ["PE", "Peru"], ["other", "Other (type the code)"]];
-  const TREND_EXACT = ["", "exact", "exact words", "none", "-"];
+  const TREND_EXACT = ["", "exact", "exact words", "none", "-", "search term"];
   function trendKeywords() {   // [{keyword, category}] from the box: "keyword | category", one per line (a tab works too)
     const seen = new Set(), out = [];
     $("#trendTerms").value.split("\n").forEach((line) => {
@@ -2284,7 +2284,7 @@
   const hasCategory = (k) => !TREND_EXACT.includes(k.category.toLowerCase());
   function countTerms() {
     const ks = trendKeywords(), n = ks.length, c = ks.filter(hasCategory).length;
-    $("#trendCount").textContent = n ? `${n} keyword${n === 1 ? "" : "s"}: ${c ? `${c} with a category (Google's topic of that kind)` : "none with a category"}${n - c ? `, ${n - c} searched as the exact words` : ""}.` : "";
+    $("#trendCount").textContent = n ? `${n} keyword${n === 1 ? "" : "s"}: ${c ? `${c} with a category (Google's topic of that kind)` : "none with a category"}${n - c ? `, ${n - c} searched as a search term (the words as typed)` : ""}.` : "";
     showTrendMatches();
     showTrendSettings();
   }
@@ -2380,7 +2380,7 @@
     const ks = trendKeywords(), cats = ks.filter(hasCategory), m = S.trendMatches || {};
     $("#trendMatchBtn").hidden = !cats.length;
     $("#trendMatchHint").textContent = cats.length ? "For each keyword with a category, LASDA lists Google's topics for it (searching also with the category's related words) and picks the one whose kind fits best. Your keyword and category stay as you typed them; change any match that is wrong before the long run."
-      : "No keyword has a category: each is searched as the exact words, so there is nothing to check.";
+      : "No keyword has a category: each is searched as a search term (the words as typed), so there is nothing to check.";
     const found = cats.filter((k) => m[matchKey(k)]);
     if (!found.length) { $("#trendMatches").innerHTML = ""; return; }
     const cls = (how) => /matches the category|chosen by you/.test(how) ? "ok" : "warn";
@@ -2388,7 +2388,7 @@
     $("#trendMatches").innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Keyword</th><th>Category</th><th>Google's match</th><th>How</th></tr></thead><tbody>${found.map((k) => {
       const r = m[matchKey(k)], best = (r.best || {}).topic_id;
       const opts = (r.options || []).map((o) => `<option value="${esc(o.mid)}" ${o.mid === r.topic_id ? "selected" : ""}>${esc(o.title)} · ${esc(o.type || "topic")}${o.mid === best ? "  (best for " + esc(k.category) + ")" : ""}</option>`).join("");
-      return `<tr><td>${esc(k.keyword)}</td><td>${esc(k.category)}</td><td><select data-match="${esc(matchKey(k))}" aria-label="Google's match for ${esc(k.keyword)}">${opts}<option value="" ${r.topic_id ? "" : "selected"}>The exact words</option></select></td><td><span class="badge ${cls(r.how)}">${esc(r.how)}</span></td></tr>`;
+      return `<tr><td>${esc(k.keyword)}</td><td>${esc(k.category)}</td><td><select data-match="${esc(matchKey(k))}" aria-label="Google's match for ${esc(k.keyword)}">${opts}<option value="" ${r.topic_id ? "" : "selected"}>Search term (the words as typed)</option></select></td><td><span class="badge ${cls(r.how)}">${esc(r.how)}</span></td></tr>`;
     }).join("")}</tbody></table></div>${found.some((k) => m[matchKey(k)].best && m[matchKey(k)].topic_id !== m[matchKey(k)].best.topic_id) ? '<div class="actions"><button type="button" class="btn-sm" id="trendBestBtn">Use the best match for each</button></div>' : ""}${cats.length > found.length ? `<p class="hint">${cats.length - found.length} keyword(s) not looked up yet: click Find Google's matches again.</p>` : ""}`;
     if ($("#trendMatches .table-wrap")) $("#trendMatches .table-wrap").scrollTop = scrolled;
     $("#trendBestBtn")?.addEventListener("click", () => {   // back to LASDA's pick: the topic whose kind fits the category best
@@ -2398,7 +2398,7 @@
     $("#trendMatches").querySelectorAll("select[data-match]").forEach((sel) => sel.addEventListener("change", () => {
       const r = S.trendMatches[sel.dataset.match], o = (r.options || []).find((x) => x.mid === sel.value);
       Object.assign(r, o ? { search: o.mid, searched_as: o.title, topic_type: o.type, topic_id: o.mid, how: "chosen by you" }
-        : { search: sel.dataset.match.split("|")[0], searched_as: sel.dataset.match.split("|")[0], topic_type: "exact words", topic_id: "", how: "exact words, chosen by you" });
+        : { search: sel.dataset.match.split("|")[0], searched_as: sel.dataset.match.split("|")[0], topic_type: "Search term", topic_id: "", how: "search term, chosen by you" });
       showTrendMatches(); showTrendSettings();
     }));
   }
@@ -2455,9 +2455,11 @@
       $("#extractStage").textContent = `${r.preview.n_rows.toLocaleString()} rows from ${r.links.toLocaleString()} link${r.links === 1 ? "" : "s"} · saved as ${r.data}`;
     } else {
       const rows = r.terms_table.rows || [], cols = r.terms_table.columns || [], st = cols.indexOf("status");
-      missing = st < 0 ? [] : rows.filter((x) => x[st] !== "ok").map((x) => `${x[0]}: ${x[st]}`);
+      const ci = cols.indexOf("category");   // keyword (category): the same keyword can come with two categories
+      missing = st < 0 ? [] : rows.filter((x) => x[st] !== "ok").map((x) => `${x[0]}${ci >= 0 && x[ci] ? " (" + x[ci] + ")" : ""}: ${x[st] === "no data" ? "Google Trends has too few searches for this, so it has no data" : "Google did not answer (" + x[st] + "): run it again later"}`);
+      head = "Checked, but no data from Google Trends (each is in the file as one row, with the reason in the result column):";
       const nk = rows.filter((x) => st < 0 || x[st] === "ok").length;
-      $("#extractStage").textContent = r.long ? `${r.preview.n_rows.toLocaleString()} rows (your keyword and category, Google's keyword and category, date, score) for ${nk} keyword${nk === 1 ? "" : "s"} · saved as ${r.data}`
+      $("#extractStage").textContent = r.long ? `Data for ${nk} keyword${nk === 1 ? "" : "s"}: your keyword and category, the search term and category used by Google, date, score and result · saved as ${r.data}`
         : `${r.preview.n_rows.toLocaleString()} dates × ${r.preview.columns.length - 1} terms · saved as ${r.data}`;
     }
     $("#extractProgress").firstElementChild.style.width = "100%";

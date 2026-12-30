@@ -1,7 +1,7 @@
 # LASDA extraction library for Python (written and tested by LASDA; do not change).
 #
 # lasda_trends(...) downloads Google Trends interest over time for a list of keywords, each with an optional category (company,
-# product, person, ...): with a category, Google's topic of the closest kind is searched; without one, the exact words.
+# product, person, ...): with a category, Google's topic of the closest kind is searched; without one, the words as a search term.
 # lasda_match(...) only finds those topics (quick), so the researcher can check them before the long run. It is slow on purpose:
 # Google Trends has no official open API (pytrends reads the public website), and it answers fast requests with
 # "429 Too Many Requests". So LASDA waits between requests, waits much longer after a 429, saves every finished term at once,
@@ -89,7 +89,9 @@ CATEGORIES = {
 RELATED = {"company": ["brand", "organization", "product"], "brand": ["company", "product"], "product": ["brand", "company"],
            "organization": ["company"], "place": ["organization"], "person": [], "disease": ["topic"], "event": ["topic"],
            "topic": []}
-EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words")
+EXACT = ("", "exact", "exact words", "exact word", "none", "-", "keyword", "term", "word", "words", "search term")
+SEARCH_TERM = "Search term"   # Google Trends' own name for the words searched as typed (no topic)
+NO_DATA = "no data: Google Trends has too few searches for this"
 COMPANY = r"\b(" + "|".join(CATEGORIES["company"]) + r")\b"   # kept for older scripts
 
 
@@ -191,14 +193,14 @@ def _options(found, keyword, category):
 
 def _match(conn, keyword, category):
     """Google's topic for a keyword of a category: the closest kind first, then the next most closely related; with no
-    category, the exact words. Returns what to search and how it was found."""
+    category, the words as a search term. Returns what to search and how it was found."""
     if str(category).strip().lower() in EXACT:
-        return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "", "how": "exact words", "options": []}
+        return {"search": keyword, "searched_as": keyword, "topic_type": SEARCH_TERM, "topic_id": "", "how": "search term (no category)", "options": []}
     found = _candidates(conn, keyword, category)
     options = _options(found, keyword, category)
     if not found:
-        return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "",
-                "how": "no Google topic found: the exact words", "options": []}
+        return {"search": keyword, "searched_as": keyword, "topic_type": SEARCH_TERM, "topic_id": "",
+                "how": "no Google topic found: searched as a search term", "options": []}
     if str(category).strip() == "*":   # older scripts: Google's first topic, of any kind
         score, best = 3, found[0]
     else:
@@ -235,7 +237,7 @@ def _items(keywords, search="term", prefer=""):
             out.append(item)
     names = [x["keyword"].lower() for x in out]
     for x in out:   # the same keyword in two categories: both kept, told apart by the category
-        x["key"] = x["keyword"] if names.count(x["keyword"].lower()) == 1 else f"{x['keyword']} ({x['category'] or 'exact words'})"
+        x["key"] = x["keyword"] if names.count(x["keyword"].lower()) == 1 else f"{x['keyword']} ({x['category'] or 'search term'})"
     return out
 
 
@@ -278,9 +280,9 @@ def lasda_match(keywords, name="google_trends", pace=(5, 12), cooldown=(600, 360
                     _say(f"  {x['keyword']}: the request failed ({str(exc)[:80]}); trying again")
                     time.sleep(15 * tries)
                     continue
-                got = {"search": x["keyword"], "searched_as": x["keyword"], "topic_type": "exact words", "topic_id": "",
+                got = {"search": x["keyword"], "searched_as": x["keyword"], "topic_type": SEARCH_TERM, "topic_id": "",
                        "how": "could not look it up: Google's topic search failed for this word (try writing it another way, "
-                              "e.g. the full name); for now the exact words", "options": []}
+                              "e.g. the full name); for now a search term", "options": []}
                 break
         pause_file.unlink(missing_ok=True)
         if got["how"].startswith("could not"):
@@ -318,8 +320,9 @@ def lasda_trends(keywords, geo="", start="2021-01-01", end="2024-12-31", search=
     them, from the one request for the whole period.
     pace: seconds to wait between requests (at random within the range). After a 429 or a failed request the pause doubles,
     up to `slowest`, and stays so for the rest of the run, also after a restart.
-    Saves <name>.csv (one row per keyword and date: keyword, category, google_keyword, google_category, date, score: your
-    keyword and category, then Google's topic and its kind) and <name>_terms.csv (what was
+    Saves <name>.csv (one row per keyword and date: keyword, category, search_term_used_by_google, category_used_by_google,
+    date, score, result: your keyword and category, then what Google searched (its topic and the topic's kind, or the words as
+    a "Search term"); a keyword Google has no data for gets one row with an empty date and score, and the reason in result) and <name>_terms.csv (what was
     searched for each keyword, and how it went) in OUT. Finished requests are kept in <name>_lasda/saved/, so a stopped run
     goes on from there. search and prefer are for older scripts (one kind for every keyword)."""
     every = _check_every(every, start, end)
@@ -424,7 +427,7 @@ def lasda_trends(keywords, geo="", start="2021-01-01", end="2024-12-31", search=
             rows = frame.assign(**{DATE: frame[DATE].astype(str)}).to_dict("records")
         file.write_text(json.dumps({"unit": [x["key"] for x in unit], "info": info, "rows": rows, "fetched_at": _now().isoformat(),
                                     "asked": {"geo": geo, "period": timeframe}}, ensure_ascii=False))
-        _say(f"  saved ({len(rows)} dates)" if rows else "  no data (Google Trends has too few searches for this keyword)")
+        _say(f"  saved ({len(rows)} dates)" if rows else f"  {NO_DATA}")
         spent.append(time.time() - began)
         _eta(sum(f.exists() for f in files), len(units), pace, spent, per, looks)
     _combine([[x["key"] for x in u] for u in units], files, out, name, comparable, "__anchor__" if comparable else "", every,
@@ -504,7 +507,8 @@ def _every(table, every, start=None):
 
 
 def _combine(units, files, out, name, comparable, anchor, every="auto", start=None, failed=None, kept="", order=None):
-    """One long table from the saved requests: keyword, category, google_keyword, google_category, date, score (with comparable scores rescaled to
+    """One long table from the saved requests: keyword, category, search_term_used_by_google, category_used_by_google, date,
+    score, result (with comparable scores rescaled to
     the anchor of the first group). An anchor that is also one of the keywords is kept, from the first group. Requests Google
     did not answer (`failed`) are listed in <name>_terms.csv with the reason."""
     import pandas as _pd
@@ -538,7 +542,7 @@ def _combine(units, files, out, name, comparable, anchor, every="auto", start=No
                 if anchor in part:
                     part = part.assign(**{kept: part[anchor]})
                     cols = [kept] + cols
-            status = x.get("error") or ("ok" if not part.empty and x["term"] in part else "no data")
+            status = x.get("error") or ("ok" if not part.empty and x["term"] in part else "no data")   # (the terms file keeps "no data")
             who[x["term"]] = x
             meta.append({"_term": x["term"], "keyword": x.get("keyword", x["term"]), "category": x.get("category", ""), "searched_as": x["searched_as"],
                          "topic_type": x["topic_type"], "topic_id": x["topic_id"], "how_matched": x.get("how", ""), "request": k,
@@ -549,25 +553,42 @@ def _combine(units, files, out, name, comparable, anchor, every="auto", start=No
         for t in cols:
             keep[t] = (keep[t].astype(float) * factor).round(2) if comparable else keep[t]
         table = keep if table is None else table.merge(keep, on=DATE, how="outer")
-    if table is None:
-        if failed:
-            raise RuntimeError("Google did not answer any of the requests (it may be down for a while). Nothing is saved as "
-                               "\"no data\": run it again later.")
-        raise RuntimeError("Google Trends returned no data for any of the keywords.")
-    table = _every(table.sort_values(DATE), every, start)
+    if table is None and failed:
+        raise RuntimeError("Google did not answer any of the requests (it may be down for a while). Nothing is saved as "
+                           "\"no data\": run it again later.")
     rank = {t: i for i, t in enumerate(order or [])}
-    terms = sorted((c for c in table.columns if c != DATE), key=lambda t: rank.get(t, len(rank)))
-    long = table.melt(id_vars=DATE, value_vars=terms, var_name="__term__", value_name="__score__").dropna(subset=["__score__"])
-    t = long["__term__"]
-    google_kind = lambda x: who[x].get("topic_type") or "exact words"   # noqa: E731
-    long = _pd.DataFrame({"keyword": t.map(lambda x: who[x].get("keyword", x)), "category": t.map(lambda x: who[x].get("category", "")),
-                          "google_keyword": t.map(lambda x: who[x].get("searched_as", x)), "google_category": t.map(google_kind),
-                          "date": long[DATE], "score": long["__score__"], "_o": t.map({x: i for i, x in enumerate(terms)})})
-    long = long.sort_values(["_o", "date"], kind="stable").drop(columns="_o")
+    used = lambda x: who[x].get("searched_as") or who[x].get("keyword", x)   # noqa: E731
+    kind = lambda x: SEARCH_TERM if (who[x].get("topic_type") or "exact words") == "exact words" else who[x]["topic_type"]   # noqa: E731
+    cols = ["keyword", "category", "search_term_used_by_google", "category_used_by_google", "date", "score", "result"]
+    parts = []
+    if table is not None:
+        table = _every(table.sort_values(DATE), every, start)
+        terms = [c for c in table.columns if c != DATE]
+        long = table.melt(id_vars=DATE, value_vars=terms, var_name="__term__", value_name="__score__").dropna(subset=["__score__"])
+        t = long["__term__"]
+        parts.append(_pd.DataFrame({"keyword": t.map(lambda x: who[x].get("keyword", x)), "category": t.map(lambda x: who[x].get("category", "")),
+                                    "search_term_used_by_google": t.map(used), "category_used_by_google": t.map(kind),
+                                    "date": long[DATE], "score": long["__score__"], "result": "data found", "_t": t}))
+    # Checked, and Google has nothing (or did not answer): one row each, so the file shows every keyword and why
+    empty = [m for m in meta if m["status"] != "ok" and (table is None or m["_term"] not in table.columns)]
+    if empty:
+        parts.append(_pd.DataFrame([{"keyword": m["keyword"], "category": m["category"],
+                                     "search_term_used_by_google": used(m["_term"]) if m["searched_as"] else m["keyword"],
+                                     "category_used_by_google": kind(m["_term"]) if m["searched_as"] else "",
+                                     "date": None, "score": None, "_t": m["_term"],
+                                     "result": NO_DATA if m["status"] == "no data" else f"not received: {m['status']} (run it again later)"}
+                                    for m in empty]))
+    long = _pd.concat(parts, ignore_index=True)
+    long["_o"] = long["_t"].map(lambda x: rank.get(x, len(rank)))
+    long = long.sort_values(["_o", "date"], kind="stable", na_position="first")[cols]
     long.to_csv(out, index=False)
     meta.sort(key=lambda m: rank.get(m["_term"], len(rank)))
     _pd.DataFrame(meta).drop(columns="_term").to_csv(OUT / f"{name}_terms.csv", index=False)
     note = " Scores are on one scale, relative to the anchor." if comparable else " Each keyword has its own 0-100 scale."
     per = {"week": " Each date is a week.", "month": " Each date is a month (the average of Google's values in it).",
            "year": " Each date is a year (the average of Google's values in it)."}
-    _say(f"Saved {out.name}: {len(long)} rows ({long['keyword'].nunique()} keywords x {table.shape[0]} dates).{note}{per.get(every, '')}")
+    found = long[long["result"] == "data found"]
+    nodata = [f"{m['keyword']} ({m['category']})" if m["category"] else m["keyword"] for m in empty]
+    _say(f"Saved {out.name}: {len(found)} rows of data ({found['keyword'].nunique()} keywords x "
+         f"{table.shape[0] if table is not None else 0} dates).{note if len(found) else ''}{per.get(every, '') if len(found) else ''}"
+         + (f" No data from Google Trends for {len(nodata)}, listed in the file with the reason: {', '.join(nodata)}." if nodata else ""))

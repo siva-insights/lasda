@@ -43,10 +43,15 @@ class FakeTrends:
                 {"mid": "/m/05tb5", "title": "Python", "type": "Snake"}] if keyword == "Python" else []
 
 
+COLUMNS = ["keyword", "category", "search_term_used_by_google", "category_used_by_google", "date", "score", "result"]
+
+
 def wide(path):
-    """The long table (keyword, category, google_keyword, google_category, date, score) as one column per keyword."""
+    """The long table (keyword, category, search_term_used_by_google, category_used_by_google, date, score, result) as one
+    column per keyword with data."""
     t = pd.read_csv(path)
-    assert list(t.columns) == ["keyword", "category", "google_keyword", "google_category", "date", "score"]
+    assert list(t.columns) == COLUMNS
+    t = t[t["result"] == "data found"]
     order = list(dict.fromkeys(t["keyword"]))
     w = t.pivot_table(index="date", columns="keyword", values="score", aggfunc="first")[order].reset_index()
     w.columns.name = None
@@ -74,6 +79,12 @@ def test_each_term_its_own_scale_with_pauses_and_a_429(lib):
     assert list(table.columns) == ["date", "Apple", "Nokia"] and len(table) == 4
     terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
     assert terms.loc["Nobody searches this", "status"] == "no data" and terms.loc["Apple", "status"] == "ok"
+    # Siva (30 Dec 2026): a keyword Google has no data for stays in the file, one row saying so (checked, nothing there)
+    t = pd.read_csv(out / "google_trends.csv")
+    none = t[t["keyword"] == "Nobody searches this"]
+    assert len(none) == 1 and pd.isna(none.iloc[0]["date"]) and pd.isna(none.iloc[0]["score"])
+    assert none.iloc[0]["result"] == "no data: Google Trends has too few searches for this"
+    assert none.iloc[0]["category_used_by_google"] == "Search term" and t["keyword"].tolist()[-1] == "Nobody searches this"
     payloads = [c for c in FakeTrends.calls if c[0] == "payload"]
     assert [c[1] for c in payloads] == [("Apple",), ("Nokia",), ("Nokia",), ("Nobody searches this",)]   # Nokia asked again after the 429
     assert payloads[0][2:] == ("2021-01-01 2024-12-31", "US")
@@ -253,20 +264,20 @@ def test_closest_kind_first_then_the_next_most_related(lib):
     assert space["_match"](conn, "BED BATH & BEYOND INC", "brand")["topic_id"] == "/m/07z_r3"   # no brand: the company, not the film
     got = space["_match"](conn, "Python", "film")
     assert got["topic_id"] == "/m/05z1_" and got["how"].startswith("nothing of a related kind")
-    assert space["_match"](conn, "Python", "")["how"] == "exact words"             # no category: no request at all
+    assert space["_match"](conn, "Python", "")["how"] == "search term (no category)"             # no category: no request at all
 
 
 def test_each_keyword_its_own_category_and_a_long_table(lib):
     space, out = lib
     space["lasda_trends"](["BED BATH & BEYOND INC | company", "Python | snake", "Nokia"], pace=(0, 0))
     t = pd.read_csv(out / "google_trends.csv")
-    assert list(t.columns) == ["keyword", "category", "google_keyword", "google_category", "date", "score"]
+    assert list(t.columns) == COLUMNS
     assert list(dict.fromkeys(t["keyword"])) == ["BED BATH & BEYOND INC", "Python", "Nokia"] and len(t) == 12
     first = t[t.keyword == "Python"].iloc[0]
-    assert (first["category"], first["google_keyword"], first["google_category"]) == ("snake", "Python", "Snake")
-    assert pd.isna(t[t.keyword == "Nokia"].iloc[0]["category"]) and t[t.keyword == "Nokia"].iloc[0]["google_category"] == "exact words"
+    assert (first["category"], first["search_term_used_by_google"], first["category_used_by_google"]) == ("snake", "Python", "Snake")
+    assert pd.isna(t[t.keyword == "Nokia"].iloc[0]["category"]) and t[t.keyword == "Nokia"].iloc[0]["category_used_by_google"] == "Search term"
     terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
-    assert terms.loc["Python", "topic_id"] == "/m/05tb5" and terms.loc["Nokia", "how_matched"] == "exact words"
+    assert terms.loc["Python", "topic_id"] == "/m/05tb5" and terms.loc["Nokia", "how_matched"] == "search term (no category)"
     asked = [c[1] for c in FakeTrends.calls if c[0] == "suggest"]
     assert asked[0] == "BED BATH & BEYOND INC" and "Python" in asked and "Python snake" in asked and not any("Nokia" in a for a in asked)   # Nokia: none
 
@@ -274,7 +285,7 @@ def test_each_keyword_its_own_category_and_a_long_table(lib):
 def test_matches_checked_first_are_used_as_they_are(lib):
     space, out = lib
     rows = space["lasda_match"]([("Python", "company"), ("Nokia", "")], pace=(0, 0))
-    assert [r["topic_id"] for r in rows] == ["/m/0hmyfsv", ""] and rows[1]["how"] == "exact words"
+    assert [r["topic_id"] for r in rows] == ["/m/0hmyfsv", ""] and rows[1]["how"] == "search term (no category)"
     assert json.loads((out / "google_trends_lasda" / "matches_table.json").read_text())[0]["options"][2]["title"] == "Python"
     FakeTrends.calls.clear()
     space["lasda_match"]([("Python", "company")], pace=(0, 0))
@@ -287,7 +298,7 @@ def test_matches_checked_first_are_used_as_they_are(lib):
     t = pd.read_csv(out / "checked.csv")
     assert set(t["category"].fillna("")) == {"company", ""} and t["keyword"].eq("Python").all()   # the same keyword twice, told apart
     terms = pd.read_csv(out / "checked_terms.csv")
-    assert terms["how_matched"].tolist() == ["chosen by you", "exact words"]
+    assert terms["how_matched"].tolist() == ["chosen by you", "search term (no category)"]
 
 
 def test_weeks_from_daily_values_without_joining_periods(lib):
@@ -325,8 +336,8 @@ def test_the_keyword_script_runs_and_writes_the_long_table(tmp_path):
     r = subprocess.run([sys.executable, script.name], cwd=script.parent, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-800:]
     t = pd.read_csv(tmp_path / "google_trends_k.csv")
-    assert t["keyword"].tolist() == ["Apple", "Nokia"] and t["google_keyword"].tolist() == ["Apple Inc.", "Nokia"]   # one month each
-    assert t["google_category"].tolist() == ["Technology company", "exact words"]
+    assert t["keyword"].tolist() == ["Apple", "Nokia"] and t["search_term_used_by_google"].tolist() == ["Apple Inc.", "Nokia"]   # one month each
+    assert t["category_used_by_google"].tolist() == ["Technology company", "Search term"]
     assert extract._is_long(tmp_path / "google_trends_k.csv")
     assert extract.keyword_timing(s, keywords)["requests"] == 2
     assert extract.keyword_timing({**s, "comparable": True}, keywords * 4)["requests"] == 2
@@ -475,3 +486,12 @@ def test_the_helper_needs_no_pandas_for_its_part():
     r = subprocess.run([sys.executable, "-c", check], cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.split("\n")[0] == "2 3"
+
+
+def test_no_keyword_with_data_still_saves_the_file_saying_so(lib):
+    """Every keyword checked and none has data: the file lists each with the reason (it used to stop with an error)."""
+    space, out = lib
+    space["lasda_trends"](["Nobody searches this"], geo="US", pace=(1, 2))
+    t = pd.read_csv(out / "google_trends.csv")
+    assert list(t.columns) == COLUMNS and len(t) == 1
+    assert t.iloc[0]["result"] == "no data: Google Trends has too few searches for this"
