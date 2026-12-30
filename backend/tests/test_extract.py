@@ -456,3 +456,22 @@ def test_the_options_put_the_keywords_own_topics_first(lib):
     opts = space["_options"](found, "apple", "organisation")
     assert [o["mid"] for o in opts] == ["/k", "/f", "/u"]          # Apple's own topics, then the category's kind; no author, no OpenAI
     assert space["_group"]("organisation") == "organization" and space["_group"]("companies") == "company"
+
+
+def test_the_helper_needs_no_pandas_for_its_part():
+    """The LASDA Helper app has no pandas (only LASDA's analysis Python has it): the time estimate, the script and the
+    progress lines it works out itself must not import pandas (they did once: 'Get the data' failed in the app)."""
+    import subprocess
+    check = (
+        "import sys; sys.modules['pandas'] = None; sys.modules['numpy'] = None\n"
+        "from pathlib import Path\n"
+        "from lasda_core import extract\n"
+        "s, _ = extract.settle({'comparable': False}, '', ['apple', 'nokia', 'flu'])\n"
+        "k = extract.clean_keywords(['apple | company', 'nokia | company'])\n"
+        "print(extract.keyword_timing(s, k)['requests'], extract.timing(s, 3)['requests'])\n"
+        "extract.keyword_code(s, k, 'google_trends_x'); extract.code(s, ['flu'], 'google_trends_x')\n"
+        "space = {'OUT': Path('.')}; exec(extract.LIBRARY.read_text(encoding='utf-8'), space); print(space['_words'](90))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", check], cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split("\n")[0] == "2 3"

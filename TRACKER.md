@@ -892,3 +892,12 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   only saw "update available" before the helper closed (updateDue). Helper window: with automatic updates on, the banner
   says it is updating (no buttons); off, Update now / Later. An open Ask session ends with the restart (choose the data
   again). Tested in Chrome with a stand-in for the restart; 304 tests pass.
+
+## "No module named 'pandas'" on Get the data (2026-12-30, build-100)
+- The helper works out the time estimate and the progress lines by reading lasda_extract.py in its own process; that file
+  imported pandas at the top, and the helper app is built without pandas (the spec excludes it; only LASDA's analysis
+  Python has it). So /extract/trends/code failed in the app since Google Trends began; before build-98 the error came back
+  without CORS headers and the page said "Cannot reach the LASDA Helper" (likely Siva's earlier error during an extraction).
+  Tests missed it: the dev venv has pandas.
+- Fix: pandas imported inside the three functions that use it (interest, _every, _combine). Test
+  test_the_helper_needs_no_pandas_for_its_part runs the helper's part with pandas and numpy blocked (fails on the old file).

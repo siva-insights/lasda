@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pandas as _pd
+# pandas is imported where it is used: the LASDA Helper reads this file for its time estimate, and the helper has no pandas.
 
 def _now():
     return datetime.now(timezone.utc).replace(microsecond=0)
@@ -54,6 +54,7 @@ class _Trends:
         return self.make().suggestions(keyword=term)
 
     def interest(self, terms, timeframe, geo):
+        import pandas as _pd
         t = self.make()
         t.build_payload(kw_list=list(terms), timeframe=timeframe, geo=geo)
         df = t.interest_over_time()
@@ -483,6 +484,7 @@ def _every(table, every, start=None):
     """Google's dates as they come, or averaged to weeks (from days), months or years: the score is relative, so the
     average of Google's own values from the one request is the summary. Google's first week can begin a few days before the
     start (26 December for a start on 1 January): a month or year before the start month or year is left out."""
+    import pandas as _pd
     d = DATE if DATE in table else "date"
     if every in ("auto", "day"):
         return table
@@ -505,6 +507,7 @@ def _combine(units, files, out, name, comparable, anchor, every="auto", start=No
     """One long table from the saved requests: keyword, category, google_keyword, google_category, date, score (with comparable scores rescaled to
     the anchor of the first group). An anchor that is also one of the keywords is kept, from the first group. Requests Google
     did not answer (`failed`) are listed in <name>_terms.csv with the reason."""
+    import pandas as _pd
     if isinstance(files, Path):   # older scripts passed the saved folder
         files = [files / f"unit_{k}.json" for k in range(1, len(units) + 1)]
     failed = failed or {}
