@@ -883,3 +883,12 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   available". Kept quit on close. The window shows a banner (A new version is available (build-N) · Update now · Later) as
   soon as the start-up check finds one; no silent automatic install in the first 10 minutes after opening (STARTED), so the
   researcher chooses; later, automatic updates still wait for 10 idle minutes.
+- Siva: "if automatic update is on even when user is using the page you can update the app and say in page LASDA app is
+  updating to its latest version". Automatic updates now install as soon as nothing is running: any running job (ask and
+  chat included, which the old list missed) or a request still being answered (IN_FLIGHT, counted in the middleware); the
+  10-minute idle and just-opened waits are gone. The page shows "The LASDA Helper is updating to its latest version
+  (build-N)…" pinned under the top bar while it downloads and restarts, keeps the helper as connected (no "not running")
+  for up to 4 minutes, retries requests for up to 3 minutes, then says "updated and connected again". Also when the page
+  only saw "update available" before the helper closed (updateDue). Helper window: with automatic updates on, the banner
+  says it is updating (no buttons); off, Update now / Later. An open Ask session ends with the restart (choose the data
+  again). Tested in Chrome with a stand-in for the restart; 304 tests pass.

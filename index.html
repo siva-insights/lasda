@@ -230,6 +230,8 @@
     .icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; }
 
     /* Header */
+    /* The helper is updating or restarting: the note stays in view under the top bar, wherever the page is scrolled */
+    #restartNote:not([hidden]) { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 950; width: min(720px, calc(100% - 32px)); box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14); }
     .nav { position: sticky; top: 0; z-index: 900; background: rgba(255, 255, 255, 0.9); backdrop-filter: saturate(180%) blur(14px); -webkit-backdrop-filter: saturate(180%) blur(14px); border-bottom: 1px solid var(--border); }
     .nav-inner { max-width: 80rem; margin: 0 auto; min-height: 60px; padding: 0 24px; display: flex; align-items: center; gap: 16px; }
     .nav-brand { flex: none; display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 1rem; letter-spacing: -0.01em; }
@@ -1966,15 +1968,17 @@
       r = await send();
     } catch (e) {
       // The helper was connected a moment ago: it may be restarting (after an update). Wait for it, up to a minute.
-      const was = S.helper, note = $("#restartNote");
+      // During an update the restart can take a couple of minutes: wait longer then.
+      const was = S.helper || updatingNow(), note = $("#restartNote");
       if (was) {
+        const own = !updatingNow();   // during an update the update's own note is shown (and hidden) by checkHelper
         note.hidden = false;
-        note.textContent = "The LASDA Helper is restarting (it may have just updated). One moment…";
-        for (let i = 0; i < 20 && !r; i++) {
+        if (own) note.textContent = "The LASDA Helper is restarting (it may have just updated). One moment…";
+        for (let i = 0; i < (updatingNow() ? 60 : 20) && !r; i++) {
           await sleep(3000);
           try { r = await send(); } catch (e2) { /* still restarting */ }
         }
-        note.hidden = true;
+        if (own) note.hidden = true;
       }
       if (!r) {
         setHelper(false);
@@ -1985,7 +1989,7 @@
     try { data = await r.json(); } catch (e) { /* empty body */ }
     if (r.status === 404 && /^Unknown job/.test(data.detail || ""))
       throw new Error("The LASDA Helper restarted, so this step was stopped. Please start it again: work already saved is kept.");
-    if (r.status === 404) throw new Error("Your LASDA Helper is older than this page and cannot do this yet. Click \"Update the helper now\" at the top of the page (or wait: it updates itself when it is idle).");
+    if (r.status === 404) throw new Error("Your LASDA Helper is older than this page and cannot do this yet. Click \"Update the helper now\" at the top of the page (or wait: it updates itself as soon as nothing is running).");
     if (!r.ok) {
       const d = data.detail;
       throw new Error(typeof d === "string" ? d : d ? d.map((x) => x.msg || JSON.stringify(x)).join("; ") : `Helper error ${r.status}`);
@@ -2021,11 +2025,33 @@
     setNote($("#helperNote"), on ? "The LASDA Helper is running and connected." :
       "The LASDA Helper is not running. Download it above, open it, and keep its window open (see the opening tip).", on ? "success" : "warn");
   }
+  // An automatic update restarts the helper: the page says so, waits, and reconnects by itself (work already saved is kept).
+  let updatingSince = 0, updatingTo = "", updateDue = false;   // updateDue: an automatic update was about to start
+  const updatingNow = () => updatingSince && Date.now() - updatingSince < 4 * 60 * 1000;
+  function showUpdating(h) {
+    const note = $("#restartNote"), u = (h && h.update) || {};
+    const going = ["downloading", "installing"].includes(u.status) || (!h && updateDue);
+    if (h) updateDue = u.status === "update_available" && !!u.auto_update;
+    if (going) {
+      if (!updatingSince) updatingSince = Date.now();
+      updatingTo = u.latest || updatingTo;
+      note.hidden = false;
+      note.textContent = `The LASDA Helper is updating to its latest version${updatingTo ? " (" + updatingTo + ")" : ""}. It reopens by itself in a minute or two and this page reconnects: work already saved is kept.`;
+    } else if (h && updatingSince) {   // back after the update
+      updatingSince = 0;
+      note.hidden = false;
+      note.textContent = `The LASDA Helper is updated${h.version ? " (" + (updatingTo || h.version) + ")" : ""} and connected again.`;
+      setTimeout(() => { if (!updatingSince) note.hidden = true; }, 6000);
+    }
+  }
   async function checkHelper() {
     try {
-      const r = await fetch(HELPER + "/health");
+      let r;
+      try { r = await fetch(HELPER + "/health"); }
+      catch (e) { if (updateDue) showUpdating(null); if (updatingNow()) return; throw e; }   // closed for the update: keep waiting, not "not running"
       const h = r.ok ? await r.json() : {};
       const ok = h.app === "LASDA Helper";
+      if (ok) showUpdating(h);
       if (ok && !S.helper) { setHelper(true); refreshLocalModels(); loadTemplate().then(offerResume); reattachRun(); }
       if (ok) checkHelperVersion(h);
       else if (!ok) setHelper(false);
@@ -2034,7 +2060,7 @@
       if (ok) {
         pill.querySelector("span").textContent = u === "downloading" || u === "installing" ? "Helper updating…" : u === "update_available" ? "Helper update available" : "Helper connected";
         pill.title = `LASDA Helper ${h.version}${h.build_date ? ", built " + h.build_date : ""}. ` +
-          (u === "update_available" ? "An update is ready: it installs by itself when nothing is running, or click Update in the helper window." : u === "up_to_date" ? "Up to date." : "");
+          (u === "update_available" ? "An update is ready: it installs by itself as soon as nothing is running, or click Update in the helper window." : u === "up_to_date" ? "Up to date." : "");
       }
     } catch (e) { setHelper(false); }
   }

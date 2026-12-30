@@ -61,21 +61,22 @@ def _thread_error(args):
 
 
 threading.excepthook = _thread_error
-LAST_ACTION = [0.0]   # when the page last asked the helper to do something (an update waits while the page is in use)
-STARTED = time.time()   # just opened: the window shows an update first, so the researcher can choose; no silent install yet
+IN_FLIGHT = [0]   # page requests being answered right now (an automatic update waits for them, as it waits for jobs)
 
 
 @app.middleware("http")
 async def errors_the_page_can_read(request: Request, call_next):
     """An unexpected error comes back as a message the page can show. (Added before CORS, so the answer still carries
     the CORS headers: without them the browser hides it and the page could only say the helper cannot be reached.)"""
-    if request.method == "POST":
-        LAST_ACTION[0] = time.time()
+    counted = request.method == "POST" and not request.url.path.startswith("/update/")
+    IN_FLIGHT[0] += counted
     try:
         return await call_next(request)
     except Exception as e:   # noqa: BLE001
         _log(f"unexpected error in {request.method} {request.url.path}: {type(e).__name__}: {e}")
         return JSONResponse({"detail": f"The LASDA Helper hit an unexpected error: {type(e).__name__}: {e}"}, status_code=500)
+    finally:
+        IN_FLIGHT[0] -= counted
 
 
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_credentials=False,
@@ -1483,13 +1484,9 @@ def _on_start():
 
 
 def _busy_or_in_use():
-    """For the automatic update: a running job, or the page used in the last 10 minutes (an update restarts the helper,
-    and a click during the restart would find no helper). "Update the helper now" does not wait for this."""
-    if busy_jobs():
-        return busy_jobs()
-    if time.time() - STARTED < 600:
-        return ["just opened: the update is offered in the window"]
-    return ["page in use"] if time.time() - LAST_ACTION[0] < 600 else []
+    """For the automatic update: anything still working (a job of any kind, or a request being answered). The update
+    does not wait for the page to be idle: the page says the helper is updating and reconnects by itself."""
+    return [j.kind for j in JOBS.values() if j.status == "running"] + (["a request"] if IN_FLIGHT[0] else [])
 
 
 LASDA_WEB = "https://siva-insights.github.io/lasda/"

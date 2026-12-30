@@ -89,8 +89,8 @@
   <main>
     <section class="card update-prompt" id="updatePrompt" role="alert" hidden>
       <div class="grow">
-        <div class="name">A new version of LASDA Helper is available<span id="updateWhich"></span></div>
-        <div class="detail">It has the latest fixes and features. Updating takes about a minute: LASDA Helper closes and opens again by itself.</div>
+        <div class="name"><span id="updateHead">A new version of LASDA Helper is available</span><span id="updateWhich"></span></div>
+        <div class="detail" id="updateDetail">It has the latest fixes and features. Updating takes about a minute: LASDA Helper closes and opens again by itself.</div>
       </div>
       <div class="prompt-actions"><button class="primary" id="doUpdate2">Update now</button><button class="ghost" id="laterUpdate">Later</button></div>
     </section>
@@ -153,9 +153,17 @@
   let updateLater = false;   // "Later": the banner stays away for this session (the header button stays)
   function updateControl(u) {
     const el = $("#update");
-    $("#updatePrompt").hidden = !(u.status === "update_available" && !updateLater);
-    $("#updateWhich").textContent = u.latest ? ` (${u.latest})` : "";
     const pct = u.progress != null ? ` ${Math.round(u.progress * 100)}%` : "";
+    // Automatic updates on: the banner only says the helper is updating (no choice to make). Off: Update now / Later.
+    const auto = !!u.auto_update, going = ["update_available", "downloading", "installing"].includes(u.status);
+    $("#updatePrompt").hidden = auto ? !going : !(u.status === "update_available" && !updateLater);
+    $("#updatePrompt .prompt-actions").style.display = auto ? "none" : "";
+    $("#updateHead").textContent = auto ? "LASDA Helper is updating to its latest version" : "A new version of LASDA Helper is available";
+    $("#updateDetail").textContent = !auto ? "It has the latest fixes and features. Updating takes about a minute: LASDA Helper closes and opens again by itself."
+      : u.status === "downloading" ? `Downloading…${pct} LASDA Helper then closes and opens again by itself.`
+      : u.status === "installing" ? "Installing… LASDA Helper closes and opens again by itself."
+      : "It starts as soon as nothing is running (an analysis that is running finishes first). LASDA Helper then closes and opens again by itself.";
+    $("#updateWhich").textContent = u.latest ? ` (${u.latest})` : "";
     if (u.status === "update_available") el.innerHTML = `<button class="primary" id="doUpdate">Update available${u.latest ? " (" + esc(u.latest) + ")" : ""}</button>`;
     else if (u.status === "downloading") el.textContent = "Downloading update…" + pct;
     else if (u.status === "installing") el.textContent = "Installing update… LASDA Helper reopens by itself";
