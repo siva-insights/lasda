@@ -901,3 +901,8 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   Tests missed it: the dev venv has pandas.
 - Fix: pandas imported inside the three functions that use it (interest, _every, _combine). Test
   test_the_helper_needs_no_pandas_for_its_part runs the helper's part with pandas and numpy blocked (fails on the old file).
+
+## Google Trends: a long list of matches scrolls (2026-12-30, Siva: "if the keyword and category list is long say 100 are we providing a scroll bar")
+- The keyword box already scrolled (fixed height, resizable). The matches table grew with the list (100 keywords: ~5,600 px).
+  Now it scrolls in its own box (min(500px, 65vh), about 9 rows) with the headings fixed at the top; changing a match
+  redraws the table and keeps the scroll position. Page only. Tested in Chrome with 100 keywords.

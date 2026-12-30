@@ -459,6 +459,9 @@
     table.data th { background: var(--surface-2); color: var(--text-2); font-weight: 600; white-space: nowrap; }
     table.data tr:last-child td { border-bottom: 0; }
     .muted { color: var(--text-4); }
+    /* A long keyword list: the matches scroll in their own box (about 10 rows), headings stay in view */
+    #trendMatches .table-wrap { max-height: min(500px, 65vh); overflow: auto; }
+    #trendMatches thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
     #trendMatches select { width: 100%; min-width: 240px; }
     #trendMatches .badge { white-space: normal; line-height: 1.35; }
     .assumption-list { min-height: 0; field-sizing: content; font-size: var(--text-sm); }
@@ -2381,11 +2384,13 @@
     const found = cats.filter((k) => m[matchKey(k)]);
     if (!found.length) { $("#trendMatches").innerHTML = ""; return; }
     const cls = (how) => /matches the category|chosen by you/.test(how) ? "ok" : "warn";
+    const scrolled = $("#trendMatches .table-wrap")?.scrollTop || 0;   // a change of match redraws the table: stay where you were
     $("#trendMatches").innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Keyword</th><th>Category</th><th>Google's match</th><th>How</th></tr></thead><tbody>${found.map((k) => {
       const r = m[matchKey(k)], best = (r.best || {}).topic_id;
       const opts = (r.options || []).map((o) => `<option value="${esc(o.mid)}" ${o.mid === r.topic_id ? "selected" : ""}>${esc(o.title)} · ${esc(o.type || "topic")}${o.mid === best ? "  (best for " + esc(k.category) + ")" : ""}</option>`).join("");
       return `<tr><td>${esc(k.keyword)}</td><td>${esc(k.category)}</td><td><select data-match="${esc(matchKey(k))}" aria-label="Google's match for ${esc(k.keyword)}">${opts}<option value="" ${r.topic_id ? "" : "selected"}>The exact words</option></select></td><td><span class="badge ${cls(r.how)}">${esc(r.how)}</span></td></tr>`;
     }).join("")}</tbody></table></div>${found.some((k) => m[matchKey(k)].best && m[matchKey(k)].topic_id !== m[matchKey(k)].best.topic_id) ? '<div class="actions"><button type="button" class="btn-sm" id="trendBestBtn">Use the best match for each</button></div>' : ""}${cats.length > found.length ? `<p class="hint">${cats.length - found.length} keyword(s) not looked up yet: click Find Google's matches again.</p>` : ""}`;
+    if ($("#trendMatches .table-wrap")) $("#trendMatches .table-wrap").scrollTop = scrolled;
     $("#trendBestBtn")?.addEventListener("click", () => {   // back to LASDA's pick: the topic whose kind fits the category best
       found.forEach((k) => { const r = m[matchKey(k)]; if (r.best) Object.assign(r, r.best); });
       showTrendMatches(); showTrendSettings();
