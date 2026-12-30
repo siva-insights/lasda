@@ -44,9 +44,9 @@ class FakeTrends:
 
 
 def wide(path):
-    """The long table (keyword, category, searched_as, date, score) as one column per keyword, for the checks below."""
+    """The long table (keyword, category, google_keyword, google_category, date, score) as one column per keyword."""
     t = pd.read_csv(path)
-    assert list(t.columns) == ["keyword", "category", "searched_as", "date", "score"]
+    assert list(t.columns) == ["keyword", "category", "google_keyword", "google_category", "date", "score"]
     order = list(dict.fromkeys(t["keyword"]))
     w = t.pivot_table(index="date", columns="keyword", values="score", aggfunc="first")[order].reset_index()
     w.columns.name = None
@@ -260,13 +260,15 @@ def test_each_keyword_its_own_category_and_a_long_table(lib):
     space, out = lib
     space["lasda_trends"](["BED BATH & BEYOND INC | company", "Python | snake", "Nokia"], pace=(0, 0))
     t = pd.read_csv(out / "google_trends.csv")
-    assert list(t.columns) == ["keyword", "category", "searched_as", "date", "score"]
+    assert list(t.columns) == ["keyword", "category", "google_keyword", "google_category", "date", "score"]
     assert list(dict.fromkeys(t["keyword"])) == ["BED BATH & BEYOND INC", "Python", "Nokia"] and len(t) == 12
     first = t[t.keyword == "Python"].iloc[0]
-    assert (first["category"], first["searched_as"]) == ("snake", "Python") and pd.isna(t[t.keyword == "Nokia"].iloc[0]["category"])
+    assert (first["category"], first["google_keyword"], first["google_category"]) == ("snake", "Python", "Snake")
+    assert pd.isna(t[t.keyword == "Nokia"].iloc[0]["category"]) and t[t.keyword == "Nokia"].iloc[0]["google_category"] == "exact words"
     terms = pd.read_csv(out / "google_trends_terms.csv").set_index("keyword")
     assert terms.loc["Python", "topic_id"] == "/m/05tb5" and terms.loc["Nokia", "how_matched"] == "exact words"
-    assert [c[1] for c in FakeTrends.calls if c[0] == "suggest"] == ["BED BATH & BEYOND INC", "Python"]   # Nokia: none
+    asked = [c[1] for c in FakeTrends.calls if c[0] == "suggest"]
+    assert asked[0] == "BED BATH & BEYOND INC" and "Python" in asked and "Python snake" in asked and not any("Nokia" in a for a in asked)   # Nokia: none
 
 
 def test_matches_checked_first_are_used_as_they_are(lib):
@@ -323,7 +325,8 @@ def test_the_keyword_script_runs_and_writes_the_long_table(tmp_path):
     r = subprocess.run([sys.executable, script.name], cwd=script.parent, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-800:]
     t = pd.read_csv(tmp_path / "google_trends_k.csv")
-    assert t["keyword"].tolist() == ["Apple", "Nokia"] and t["searched_as"].tolist() == ["Apple Inc.", "Nokia"]   # one month each
+    assert t["keyword"].tolist() == ["Apple", "Nokia"] and t["google_keyword"].tolist() == ["Apple Inc.", "Nokia"]   # one month each
+    assert t["google_category"].tolist() == ["Technology company", "exact words"]
     assert extract._is_long(tmp_path / "google_trends_k.csv")
     assert extract.keyword_timing(s, keywords)["requests"] == 2
     assert extract.keyword_timing({**s, "comparable": True}, keywords * 4)["requests"] == 2
@@ -338,7 +341,7 @@ def test_a_related_kind_only_for_the_keywords_own_name(lib):
     class C:
         def suggestions(self, term):
             return [{"mid": "/m/1", "title": "Tootsie Roll", "type": "Topic"}, {"mid": "/m/2", "title": "Frooties Tootsie", "type": "Candy"},
-                    {"mid": "/m/3", "title": "Tootsie Roll", "type": "Candy brand"}][:2 if term == "a" else 3]
+                    {"mid": "/m/3", "title": "Tootsie Roll", "type": "Candy brand"}][:2 if term.split()[0] == "a" else 3]
     assert space["_match"](C(), "a", "company")["topic_id"] == "/m/1"            # nothing of the name's kind: Google's first
     got = space["_match"](C(), "Tootsie Roll Inc", "company")
     assert got["topic_id"] == "/m/3" and got["how"] == "matches the category"     # a brand of that name: brand is a company word
@@ -423,4 +426,22 @@ def test_a_common_word_is_looked_up_again_with_its_category(lib):
                                                {"mid": "/m/014j1m", "title": "Apple", "type": "Fruit"}]
     got = space["_match"](C(), "apple", "company")
     assert C.asked == ["apple", "apple company"] and got["topic_id"] == "/m/0k8z" and got["how"] == "matches the category"
+    C.asked.clear()
+    class D(C):
+        def suggestions(self, term):
+            C.asked.append(term)
+            return [{"mid": "/m/1", "title": "Apple", "type": "Fruit"}] if term != "apple corporation" else \
+                   [{"mid": "/m/0k8z", "title": "Apple", "type": "Technology company"}]
+    got = space["_match"](D(), "apple", "company")   # no company yet: the category's dictionary words, until one is found
+    assert C.asked == ["apple", "apple company", "apple corporation"] and got["topic_id"] == "/m/0k8z"
+    assert [o["type"] for o in got["options"]] == ["Fruit", "Technology company"]     # every topic found, to choose from
+    C.asked.clear()
+    class E(C):
+        def suggestions(self, term):
+            C.asked.append(term)
+            return [{"mid": "/m/1", "title": "Apple", "type": "Fruit"}] if term != "apple brand" else \
+                   [{"mid": "/m/9", "title": "Apple", "type": "Brand"}]
+    got = space["_match"](E(), "apple", "company")   # none in the dictionary words: the related kinds next (brand)
+    assert C.asked == ["apple", "apple company", "apple corporation", "apple business", "apple firm", "apple manufacturer",
+                       "apple brand"] and got["topic_id"] == "/m/9"
     assert len(got["options"]) == 2                                                  # the researcher can still choose

@@ -854,3 +854,13 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
 - Google's topic search returns no topics for some single common words when a program asks (apple, amazon; nokia, tesla fine).
   _match now asks once more with the category added ("apple company") before falling back to the exact words. Live: Apple,
   Technology company. Test: test_a_common_word_is_looked_up_again_with_its_category.
+
+## Google Trends: more matches to choose from, output columns (2026-12-29, Siva: "keyword category - both given by user then google-keyword, google-category score timeline"; "if there is no combination of keyword for the category then find the relevant keyword list for that category")
+- _candidates: Google's topics for the keyword, then 'keyword category', then (while none is of the category's kind) up to 4
+  dictionary words of the category and 2 related kinds ('apple corporation', ..., 'apple brand'); the keyword itself never
+  changes. Best pick by closeness as before; every topic found is listed (up to 12). Page: best marked '(best for company)',
+  'Use the best match for each' button; time estimate per lookup 10 s.
+- Output columns: keyword, category, google_keyword, google_category, date, score (google_category 'exact words' without a topic).
+- Page: example without bitcoin; file help (column A keywords, column B categories) + 'Download a sample file'; columns A/B
+  picked by default. Live: Apple -> Apple, Technology company (via 'apple company'); Nokia -> Telecommunications company;
+  flu -> Influenza-like illness, Illness; 3 x 48 months in one request.

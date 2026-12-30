@@ -148,18 +148,39 @@ def same_name(keyword, title):
     return a == b or a.startswith(b + " ") or b.startswith(a + " ") or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
+def _candidates(conn, keyword, category):
+    """Google's topics to choose from: for the keyword as it is, and for the keyword with its category ("apple company").
+    While none of them is of the category's kind, also with the words of the category's dictionary ("apple corporation",
+    "apple business", ...) and then the closely related kinds ("apple brand").
+    The keyword itself is never changed: these searches only find more of Google's topics for it. (Google's topic search
+    also gives nothing for some single common words, such as "apple", unless the category is added.)"""
+    if str(category).strip() == "*":   # older scripts: Google's topics for the keyword only
+        return [s for s in (conn.suggestions(keyword) or []) if s.get("mid")]
+    cat = str(category).strip()
+    group = _group(cat)
+    # the category's own words in its dictionary, then the closely related kinds: tried only while no topic of the
+    # category's kind has been found, at most a handful (each is one more request to Google)
+    more = [w for w in (CATEGORIES.get(group) or []) if w != _singular(cat)][:4] + list(RELATED.get(group) or [])[:2]
+    found, seen = [], set()
+    for i, words in enumerate([keyword, f"{keyword} {cat}"] + [f"{keyword} {w}" for w in more]):
+        if i >= 2 and any(closeness(cat, s.get("type", "")) >= 2 for s in found):
+            break   # a topic of the category's kind is already among them
+        if i:
+            time.sleep(random.uniform(2, 4))   # LASDA's usual pace between requests
+        for s in conn.suggestions(words) or []:
+            if s.get("mid") and s["mid"] not in seen:
+                seen.add(s["mid"])
+                found.append(s)
+    return found
+
+
 def _match(conn, keyword, category):
     """Google's topic for a keyword of a category: the closest kind first, then the next most closely related; with no
     category, the exact words. Returns what to search and how it was found."""
     if str(category).strip().lower() in EXACT:
         return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "", "how": "exact words", "options": []}
-    found = [s for s in (conn.suggestions(keyword) or []) if s.get("mid")]
-    if not found and str(category).strip() != "*":
-        # Google's topic search gives nothing for some single, very common words ("apple", "amazon") when asked by a
-        # program; with the category added ("apple company") it finds them. One more request, at LASDA's usual pace.
-        time.sleep(random.uniform(2, 4))
-        found = [s for s in (conn.suggestions(f"{keyword} {category}".strip()) or []) if s.get("mid")]
-    options = [{"mid": s["mid"], "title": s.get("title", keyword), "type": s.get("type", "")} for s in found[:8]]
+    found = _candidates(conn, keyword, category)
+    options = [{"mid": s["mid"], "title": s.get("title", keyword), "type": s.get("type", "")} for s in found[:12]]
     if not found:
         return {"search": keyword, "searched_as": keyword, "topic_type": "exact words", "topic_id": "",
                 "how": "no Google topic found: the exact words", "options": []}
@@ -282,7 +303,8 @@ def lasda_trends(keywords, geo="", start="2021-01-01", end="2024-12-31", search=
     them, from the one request for the whole period.
     pace: seconds to wait between requests (at random within the range). After a 429 or a failed request the pause doubles,
     up to `slowest`, and stays so for the rest of the run, also after a restart.
-    Saves <name>.csv (one row per keyword and date: keyword, category, searched_as, date, score) and <name>_terms.csv (what was
+    Saves <name>.csv (one row per keyword and date: keyword, category, google_keyword, google_category, date, score: your
+    keyword and category, then Google's topic and its kind) and <name>_terms.csv (what was
     searched for each keyword, and how it went) in OUT. Finished requests are kept in <name>_lasda/saved/, so a stopped run
     goes on from there. search and prefer are for older scripts (one kind for every keyword)."""
     every = _check_every(every, start, end)
@@ -409,7 +431,7 @@ def estimate(requests, pace=(60, 120), search="term", per_request=None, terms_pe
     """Seconds a run of this many requests takes: the pauses between them, and the requests themselves (with a topic lookup
     of 2-5 seconds for each keyword that has a category; lookups = the share of keywords that need one)."""
     share = lookups if lookups is not None else (1 if search == "topic" else 0)
-    each = per_request if per_request is not None else 4 + 6 * terms_per_request * share
+    each = per_request if per_request is not None else 4 + 10 * terms_per_request * share   # a lookup: 2 or more topic searches
     return max(0, requests - 1) * sum(pace) / 2 + requests * each
 
 
@@ -466,7 +488,7 @@ def _every(table, every, start=None):
 
 
 def _combine(units, files, out, name, comparable, anchor, every="auto", start=None, failed=None, kept="", order=None):
-    """One long table from the saved requests: keyword, category, searched_as, date, score (with comparable scores rescaled to
+    """One long table from the saved requests: keyword, category, google_keyword, google_category, date, score (with comparable scores rescaled to
     the anchor of the first group). An anchor that is also one of the keywords is kept, from the first group. Requests Google
     did not answer (`failed`) are listed in <name>_terms.csv with the reason."""
     if isinstance(files, Path):   # older scripts passed the saved folder
@@ -520,9 +542,10 @@ def _combine(units, files, out, name, comparable, anchor, every="auto", start=No
     terms = sorted((c for c in table.columns if c != DATE), key=lambda t: rank.get(t, len(rank)))
     long = table.melt(id_vars=DATE, value_vars=terms, var_name="__term__", value_name="__score__").dropna(subset=["__score__"])
     t = long["__term__"]
+    google_kind = lambda x: who[x].get("topic_type") or "exact words"   # noqa: E731
     long = _pd.DataFrame({"keyword": t.map(lambda x: who[x].get("keyword", x)), "category": t.map(lambda x: who[x].get("category", "")),
-                          "searched_as": t.map(lambda x: who[x].get("searched_as", x)), "date": long[DATE], "score": long["__score__"],
-                          "_o": t.map({x: i for i, x in enumerate(terms)})})
+                          "google_keyword": t.map(lambda x: who[x].get("searched_as", x)), "google_category": t.map(google_kind),
+                          "date": long[DATE], "score": long["__score__"], "_o": t.map({x: i for i, x in enumerate(terms)})})
     long = long.sort_values(["_o", "date"], kind="stable").drop(columns="_o")
     long.to_csv(out, index=False)
     meta.sort(key=lambda m: rank.get(m["_term"], len(rank)))
