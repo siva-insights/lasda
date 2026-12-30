@@ -2,7 +2,7 @@
 
 Read this first when work resumes ("continue"). Update it after every block of work and commit it with the code.
 
-Last updated: 2026-12-29 (fixes from Siva's tool check: Google Trends reuse/outage/anchor/months, cleaning checks, left-out questions, template tables)
+Last updated: 2026-12-29 (large data with DuckDB: every row used, model paused only when needed; tested on a 5 GB file)
 
 ## Where things stand
 
@@ -820,3 +820,32 @@ Siva chose to build all four (2026-12-27), and asked that the Mac and Windows he
   headless against a source helper on 8799 (stopped).
 
 - Released as build-93 (ccdb602, API 56; Mac zip checked). Build-92 had the sitemap / site data / blocked help (5de17dc).
+
+## Large data files with DuckDB (2026-12-29, Siva: "build all three, test on a 5gb file ... include ask the data too")
+- Siva's rules: every row is used in the analysis ("no compromise"); the model is paused only when a run does not fit
+  ("if the data is small a 10-20 sec wait is a loss"); Ask works the same way (data in DuckDB so the model can stay on).
+- bigdata.py: LARGE_BYTES 512 MB (CSV/TSV/TXT/Parquet; env LASDA_LARGE_BYTES), free memory (vm_stat / GlobalMemoryStatusEx /
+  MemAvailable), disk check, DuckDB cap = half the free memory (1-6 GB), cache_file (~/.lasda/large/<file>_<hash>.duckdb +
+  .profile.json, 3 kept), make_room (Ollama /api/ps + keep_alive 0, only when need + 1.5 GB > free), script_need
+  ("# LASDA memory need:" in a script header), analysis_need (rows x cols x 8 x 6 + 1 GB), step_need (Ask: only model/test/chart).
+- Step 3: profiler load_large imports the file once into the DuckDB copy (types from the whole file; BOOLEAN excluded so
+  Yes/No stay text), SUMMARIZE + histograms + top-6 for many-valued text + exact missing-code counts; summary saved, so a
+  repeat is instant. missing_codes now tests only known codes (was O(n^2) on ID columns). Page note for large files.
+- Step 4 (Python only for large): header lasda_table() makes DuckDB views (the copy, else the file); small tables registered;
+  LARGE_PREP rules (SQL, CASE ... ELSE col for labels, no ELSE for text -> numbers, fetchall()[0][0], no pandas methods);
+  save_analysis_data writes a relation piece by piece; save_table takes a small relation. Code checked on the first
+  200,000 rows while written (LASDA_TRY_ROWS); Apply and the downloaded script use every row.
+- Step 5: _for_large sets load_columns = plan_columns (variables + columns named in questions); header pd.read_csv(usecols,
+  engine=pyarrow) + text as category; R/Stata rejected with a clear message (Python or SPSS). No warm-up of the writer
+  during large runs (generate and report).
+- Ask: large tables are DuckDB views + sql(query) -> small DataFrame; LARGE_ASK rules; file-reading SQL blocked; heavy steps
+  pause the model only if needed; download check keeps the flag.
+- Measured (5.02 GB CSV, 63,000,000 rows, 18 GB Mac): Step 3 first look 192 s, peak 4.0 GB (repeat 0.8 s); copy 0.6 GB;
+  Step 4 Apply (cleaning to 39,972,166 rows) 1.7 GB, checks of the 3.2 GB result 4.2 GB, 313 s; Step 5 one-way ANOVA + D1 on
+  all 39,972,166 rows, 4 of 12 columns, peak 7.5 GB, 96 s; Ask: summary query over 63 M rows 2.6 s; OLS on 63 M rows 100 s,
+  ~12 GB peak (statsmodels' own copies). Step 4 code writing: 848 s -> 200 s with first-rows checks.
+- DuckDB 2.0 pitfalls found and fixed in the instructions: relations have no fetchone (6 failed attempts); an unfinished
+  execute() result blocks the connection; CASE ... ELSE col mixing types when text becomes numbers.
+- Known, model-side: qwen2.5-coder:7b sometimes returns only the changed steps when asked for the whole section (lost views).
+- Not done: exact OLS by sufficient statistics in DuckDB (would cut the 12 GB Ask regression); large Stata/SPSS/Excel files.
+

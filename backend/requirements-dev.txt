@@ -18,3 +18,4 @@ xlrd
 # web pages (tests/test_web.py)
 beautifulsoup4
 lxml
+duckdb

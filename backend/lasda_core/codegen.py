@@ -176,6 +176,8 @@ def _py_header(prof, model, seed, alpha, stamp):
         "def save_table(table, name, index=False):",
         '    """Save a table (DataFrame) as output/tables/<name>.csv; it appears in the report. A fitted model or its summary()',
         '    is saved as its table of coefficients."""',
+        "    if not isinstance(table, pd.DataFrame) and hasattr(table, 'df') and hasattr(table, 'write_csv'):   # a small DuckDB result",
+        "        table = table.df()",
         "    if hasattr(table, 'summary2'):",
         "        table = table.summary2()",
         "    if hasattr(table, 'tables') and len(table.tables) > 1:",
@@ -221,7 +223,11 @@ def _py_header(prof, model, seed, alpha, stamp):
         '        pd.DataFrame(_RECODE_KEPT).to_csv(OUT / "tables" / "lasda_recode_kept.csv", index=False)',
         "    return out",
         "def save_analysis_data(data, name='analysis_data'):",
-        '    """Save the prepared dataset as output/analysis_data.csv (stays on this computer) and return it."""',
+        '    """Save the prepared dataset as output/analysis_data.csv (stays on this computer) and return it. A DuckDB relation',
+        '    (large data) is written piece by piece, never loaded whole."""',
+        "    if not isinstance(data, pd.DataFrame) and hasattr(data, 'write_csv'):",
+        '        data.write_csv(str(OUT / f"{name}.csv"), header=True)',
+        "        return data",
         '    data.to_csv(OUT / f"{name}.csv", index=False)',
         "    return data",
         "def lasda_eda(data):",
@@ -275,11 +281,31 @@ def _py_header(prof, model, seed, alpha, stamp):
         "# The LASDA test library (lasda_tests.py, next to this script): tested functions for the common models",
         LIBRARY_LOAD,
         *formats.python_helpers(_datasets(prof)).splitlines(),
+        *_large_helpers(prof),
         "",
         "# ---- Load data (written by LASDA: columns renamed to clean names by position) ----",
     ]
+    large = [d for d in _datasets(prof) if d.get("large") and not d.get("load_columns")]
     for d in _datasets(prof):
         if d.get("combined"):   # made from the tables above, further down
+            continue
+        if d in large:   # every row, never loaded whole: a DuckDB table with the clean column names
+            top, _, _, _ = formats.source(d["file"])
+            pairs = [(c["original"], c["name"]) for c in d["columns"]]
+            L.append(f"lasda_table({_q(d['dataset'])}, DATA_DIR / {_q(top)}, {pairs!r}, delimiter={_q(d.get('delimiter', ','))}, "
+                     f"encoding={_q(d.get('encoding', 'utf-8'))}, copy={_q(d.get('cache', ''))})")
+            continue
+        if d.get("load_columns"):   # a large prepared table: all rows, only the columns the plan uses
+            top, _, _, _ = formats.source(d["file"])
+            cols = [c["name"] for c in d["columns"] if c["name"] in d["load_columns"]]
+            L.append(f"{d['dataset']} = pd.read_csv(DATA_DIR / {_q(top)}, usecols={cols!r}, engine=\"pyarrow\")   "
+                     f"# {len(cols)} of {len(d['columns'])} columns: the ones the plan uses (all rows)")
+            L.append(f"{d['dataset']} = {d['dataset']}[{cols!r}]")
+            L.append(f"for _c in {d['dataset']}.select_dtypes(include=['object', 'string']).columns:   # text labels kept as categories: "
+                     "a tenth of the memory")
+            L.append(f"    {d['dataset']}[_c] = {d['dataset']}[_c].astype('category')")
+            for c in _date_columns({**d, "columns": [x for x in d["columns"] if x["name"] in cols]}):
+                L.append(f'{d["dataset"]}["{c}"] = pd.to_datetime({d["dataset"]}["{c}"], errors="coerce")')
             continue
         top, member, _, packed = formats.source(d["file"])
         path = f"DATA_DIR / {_q(top)}"
@@ -308,10 +334,54 @@ def _py_header(prof, model, seed, alpha, stamp):
         if d.get("combined"):
             L += combine.python_code(d["combined"]) + [f"{d['dataset']}.columns = {[c['name'] for c in d['columns']]!r}"]
     for d in _datasets(prof):
+        if d in large or d.get("load_columns"):
+            continue
         for c in _date_columns(d):
             L.append(f'{d["dataset"]}["{c}"] = pd.to_datetime({d["dataset"]}["{c}"], errors="coerce")')
+    if large:   # the smaller tables can be joined with the large ones in SQL, by their names
+        for d in _datasets(prof):
+            if d not in large and not d.get("combined"):
+                L.append(f"con.register({_q(d['dataset'])}, {d['dataset']})")
     L += ["", "# ---- Analysis ----", ""]
     return "\n".join(L)
+
+
+def _large_helpers(prof):
+    """The lines a script needs for large files: DuckDB (Step 4), or the memory note of a column-only load (Step 5)."""
+    from . import bigdata
+    ds = _datasets(prof)
+    raw = [d for d in ds if d.get("large") and not d.get("load_columns")]
+    cols = [d for d in ds if d.get("load_columns")]
+    if not raw and not cols:
+        return []
+    need = bigdata.prep_need() if raw else sum(bigdata.analysis_need(d.get("rows") or 0, len(d["load_columns"])) for d in cols)
+    L = ["", f"# LASDA memory need: {need} bytes   (large data: LASDA pauses the local model during the run only if this does not fit)"]
+    if not raw:
+        return L
+    return L + [
+        "# ---- Large data: DuckDB reads it piece by piece, so every row is used and memory stays under the cap ----",
+        "import duckdb",
+        "con = duckdb.connect()",
+        "con.execute(f\"SET memory_limit='{os.environ.get('LASDA_DUCKDB_MEMORY', '4GB')}'\")",
+        "con.execute(\"SET preserve_insertion_order=false\")",
+        "con.execute(f\"SET temp_directory='{(Path(__file__).resolve().parent / 'duckdb_tmp').as_posix()}'\")",
+        "def lasda_table(name, path, columns, delimiter=',', encoding='utf-8', copy=''):",
+        '    """A large file as the DuckDB table `name`, with the clean column names. LASDA\'s compact copy of the file (made',
+        '    when it first read the file) is used if it is on this computer; otherwise the file itself is read."""',
+        "    q = lambda v: \"'\" + str(v).replace(\"'\", \"''\") + \"'\"",
+        "    if copy and Path(copy).exists():",
+        "        con.execute(f\"ATTACH {q(copy)} AS {name}_copy (READ_ONLY)\")",
+        "        source = f\"{name}_copy.t\"",
+        "    elif str(path).lower().endswith('.parquet'):",
+        "        source = f\"read_parquet({q(Path(path).as_posix())})\"",
+        "    else:",
+        "        enc = 'latin-1' if encoding == 'latin1' else 'utf-8'",
+        "        source = (f\"read_csv({q(Path(path).as_posix())}, delim={q(delimiter)}, header=true, encoding={q(enc)}, sample_size=-1, \"",
+        "                  \"auto_type_candidates=['BIGINT', 'DOUBLE', 'DATE', 'TIMESTAMP', 'VARCHAR'])\")",
+        "    names = ', '.join(f'\"{a}\" AS {b}' for a, b in columns)",
+        "    rows = os.environ.get('LASDA_TRY_ROWS')   # set only while LASDA checks newly written code; Apply reads every row",
+        "    con.execute(f\"CREATE VIEW {name} AS SELECT {names} FROM {source}\" + (f\" LIMIT {int(rows)}\" if rows else \"\"))",
+    ]
 
 
 def _r_header(prof, model, seed, alpha, stamp):
@@ -651,8 +721,13 @@ def run_script(job, language, script_path, tool_path, timeout, env=None):
     """Run the script in its folder. env: extra environment variables for this run. Returns (ok, log_text)."""
     cwd = script_path.parent
     if language == "python":
-        code, out = run_streamed(job, [tool_path, "-I", script_path.name], cwd=cwd, timeout=timeout, prefix="  │ ",
-                                 env={**os.environ, **env} if env else None)
+        from . import bigdata
+        need = bigdata.script_need(script_path.read_text(encoding="utf-8", errors="replace"))
+        if need and not (env or {}).get("LASDA_TRY_ROWS"):   # a large-data run: the model is paused only if it does not fit
+            bigdata.make_room(job, need)
+            env = {**(env or {}), "LASDA_DUCKDB_MEMORY": bigdata.duckdb_memory()}
+        code, out = run_streamed(job, [tool_path, "-I", script_path.name], cwd=cwd, timeout=None if need else timeout,
+                                 prefix="  │ ", env={**os.environ, **env} if env else None)
         return code == 0, out
     if language == "r":
         # source(echo=TRUE) prints each command before it runs, so the log shows which line failed

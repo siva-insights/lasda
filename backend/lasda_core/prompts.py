@@ -369,9 +369,36 @@ def option_words(h):
     return out
 
 
+LARGE_PREP = """
+LARGE DATA: {tables} {are} too large to load into memory, so the header made {them} DuckDB tables (con is the DuckDB
+connection), not pandas DataFrames. Every row must be used. Write the preparation in DuckDB SQL:
+- Build the cleaned data as a relation, step by step if you like:
+  con.execute(\"\"\"CREATE VIEW step1 AS SELECT ... FROM {first} WHERE ...\"\"\")
+  analysis_data = con.sql(\"\"\"SELECT ... FROM step1\"\"\")
+- Recode labels into labels with CASE WHEN col = 'F' THEN 'Female' WHEN col = 'M' THEN 'Male' ELSE col END, so values you
+  do not name are kept. Turn text into numbers by naming every answer: CASE WHEN renewed = 'Yes' THEN 1 WHEN renewed = 'No'
+  THEN 0 END AS renewed01 (no ELSE: any other value becomes NULL, and LASDA's checks after the run say how many).
+  Make a missing-value code missing with NULLIF(age, -99).
+- Use SQL only: DuckDB relations have no pandas methods (.map, .apply, .astype, .loc).
+- Count rows with con.sql("SELECT count(*) FROM step1").fetchall()[0][0] (fetchall()[0][0]: a DuckDB relation has no
+  fetchone); print the counts before and after each step.
+- Columns already have their types (dates are DATE, numbers are numbers): do not parse or cast them again unless the plan says so.
+- Smaller tables are pandas DataFrames registered in con under their names: join them in SQL.
+- Never call .df(), .fetchall() or pandas on a large table or on analysis_data: that would load it all into memory.
+- End with analysis_data = save_analysis_data(analysis_data) (it writes the file piece by piece), and save prep_log as a
+  small pandas DataFrame with save_table(prep_log, "prep_log")."""
+
+
+def large_prep_rules(tables):
+    many = len(tables) > 1
+    return LARGE_PREP.format(tables=", ".join(tables), are="are" if many else "is", them="them" if many else "it",
+                             first=tables[0])
+
+
 def section_task(section, alpha, robustness=()):
     if section.get("kind") in ("prepare", "eda", "eda_extra"):
-        return prep_task(section["kind"], section.get("prep_text", ""))
+        task = prep_task(section["kind"], section.get("prep_text", ""))
+        return task + (large_prep_rules(section["large"]) if section.get("large") and section["kind"] == "prepare" else "")
     if section.get("chart"):
         c = section["chart"]
         return (f"Draw the chart the researcher asked for, from {c.get('data') or 'analysis_data'}: {c.get('question', '')}\n"

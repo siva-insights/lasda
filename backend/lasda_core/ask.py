@@ -7,6 +7,7 @@ clean script that reproduces the results.
 """
 import base64
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -16,7 +17,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import codegen, formats, languages, llm, packages, profiler
+from . import bigdata, codegen, formats, languages, llm, packages, profiler
 from .config import LASDA_VERSION
 from .env_manager import analysis_python, rscript_path
 from .jobs import StopRequested, _no_window
@@ -300,6 +301,24 @@ def _lang_name(language):
     return "Python" if language == "python" else "R"
 
 
+LARGE_ASK = """
+LARGE DATA: {tables} {are} too large to load into memory, so {they} {are} DuckDB tables, not pandas DataFrames, and
+every row counts. Get what you need with sql("SELECT ... FROM {first} ..."), which returns a small pandas DataFrame:
+- Do the counting, averaging, grouping and filtering in the SQL itself, e.g.
+  by_plan = sql("SELECT plan, avg(monthly_spend) AS mean_spend, count(*) AS n FROM {first} GROUP BY plan ORDER BY mean_spend DESC")
+- For a model or a chart, select only the columns it needs, and keep text columns as categories (a tenth of the memory):
+  d = sql("SELECT monthly_spend, plan FROM {first}"); d["plan"] = d["plan"].astype("category")
+- Never SELECT * from a large table without a LIMIT, and never read files."""
+
+
+def large_rules(session):
+    big = [t["name"] for t in session.tables if t["_d"].get("large")]
+    if not big:
+        return ""
+    many = len(big) > 1
+    return LARGE_ASK.format(tables=", ".join(big), are="are" if many else "is", they="they" if many else "it", first=big[0])
+
+
 def system_for(language, reply_language=""):
     base = SYSTEM.format(lang="Python", fence="python") if language == "python" else SYSTEM_R
     rule = languages.instruction(reply_language)
@@ -323,6 +342,9 @@ class Session:
         self.lock = threading.Lock()
         self.prof = _profile(folder, files)
         self.tables = _tables(self.prof)
+        self.large = any(t["_d"].get("large") for t in self.tables)
+        if self.large and language != "python":
+            raise RuntimeError("This data is too large to load whole, so Ask reads it with DuckDB, piece by piece: choose Python.")
         self.setup = (setup_code if language == "python" else setup_code_r)(self.prof, self.tables, Path(folder))
         self.created = time.time()
 
@@ -341,7 +363,9 @@ class Session:
                 raise RuntimeError("LASDA's Python environment is not installed. Set it up in the LASDA Helper (Components).")
             cmd = [py, "-I", "-u", "-c", WORKER]
         self.proc = subprocess.Popen(cmd, cwd=self.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", **_no_window())
+                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                                     env={**os.environ, "LASDA_DUCKDB_MEMORY": bigdata.duckdb_memory()} if self.large else None,
+                                     **_no_window())
         r = self._send(self.setup, job)
         if r["error"]:
             self.close()
@@ -492,8 +516,18 @@ def setup_code(prof, tables, folder):
         L += helpers.strip("\n").splitlines()
     L += ["", f"SEED = {SEED}", "random.seed(SEED); np.random.seed(SEED)", "",
           "# The folder with the data: change this line if you move the data", f"DATA_DIR = Path({codegen._q(str(folder))})"]
+    large = [t for t in tables if t["_d"].get("large")]
+    if large:
+        L += LARGE_SETUP.splitlines()
     for t in tables:
         d, name = t["_d"], t["name"]
+        if d.get("large"):   # every row, never loaded whole
+            top = formats.source(d["file"])[0] if not d.get("prep_path") else None
+            path = f"Path({codegen._q(d['prep_path'])})" if d.get("prep_path") else f"DATA_DIR / {codegen._q(top)}"
+            pairs = [(c["original"], c["name"]) for c in d["columns"]]
+            L.append(f"lasda_table({codegen._q(name)}, {path}, {pairs!r}, delimiter={codegen._q(d.get('delimiter', ','))}, "
+                     f"encoding={codegen._q(d.get('encoding', 'utf-8'))}, copy={codegen._q(d.get('cache', ''))})")
+            continue
         if d.get("prep_path"):
             path = f"Path({codegen._q(d['prep_path'])})"
             L.append("# The preprocessed data from LASDA Step 4")
@@ -526,8 +560,38 @@ def setup_code(prof, tables, folder):
         dates = [c["name"] for c in d["columns"] if is_date(c)]
         for c in dates:
             L.append(f'{name}["{c}"] = pd.to_datetime({name}["{c}"], errors="coerce")')
+    if large:   # the smaller tables can be joined with the large ones in SQL, by their names
+        L += [f"con.register({codegen._q(t['name'])}, {t['name']})" for t in tables if not t["_d"].get("large")]
     L.append("try:\n    display\nexcept NameError:   # outside a notebook, tables are printed\n    display = print")
     return "\n".join(L)
+
+
+LARGE_SETUP = """
+# ---- Large data: DuckDB reads it piece by piece, so every row is used and memory stays under the cap ----
+import os, tempfile
+import duckdb
+con = duckdb.connect()
+con.execute(f"SET memory_limit='{os.environ.get('LASDA_DUCKDB_MEMORY', '3GB')}'")
+con.execute("SET preserve_insertion_order=false")
+con.execute(f"SET temp_directory='{Path(tempfile.gettempdir(), 'lasda_duckdb').as_posix()}'")
+def lasda_table(name, path, columns, delimiter=',', encoding='utf-8', copy=''):
+    \"\"\"A large file as the DuckDB table `name`, with the clean column names: LASDA's compact copy of it if it is on this
+    computer, else the file itself.\"\"\"
+    q = lambda v: "'" + str(v).replace("'", "''") + "'"
+    if copy and Path(copy).exists():
+        con.execute(f"ATTACH {q(copy)} AS {name}_copy (READ_ONLY)")
+        source = f"{name}_copy.t"
+    elif str(path).lower().endswith('.parquet'):
+        source = f"read_parquet({q(Path(path).as_posix())})"
+    else:
+        enc = 'latin-1' if encoding == 'latin1' else 'utf-8'
+        source = (f"read_csv({q(Path(path).as_posix())}, delim={q(delimiter)}, header=true, encoding={q(enc)}, sample_size=-1, "
+                  "auto_type_candidates=['BIGINT', 'DOUBLE', 'DATE', 'TIMESTAMP', 'VARCHAR'])")
+    names = ', '.join(f'"{a}" AS {b}' for a, b in columns)
+    con.execute(f"CREATE VIEW {name} AS SELECT {names} FROM {source}")
+def sql(query):
+    \"\"\"The result of a DuckDB query as a pandas DataFrame (keep it small: summarise in the SQL).\"\"\"
+    return con.sql(query).df()"""
 
 
 def setup_code_r(prof, tables, folder):
@@ -707,10 +771,13 @@ FILES = {"python": r"\b(read_csv|read_excel|read_stata|read_parquet|read_spss|re
 BASIC = {"python": {"pandas", "numpy", "matplotlib", "scipy", "statsmodels"}, "r": {"dplyr", "ggplot2"}}
 
 
+DUCK_FILES = r"(?i)\b(read_csv\w*|read_parquet|read_json\w*|parquet_scan)\s*\(|\b(ATTACH|INSTALL|COPY|EXPORT)\b"
+
+
 def _check(code, language, allow_files=False):
     """Why the code may not run ([] = it may). The model's code works on the loaded tables; uploaded code may read files."""
     hits = codegen.forbidden_calls(language, code)
-    if not allow_files and re.search(FILES[language], code):
+    if not allow_files and (re.search(FILES[language], code) or re.search(DUCK_FILES, code)):
         hits.append("reading or writing files")
     return hits
 
@@ -867,7 +934,7 @@ def ask(job, session_id, question, cfg_dict, mode="auto", samples=True, reply_la
         return chat(job, question, cfg_dict, history, session_id, reply_language)
     cfg = llm.LLMConfig.from_dict(cfg_dict)
     cloud = cfg.provider != "ollama"
-    system = system_for(session.language, reply_language)
+    system = system_for(session.language, reply_language) + large_rules(session)
     user = _context(session, cloud, samples) + f"\n\n## Question\n{question}"
     t0 = time.time()
     job.set_stage("Thinking…")
@@ -900,6 +967,8 @@ def _run_step(job, session, step, cfg=None, system=None, user=None):
         elif need:
             r = {"error": need, "outputs": [], "printed": ""}
         else:
+            if session.large:   # large data: a heavy step (a model on raw rows) pauses the local model only if it does not fit
+                bigdata.make_room(job, bigdata.step_need(step["code"], max(t["rows"] or 0 for t in session.tables)))
             job.set_stage("Running the code…")
             r = session.run(step["code"], job)
             slip = re.search(r"<(bound method [\w.]+|function [\w.]+|built-in method [\w.]+)", r["printed"] or "")
@@ -983,7 +1052,7 @@ def run_code(job, session_id, step_id, code, cfg_dict=None, samples=True):
         return session.view()
     if cfg_dict:   # the model's code as it wrote it (Manual mode): one fix from the real error, as in Auto mode
         cfg = llm.LLMConfig.from_dict(cfg_dict)
-        system = system_for(session.language, step.get("lang"))
+        system = system_for(session.language, step.get("lang")) + large_rules(session)
         _run_step(job, session, step, cfg, system, _context(session, cfg.provider != "ollama", samples) + f"\n\n## Question\n{step['question']}")
     else:   # the user's own edit runs exactly as written
         _run_step(job, session, step)
@@ -1145,7 +1214,8 @@ def export(job, session_id, fmt="py"):
         raise RuntimeError("There are no steps to download yet.")
     fresh = Session.__new__(Session)
     fresh.__dict__.update(id="check", folder=session.folder, files=session.files, language=session.language, steps=[], proc=None,
-                          variables=[], lock=threading.Lock(), prof=session.prof, tables=session.tables, setup=session.setup)
+                          variables=[], lock=threading.Lock(), prof=session.prof, tables=session.tables, setup=session.setup,
+                          large=getattr(session, "large", False))
     differ = []
     try:
         for i, s in enumerate(steps, 1):

@@ -201,6 +201,26 @@ How LASDA is built (the parts, which file does what, the folders it writes): see
 Each analysis gets one folder in `LASDA_outputs/`: `data_preparation/` (the preprocessing code and the cleaned data),
 `analysis/` (the analysis code, `output/` with the results), the Word report, the Analysis Info and the zips.
 
+### Large data files
+
+A data file of several gigabytes works on an ordinary laptop, and every row is used. From 512 MB, a CSV, TSV or Parquet
+file is read with DuckDB, which works through it piece by piece and parks what does not fit under its memory cap on the
+disk, instead of loading it all into memory:
+
+- Step 3 checks every row (counts, missing values, averages, categories, codes such as -99) and keeps a compact copy of
+  the file in LASDA's own folder, so the next look, Step 4 and Ask your data open it at once.
+- Step 4 prepares it in Python with DuckDB: the code model writes the cleaning in SQL, and the cleaned data is written
+  piece by piece.
+- Step 5 loads all the rows of the cleaned data, but only the columns the plan uses, with text labels stored as categories.
+- Ask your data answers with SQL over the whole table and pulls only the columns a model or chart needs.
+- Before a data run, LASDA compares the memory it needs with what is free. Only if it does not fit does it pause the
+  local model (it loads again for the next step, in 10 to 20 seconds); small data never waits.
+
+Keep free disk space of about twice the file's size. Large data is prepared and analysed in Python (or SPSS for the
+analysis). Measured on a 5 GB file with 63 million rows on an 18 GB Mac: Step 3 about 3 minutes the first time (under a
+second after), peak memory 4 GB; Step 4's cleaning 1.7 GB; a one-way ANOVA with its robustness checks on 40 million rows
+7.5 GB.
+
 ### Saving and reusing an analysis
 
 Give each analysis a name in Step 3. Outputs are named after it, e.g. `LASDA_ABC_Analysis_2026-12-18_0930.docx`,

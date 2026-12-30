@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis_info, assumptions, codegen, combine, formats, languages, packages, process_models, prompts, repair, selection, texts, wording
+from . import analysis_info, assumptions, bigdata, codegen, combine, formats, languages, packages, process_models, prompts, repair, selection, texts, wording
 from . import spss as spss_syntax
 from .config import ANALYSIS_PACKAGES, LASDA_VERSION
 from . import env_manager
@@ -897,6 +897,7 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
     if any(st["id"] == "plan" for st in job.steps):
         job.step("plan", "done")
 
+    _large_prep_ok(prof, language, prep_dir)
     job.step("prepare_model", "running")
     if cfg.provider == "ollama":
         chat(cfg, "Reply with OK.", "OK", job=job, quick=True)
@@ -929,10 +930,25 @@ def generate_prep_code(job, cfg: LLMConfig, interp: LLMConfig, prof, language, p
             "tested": bool(tool), "attempts": attempts, "failed": problem}
 
 
+TRY_ROWS = 200_000   # large data: the rows the code is checked on while it is written (Apply uses every row)
+
+
+def _large_prep_ok(prof, language, prep_dir):
+    """Large raw files are prepared in Python with DuckDB; the disk must hold the cleaned copy and DuckDB's spill files."""
+    large = [d for d in prof.get("datasets", []) if d.get("large") and not d.get("error")]
+    if not large:
+        return
+    if language != "python":
+        names = ", ".join(f"{d['file']} ({bigdata.gb(d.get('bytes', 0))})" for d in large)
+        raise RuntimeError(f"{names}: too large to load whole, so LASDA prepares it in Python with DuckDB, which reads it piece "
+                           "by piece and uses every row. Choose Python for the preprocessing in 4.2 (the analysis can follow in Python or SPSS).")
+    bigdata.check_disk(prep_dir, int(sum(d.get("bytes", 0) for d in large) * 2), "Preparing the large data")
+
+
 def _prep_section(prof, prep):
     raw_cols = sorted({c["name"] for d in prof["datasets"] if not d.get("error") for c in d["columns"]})
     return {"key": "prepare", "title": "Data preparation", "kind": "prepare", "prep_text": prompts.prep_plan_text(prep),
-            "raw_cols": raw_cols}
+            "raw_cols": raw_cols, "large": [d["dataset"] for d in prof["datasets"] if d.get("large") and not d.get("error")]}
 
 
 # ---------- The exact code prompts, shown before any code is written (4.5, 5.5) ----------
@@ -948,10 +964,47 @@ def prep_code_prompt(cfg, interp, prof, language, prep, seed):
             "prompt": prompts.section_prompt(language, head, "", {}, _prep_section(prof, prep), 0.05, "", ())}
 
 
+_PLAN_KEYS = ("dependent_variable", "independent_variables", "controls", "moderator", "moderator2", "mediator", "mediators",
+              "cluster_variable", "paired_with", "squared", "variables", "outcome", "group_by", "time_var", "column", "data_column")
+
+
+def plan_columns(plan, columns):
+    """The columns a plan uses (its variables, and any column its questions name): a large table loads only these."""
+    names, found = set(columns), set()
+    for x in plan.get("hypotheses", []) + plan_items(plan):
+        if not x.get("enabled", True):
+            continue
+        for k in _PLAN_KEYS:
+            v = x.get(k)
+            for item in (v if isinstance(v, list) else [v]):
+                if isinstance(item, str) and item in names:
+                    found.add(item)
+        for k in ("reference_group", "one_vs_rest", "only_groups"):
+            p = selection.pair(x.get(k), (x.get("independent_variables") or [""])[0])
+            if p and p[0] in names:
+                found.add(p[0])
+        text = " ".join(str(x.get(k) or "") for k in ("statement", "question"))
+        found |= {c for c in names if re.search(rf"(?<!\w){re.escape(c)}(?!\w)", text)}
+    return [c for c in columns if c in found]
+
+
+def _for_large(prepared, plan, language):
+    """A large cleaned table: Step 5 loads all its rows but only the columns the plan uses (in Python)."""
+    for d in prepared.get("datasets", []):
+        if d.get("large") and not d.get("error"):
+            if language not in ("python", "spss"):
+                raise RuntimeError(f"The cleaned data is large ({bigdata.gb(d.get('bytes', 0))}, {d.get('rows', 0):,} rows). LASDA analyses "
+                                   "large data in Python, loading only the columns the plan uses: choose Python (or SPSS) in 5.2.")
+            d["load_columns"] = plan_columns(plan, [c["name"] for c in d["columns"]])
+            if not d["load_columns"]:
+                d["load_columns"] = [c["name"] for c in d["columns"]]
+    return prepared
+
+
 def analysis_code_prompts(cfg, writer, plan, language, run_dir, alpha, seed, analysis_prompt, robustness, use_library=True):
     """5.5: every prompt the code model gets for this plan. Before any code exists each part starts from LASDA's header
     alone (hypotheses and charts are written side by side); a robustness part also gets its main test's code."""
-    prepared = _prepared_profile(Path(run_dir) / PREP_DIR)
+    prepared = _for_large(_prepared_profile(Path(run_dir) / PREP_DIR), plan, language)
     head = codegen.header(language, prepared, _models(cfg, writer), seed, alpha)
     out = []
     model = lambda key, title, sec, prior="", robust=(), note="": out.append({   # noqa: E731
@@ -1028,7 +1081,8 @@ def use_data_as_is(job, prof, file, seed=42, info_config=None):
     names_ = [x["dataset"] for x in ds]
     text = _files_script(one, names_, [], seed) if len(ds) > 1 else (codegen.header("python", one, "no model (fixed code)", seed, 0.05)
             + f"\n# ---- Data preparation ----\n# Summary: Uses {file} as it is; only the column names are cleaned.\n"
-            + f"analysis_data = {d['dataset']}\nanalysis_data = save_analysis_data(analysis_data)\n")
+            + (f"analysis_data = con.sql(\"SELECT * FROM {d['dataset']}\")   # large: written piece by piece, every row\n" if d.get("large")
+               else f"analysis_data = {d['dataset']}\n") + "analysis_data = save_analysis_data(analysis_data)\n")
     (prep_dir / "prepare_data.py").write_text(text, encoding="utf-8")
     prep = {"combine": f"{file} {'were' if len(ds) > 1 else 'was'} used as {'they are' if len(ds) > 1 else 'it is'}; LASDA only gave the columns clean names.", "steps": [],
             "new_variables": [], "exclusions": []}
@@ -1064,6 +1118,7 @@ def apply_prep_code(job, run_dir, code=None, timeout=1800):
     problem = packages.ensure(job, language, text, text, lambda t: job.step("run", detail=t))   # the researcher approved this code
     if problem:
         raise RuntimeError(problem)
+    _large_prep_ok(_load_state(prep_dir / "data_profile_raw.json"), language, prep_dir)
     shutil.rmtree(prep_dir / "output", ignore_errors=True)
     ran, log_text = codegen.run_script(job, language, script, tool, timeout)
     (log_dir / "apply_run_log.txt").write_text(log_text, encoding="utf-8")
@@ -1382,7 +1437,7 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     names = prep_state["names"]
     convo = _Conversation(log_dir / "prompts_and_replies.jsonl")
     models = _models(cfg, writer)
-    prepared = _prepared_profile(prep_dir)
+    prepared = _for_large(_prepared_profile(prep_dir), plan, language)
     (rep / "analysis_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     (rep / "analysis_prompt.txt").write_text(analysis_prompt, encoding="utf-8")
     (rep / "data_profile.json").write_text(json.dumps(_profile_without_rows(prepared), indent=1), encoding="utf-8")
@@ -1407,8 +1462,8 @@ def generate_code(job, cfg: LLMConfig, writer: LLMConfig, plan, language, alpha,
     job.step("prepare", "running")
     if cfg.provider == "ollama":
         chat(cfg, "Reply with OK.", "OK", job=job, quick=True)
-    if writer.describe() != cfg.describe():
-        warm(writer)
+    if writer.describe() != cfg.describe() and not any(d.get("load_columns") for d in prepared["datasets"]):
+        warm(writer)   # not with large data: the test runs need that memory
     job.step("prepare", "done")
 
     head = codegen.header(language, prepared, models, seed, alpha)   # loads the cleaned dataset as analysis_data
@@ -1924,8 +1979,8 @@ def report_from_folder(job, writer: LLMConfig, folder, run_code=False, timeout=1
     job.step("run", "running")
     if run_code:
         tool = _tool(language, state.get("stata_path"))
-        if writer.provider == "ollama":
-            warm(writer)   # load the writing model while the script runs
+        if writer.provider == "ollama" and not bigdata.script_need(script.read_text(encoding="utf-8", errors="replace")):
+            warm(writer)   # load the writing model while the script runs (not with large data: the run needs that memory)
         shutil.rmtree(rep / "output", ignore_errors=True)
         ran, log_text = codegen.run_script(job, language, script, tool, timeout)
         (log_dir / "final_run_log.txt").write_text(log_text, encoding="utf-8")
@@ -2406,7 +2461,9 @@ def _section(ctx, sec, prior):
         script.write_text(head + prior + banner + b, encoding="utf-8")
         shutil.copy2(script, ctx["log_dir"] / f"{key}_attempt_{n}.{ext}")
         shutil.rmtree(work / "output", ignore_errors=True)
-        ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"])
+        # large data: checking newly written code on the first rows takes seconds; Apply then runs it on every row
+        quick = {"LASDA_TRY_ROWS": str(TRY_ROWS)} if sec.get("large") else None
+        ran, log_text = codegen.run_script(job, lang, script, ctx["tool"], ctx["timeout"], quick)
         (ctx["log_dir"] / f"{key}_attempt_{n}_log.txt").write_text(log_text, encoding="utf-8")
         return ran, log_text, _section_problems(work, sec) if ran else [], len((head + prior + banner).splitlines())
 

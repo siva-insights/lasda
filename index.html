@@ -2627,6 +2627,7 @@
       const notes = (d.notes || []).join("\n");   // files LASDA sees but cannot use, and why
       if (!d.files.length) { $("#filesBox").hidden = true; setNote($("#dataNote"), "No data files LASDA can read were found in this folder." + (notes ? "\n" + notes : ""), "warn"); return; }
       $("#filesBody").innerHTML = d.files.map(fileRow).join("");
+      S.sizes = Object.fromEntries(d.files.map((f) => [f.file, f.size_bytes || 0]));
       $("#filesBox").hidden = false;
       // Both columns start empty: the user decides what to work with and what to look at
       $("#allPreview").checked = false; $("#allUse").checked = false; $("#allPreview").indeterminate = false; $("#allUse").indeterminate = false;
@@ -2655,7 +2656,8 @@
       S.profile = null; refreshDataChoices(); done(3, false);
       setNote($("#dataNote"), "Tick \"Use in analysis\" for the files to work with.", "progress"); return;
     }
-    setNote($("#dataNote"), "Reading the data…", "progress");
+    const large = files.filter((f) => (S.sizes || {})[f] >= 512 * 1024 * 1024);   // read with DuckDB, every row
+    setNote($("#dataNote"), large.length ? `Reading the data… ${large.map((f) => `${f} (${size(S.sizes[f])})`).join(", ")} ${large.length === 1 ? "is" : "are"} large: LASDA checks every row once, piece by piece, so it never has to fit in memory. This takes a few minutes the first time; after that it opens at once.` : "Reading the data…", "progress");
     try {
       const d = await api("/data/profile", { folder: $("#folder").value.trim(), files });
       S.profile = d; setTimeout(renderBriefs);
